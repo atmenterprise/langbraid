@@ -1,0 +1,153 @@
+# LangBraid v0.2.0 plan
+
+Status: draft, 2026-12-14. Requires [v0.1.0](PLAN-v0.1.0.md). Architecture and rules are in [PLAN.md](PLAN.md).
+
+**Theme: many agents, from any language.** A team can combine agents in a graph, send telemetry where it chooses, and use the result from Python.
+
+## Scope
+
+| Area | Included |
+|---|---|
+| Agent graph | Steps, agents, routes, loops, parallel branches, pause and resume |
+| Run records | Graph routes, nested approvals, fallbacks and costs |
+| Telemetry | Tested collector setups, several destinations at once, cross-language traces |
+| Polyglot | Server, Python client, MCP tools written in Python, Go and Rust |
+| Streaming | HTTP streaming with reconnect |
+| Agents | Nested approval, model fallback, cost limits |
+
+**Not included:** Go and Rust clients, defining agents in other languages, visual graph editor, hosted service, Claude Code runtime, explanation reports or viewer.
+
+## Agent graph
+
+```java
+Graph<Review> graph = Graph.builder("review", Review.class)
+        .agent("write", writer, review -> review.prompt(), (review, text) -> review.withDraft(text))
+        .step("check", ToolEffect.READ_ONLY, review -> check(review))
+        .start("write")
+        .edge("write", "check")
+        .route("check", review -> review.accepted() ? Graph.END : "write", "write", Graph.END)
+        .maxSteps(10)
+        .build();
+```
+
+- **State** is an immutable record. Each step returns the next state.
+- **Routes** declare every possible target. The graph fails to build if a target is missing, a step can't be reached or a loop has no step limit.
+- **Parallel branches** each receive the same state. An explicit join function combines their results; there is no automatic merge.
+- **Pausing:** if one branch needs approval, the others finish and are saved before the graph pauses.
+- **Crash safety:** steps declare a `ToolEffect` and follow the same resume rules as tools. All branches write to one ordered journal, with the step path on each entry.
+- **Reuse:** a graph can be run, streamed and used as a tool like an agent.
+- **Drawing:** a definition exports to JSON and Mermaid. A finished run can be shown on top of it.
+
+Nested approval comes first, because both graphs and agent-as-tool need it.
+
+## Run records
+
+Run records gain the new kinds of evidence added in this release:
+
+- The graph path, and the state used to choose each route
+- Nested approvals, with the agent or graph that asked
+- Fallbacks, with the reason for leaving each model
+- Cost, and the prices used to calculate it
+
+The timeline and run graph show these too. Reports, run comparison, search and audit belong to a separate offering, described in [PLAN.md](PLAN.md#47-telemetry-and-run-records).
+
+## Pluggable OpenTelemetry collectors
+
+```text
+Java runtime ─┐
+Python client ├── OTLP ── OpenTelemetry Collector ──┬── traces backend
+MCP tools ────┘                                     ├── metrics backend
+                                                    └── any other destination
+```
+
+There are two plugin points, both standard OpenTelemetry:
+
+1. **In the application:** any OpenTelemetry exporter, including several at once.
+2. **In the Collector:** destinations are changed in its configuration, without changing or restarting the agent.
+
+We provide:
+
+- An optional setup helper for OTLP over gRPC or HTTP, with endpoint, headers, TLS and sampling. It honours the standard `OTEL_*` environment variables.
+- Tested Collector configurations for Jaeger, Grafana Tempo with Prometheus, and one hosted OTLP backend, chosen in M0.
+- A Collector example that removes sensitive fields and sends data to two destinations.
+- Trace context passed through the server, the Python client and MCP tools. Tools show their own spans only if they are instrumented.
+
+Adding a backend that accepts OTLP should need configuration only. We won't write a LangBraid exporter for each vendor.
+
+## Polyglot support
+
+### Server
+
+`langbraid-server` exposes agents and graphs that a Java application registers. It can:
+
+- Start, read, cancel and resume a run
+- Stream events
+- List and submit decisions
+- Return the run record, timeline and run graph
+
+**Streaming** uses server-sent events. A reconnecting client sends the last event ID it received. Recorded events are delivered again; lost text deltas are replaced by the completed message. Disconnecting does not cancel a run.
+
+**Starting a run** accepts an idempotency key, so a client can retry safely.
+
+**Security:** the server refuses to start without an authentication hook unless it is bound to the local machine for development. The application supplies user identity and decides who can read, resume or approve each run. The server takes the approver from the authenticated user, never from the request body.
+
+### Languages
+
+| Language | v0.2.0 | Later |
+|---|---|---|
+| Python | Client with sync, async and streaming use; MCP tool example | Native agent definitions, if needed |
+| Go | MCP tool example, tested in CI | Client |
+| Rust | MCP tool example, tested in CI | Client |
+
+The HTTP API is described with OpenAPI. All clients must pass the shared example files in `spec/`, including unknown event types and interrupted streams. The Python client doesn't reimplement the agent loop.
+
+### MCP
+
+`langbraid-mcp` connects to local and HTTP MCP servers through the official Java SDK. Tools must be allow-listed and are `SIDE_EFFECT` by default. The application, not the MCP server, can assign a lower rating. If a tool's description or schema changes, a paused run that uses it won't resume without permission.
+
+## Milestones
+
+### M0: Decide the protocol
+
+- Try run, stream, approve and resume over A2A, and compare it with a small HTTP API of our own
+- Call one Python, one Go and one Rust MCP tool from a Java agent
+- Choose the hosted telemetry backend to test
+
+**Exit:** a written decision on the protocol, based on working prototypes.
+
+### M1: MCP and stronger agents
+
+- MCP tools, nested approval, model fallback and cost limits
+
+**Exit:** a nested agent pauses, its process is killed, and it resumes. Tools in all three languages run in CI. Fallback never mixes partial output from two models.
+
+### M2: Agent graph
+
+- Graph API, validation, parallel branches, pause/resume and drawing
+- Graph routes and nested approvals in the run record
+
+**Exit:** a graph with a loop and two parallel branches, one needing approval, survives a process kill at every journal write. Its definition and completed run can both be drawn. The Python test from v0.1.0 also finds the cause of a fallback and an unexpected route using only the run record.
+
+### M3: Server and Python
+
+- Server, HTTP streaming, OpenAPI description and Python client
+
+**Exit:** a Python program starts a graph, streams it, loses its connection, reconnects, approves a step and reads the run record, without duplicating the run. Access tests show that one user can't read or approve another's run.
+
+### M4: Collectors and release
+
+- Collector configurations, setup helper, cross-language traces and guides
+
+**Exit:** all release criteria pass.
+
+## Release criteria
+
+- [ ] Agents and stored runs from v0.1.0 work without changes, or a tested migration is provided.
+- [ ] The telemetry destination can be changed, or a second one added, through configuration only.
+- [ ] One trace covers a Python client, the Java runtime and an instrumented tool in another language.
+- [ ] All crash tests pass for nested agents and graphs.
+- [ ] v0.1.0 run record readers still work with v0.2.0 records.
+- [ ] The Python client passes the shared tests in `spec/`.
+- [ ] The server has had a security review.
+
+**If the release is too large,** move the server and Python client to v0.3.0 and release graphs, MCP and collectors first. Tools in Python, Go and Rust would still work through MCP.
