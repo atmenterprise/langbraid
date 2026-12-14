@@ -1,0 +1,35 @@
+{
+  "format": "langbraid.run-graph",
+  "version": "0.1-draft",
+  "runId": "run-2",
+  "nodes": [
+    {
+      "id": "op-1",
+      "type": "model_call",
+      "label": "example-1",
+      "status": "succeeded"
+    },
+    {
+      "id": "op-2",
+      "type": "tool_call",
+      "label": "save_note",
+      "status": "rejected"
+    },
+    {
+      "id": "op-3",
+      "type": "model_call",
+      "label": "example-1",
+      "status": "succeeded"
+    }
+  ],
+  "edges": [
+    {
+      "from": "op-1",
+      "to": "op-2"
+    },
+    {
+      "from": "op-2",
+      "to": "op-3"
+    }
+  ]
+}

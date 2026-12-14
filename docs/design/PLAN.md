@@ -167,12 +167,15 @@ Plugin rules:
 - Plugins are passed to the builder explicitly. There is no classpath scanning.
 - Interceptors run in the order given; the first one is outermost. They can change, block or observe a call, which is how guardrails and telemetry are built.
 - Two tools with the same name fail the build, or the run if they come from a `ToolProvider`.
-- Public signatures contain no provider SDK or JSON library types.
+- A `ToolProvider` is asked for its tools once, when a run starts. They stay fixed for that run.
+- Public signatures contain no provider SDK or JSON library types. JSON is passed as strings.
 - `langbraid-test` includes contract tests that any `ChatModel` or `RunStore` can run.
 
 ### 4.3 Messages and provider features
 
-Messages contain typed parts: text, image input, tool call, tool result, reasoning, and an opaque provider part. Opaque parts are stored and returned unchanged to the provider that created them, because some providers require reasoning signatures on later turns. They are dropped when a run moves to another provider.
+Messages contain typed parts: text, image input, tool call, tool result, reasoning, and an opaque provider part. Any part a model produces can also carry provider data, such as a reasoning signature. Both are stored and returned unchanged to the provider that created them, and left out when a run moves to another provider.
+
+**A conversation is append-only.** Instructions, tools and earlier messages never change during a run. [Newer Claude models](M0-FINDINGS.md) can reject reasoning if anything before it was edited. Repairs and reminders are therefore added as new messages. Any future compaction must start a new conversation or drop the old reasoning.
 
 `ModelInfo` reports capabilities such as tools, structured output and image input. An agent that needs a missing capability fails with a clear error and is never silently downgraded.
 
@@ -212,7 +215,7 @@ These answer different questions and use different data:
 | Complete? | May be sampled or dropped | Never sampled |
 | Prompt content | Off by default | Included unless redacted; the application controls access |
 
-They share run, call and parent IDs, so a person can move from a slow trace to the matching run record.
+They share run and call IDs, so a person can move from a slow trace to the matching run record.
 
 **Telemetry.** `langbraid-otel` depends on the OpenTelemetry API, and the application supplies the configured SDK. LangBraid does not invent its own exporter interface: standard OpenTelemetry exporters are the plugin point. A telemetry failure never fails a run.
 
@@ -237,7 +240,7 @@ The framework records runs. Interpreting them is a separate concern:
 
 There are two related features:
 
-- **Run graph (v0.1.0):** a picture of what happened, built from the parent IDs in the run record.
+- **Run graph (v0.1.0):** a picture of what happened, built from the causes listed in the run record. A call can have several causes, such as parallel tool results.
 - **Graph API (v0.2.0):** a way to define in advance which agents and steps may run, and in what order.
 
 The graph API is an optional layer over the same agents, journal and approvals. Simple agents never need it. Possible routes are declared up front, so a graph can be validated and drawn before it runs.
@@ -303,7 +306,7 @@ Maven group ID and base Java package: `uk.appsthatmatter.langbraid`.
 | `langbraid-claude-code` | Optional local Claude Code runtime | Experimental, after v0.2.0 |
 | `langbraid-spring-boot-starter` | Configuration for Spring Boot | Later |
 
-The core depends only on SLF4J and a JSON library, which is an implementation detail.
+The core depends only on SLF4J and Jackson 2, which is an implementation detail. The parent build pins one Jackson 2 version for every module, because the provider SDKs ask for different ones.
 
 Provider notes:
 
@@ -376,10 +379,10 @@ After v0.2.0: Go and Rust clients, the Claude Code runtime if section 7 is clear
 
 ## 12. Open decisions
 
+The M0 decisions on JSON and provider SDKs are recorded in [M0-FINDINGS.md](M0-FINDINGS.md).
+
 | Decision | Recommendation | Due |
 |---|---|---|
-| JSON library | Check which Jackson versions the provider and MCP SDKs need, then choose one internally | v0.1.0 M0 |
-| SDK requirements | Confirm each SDK's Java version, how to disable retries, and custom endpoint support | v0.1.0 M0 |
 | OpenTelemetry names | Follow the current GenAI conventions inside `langbraid-otel` only, as they are still changing | v0.1.0 M4 |
 | MCP revision | Start with 2026-07-28. The Java SDK supports it, but that API may still change. Confirm which older servers we need. | v0.2.0 |
 | Server protocol | Test whether A2A covers run, stream, approve and resume before designing our own | v0.2.0 M0 |

@@ -1,0 +1,9 @@
+{
+  "version": "0.1-draft",
+  "runId": "run-2",
+  "sequence": 0,
+  "at": "2026-12-14T10:00:00Z",
+  "type": "text_delta",
+  "operationId": "op-1",
+  "text": "Hel"
+}

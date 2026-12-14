@@ -1,0 +1,770 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:langbraid:run-record:0.1-draft",
+  "title": "LangBraid run record",
+  "description": "The public export of one run. Readers must ignore fields and operation types they do not know.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "run",
+    "conversation",
+    "operations"
+  ],
+  "properties": {
+    "format": {
+      "const": "langbraid.run-record"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^0\\.1(-draft)?$"
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "id",
+        "agent",
+        "status",
+        "startedAt",
+        "usage"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parentRunId": {
+          "type": "string"
+        },
+        "parentOperationId": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "object",
+          "required": [
+            "name",
+            "fingerprint"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "type": "string",
+              "description": "Hash of the instructions, tools and output schema."
+            }
+          }
+        },
+        "status": {
+          "enum": [
+            "running",
+            "awaiting_decision",
+            "completed",
+            "limit_reached",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "traceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "description": "One per run segment, oldest first."
+        },
+        "output": {
+          "$ref": "#/$defs/captured"
+        },
+        "error": {
+          "$ref": "#/$defs/captured"
+        },
+        "limit": {
+          "type": "object",
+          "required": [
+            "name",
+            "allowed",
+            "used"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "allowed": {
+              "type": "number"
+            },
+            "used": {
+              "type": "number"
+            }
+          }
+        },
+        "usage": {
+          "$ref": "#/$defs/usage"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "limit_reached"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "limit"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "error"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "completed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "output"
+            ]
+          }
+        }
+      ]
+    },
+    "conversation": {
+      "type": "object",
+      "description": "Fixed instructions and tools, plus messages that are only ever appended.",
+      "required": [
+        "instructions",
+        "tools",
+        "messages"
+      ],
+      "properties": {
+        "instructions": {
+          "$ref": "#/$defs/captured"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "effect",
+              "inputSchema"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "effect": {
+                "enum": [
+                  "read_only",
+                  "idempotent",
+                  "side_effect"
+                ]
+              },
+              "inputSchema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "parts"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "user",
+                  "assistant",
+                  "tool"
+                ]
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/part"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/operation"
+      },
+      "description": "Ordered by start."
+    }
+  },
+  "$defs": {
+    "captured": {
+      "description": "A value that says whether it is present, removed, or was never recorded.",
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "recorded",
+            "redacted",
+            "not_recorded"
+          ]
+        },
+        "value": true,
+        "reason": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "recorded"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "value"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "inputTokens",
+        "outputTokens"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "part": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "$ref": "#/$defs/captured"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "The model's own account. It is not verified.",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "$ref": "#/$defs/captured"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tool_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "toolCallId",
+              "name",
+              "arguments"
+            ],
+            "properties": {
+              "toolCallId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "arguments": {
+                "$ref": "#/$defs/captured"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tool_result"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "toolCallId",
+              "content",
+              "isError"
+            ],
+            "properties": {
+              "toolCallId": {
+                "type": "string"
+              },
+              "content": {
+                "$ref": "#/$defs/captured"
+              },
+              "isError": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "opaque"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "provider"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "operation": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "status",
+        "startedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "causedBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "description": "The operations that led directly to this one. Absent for the first model call. A model call that follows parallel tool calls lists all of them."
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "model_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "provider",
+              "model",
+              "request",
+              "attempts"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              "request": {
+                "type": "object",
+                "required": [
+                  "messageCount",
+                  "maxOutputTokens"
+                ],
+                "properties": {
+                  "messageCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation."
+                  },
+                  "maxOutputTokens": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "options": {
+                    "$ref": "#/$defs/captured"
+                  }
+                }
+              },
+              "attempts": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "startedAt",
+                    "outcome"
+                  ],
+                  "properties": {
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "endedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "outcome": {
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ]
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "responseMessage": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Index of the response in the conversation."
+              },
+              "stopReason": {
+                "enum": [
+                  "complete",
+                  "tool_calls",
+                  "max_tokens",
+                  "refused",
+                  "other"
+                ]
+              },
+              "usage": {
+                "$ref": "#/$defs/usage"
+              }
+            },
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "succeeded"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "required": [
+                "responseMessage",
+                "stopReason",
+                "usage"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tool_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "causedBy",
+              "toolCallId",
+              "tool",
+              "effect",
+              "arguments"
+            ],
+            "properties": {
+              "toolCallId": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "awaiting_decision",
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "rejected",
+                  "interrupted",
+                  "cancelled"
+                ]
+              },
+              "effect": {
+                "enum": [
+                  "read_only",
+                  "idempotent",
+                  "side_effect"
+                ]
+              },
+              "arguments": {
+                "$ref": "#/$defs/captured",
+                "description": "What the tool actually received."
+              },
+              "result": {
+                "$ref": "#/$defs/captured"
+              },
+              "idempotencyKey": {
+                "type": "string"
+              },
+              "childRunId": {
+                "type": "string"
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "title",
+                    "uri"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "uri": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "decision": {
+                "type": "object",
+                "required": [
+                  "outcome",
+                  "decidedBy",
+                  "decidedAt"
+                ],
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "approved",
+                      "rejected",
+                      "arguments_replaced"
+                    ]
+                  },
+                  "decidedBy": {
+                    "type": "string"
+                  },
+                  "decidedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/captured"
+                  },
+                  "originalArguments": {
+                    "$ref": "#/$defs/captured"
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "succeeded"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "result"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "failed"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "result"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "rejected"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "decision"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

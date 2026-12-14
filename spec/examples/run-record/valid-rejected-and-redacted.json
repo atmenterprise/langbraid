@@ -1,0 +1,192 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "run-2",
+    "agent": {
+      "name": "writer",
+      "fingerprint": "sha256:0f3a"
+    },
+    "status": "completed",
+    "startedAt": "2026-12-14T10:00:00Z",
+    "endedAt": "2026-12-14T11:30:02Z",
+    "traceIds": [
+      "4bf92f3577b34da6a3ce929d0e0e4736",
+      "0af7651916cd43dd8448eb211c80319c"
+    ],
+    "output": {
+      "state": "recorded",
+      "value": "The note was not saved."
+    },
+    "usage": {
+      "inputTokens": 410,
+      "outputTokens": 52
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": "Write a note and save it."
+    },
+    "tools": [
+      {
+        "name": "save_note",
+        "description": "Save a note",
+        "effect": "side_effect",
+        "inputSchema": {
+          "type": "object"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "redacted",
+              "reason": "customer data"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "reasoning",
+            "text": {
+              "state": "not_recorded",
+              "reason": "The provider returned no readable reasoning."
+            }
+          },
+          {
+            "type": "tool_call",
+            "toolCallId": "call-1",
+            "name": "save_note",
+            "arguments": {
+              "state": "redacted",
+              "reason": "customer data"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "type": "tool_result",
+            "toolCallId": "call-1",
+            "content": {
+              "state": "recorded",
+              "value": "Rejected: wrong customer"
+            },
+            "isError": true
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "The note was not saved."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "op-1",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-14T10:00:00Z",
+      "endedAt": "2026-12-14T10:00:02Z",
+      "provider": "example",
+      "model": "example-1",
+      "request": {
+        "messageCount": 1,
+        "maxOutputTokens": 1000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-14T10:00:00Z",
+          "endedAt": "2026-12-14T10:00:01Z",
+          "outcome": "failed",
+          "error": "529 overloaded"
+        },
+        {
+          "startedAt": "2026-12-14T10:00:01Z",
+          "endedAt": "2026-12-14T10:00:02Z",
+          "outcome": "succeeded"
+        }
+      ],
+      "responseMessage": 1,
+      "stopReason": "tool_calls",
+      "usage": {
+        "inputTokens": 180,
+        "outputTokens": 40
+      }
+    },
+    {
+      "id": "op-2",
+      "causedBy": [
+        "op-1"
+      ],
+      "type": "tool_call",
+      "status": "rejected",
+      "startedAt": "2026-12-14T10:00:02Z",
+      "endedAt": "2026-12-14T11:30:00Z",
+      "toolCallId": "call-1",
+      "tool": "save_note",
+      "effect": "side_effect",
+      "arguments": {
+        "state": "redacted",
+        "reason": "customer data"
+      },
+      "decision": {
+        "outcome": "rejected",
+        "decidedBy": "user-17",
+        "decidedAt": "2026-12-14T11:30:00Z",
+        "reason": {
+          "state": "recorded",
+          "value": "wrong customer"
+        }
+      }
+    },
+    {
+      "id": "op-3",
+      "causedBy": [
+        "op-2"
+      ],
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-14T11:30:00Z",
+      "endedAt": "2026-12-14T11:30:02Z",
+      "provider": "example",
+      "model": "example-1",
+      "request": {
+        "messageCount": 3,
+        "maxOutputTokens": 1000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-14T11:30:00Z",
+          "endedAt": "2026-12-14T11:30:02Z",
+          "outcome": "succeeded"
+        }
+      ],
+      "responseMessage": 3,
+      "stopReason": "complete",
+      "usage": {
+        "inputTokens": 230,
+        "outputTokens": 12
+      }
+    }
+  ]
+}

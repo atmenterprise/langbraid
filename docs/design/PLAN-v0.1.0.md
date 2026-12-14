@@ -79,7 +79,7 @@ Each milestone starts only when the previous exit criteria pass.
 - Maven build on Java 21, with CI on Java 21 and 25
 - Throwaway streaming, tool-calling loops against Claude and Ollama
 - First draft of the JSON formats in `spec/`
-- Decisions marked v0.1.0 M0 in [PLAN.md](PLAN.md#12-open-decisions)
+- Decisions on the JSON library and provider SDKs, recorded in [M0-FINDINGS.md](M0-FINDINGS.md)
 
 **Exit:** both loops stream and complete a two-tool task, Claude's reasoning content is returned correctly, and no provider types reach the core.
 

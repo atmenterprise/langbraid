@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:langbraid:run-graph:0.1-draft",
+  "title": "LangBraid run graph",
+  "description": "What a run did, derived from its run record.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "runId",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "format": {
+      "const": "langbraid.run-graph"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^0\\.1(-draft)?$"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "label",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

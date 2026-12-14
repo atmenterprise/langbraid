@@ -1,0 +1,9 @@
+{
+  "version": "0.1-draft",
+  "runId": "run-2",
+  "sequence": 0,
+  "at": "2026-12-14T10:00:00Z",
+  "type": "tool_started",
+  "operationId": "op-2",
+  "tool": "save_note"
+}
