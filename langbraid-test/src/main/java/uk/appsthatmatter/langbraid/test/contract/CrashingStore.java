@@ -10,7 +10,8 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  * Wraps a store and stops the "process" at one append, either just before or just after the
  * entry is saved. The append is chosen by its position, or as the first one after something
  * happened. After that every append fails, as if the process had died, until a new
- * process takes over.
+ * process takes over. Each process writes through its own {@link #process()} view, so threads
+ * of a dead process that are still running can never write again, even after a restart.
  */
 final class CrashingStore implements RunStore {
 
@@ -31,6 +32,7 @@ final class CrashingStore implements RunStore {
     private final BooleanSupplier trigger;
     private final When when;
     private int appends;
+    private int generation;
     private boolean dead;
     private boolean crashed;
     private RunId firstRun;
@@ -52,9 +54,30 @@ final class CrashingStore implements RunStore {
         return new CrashingStore(inner, -1, trigger, When.BEFORE_SAVING);
     }
 
+    /** The store as one process sees it: once that process has crashed, it cannot write. */
+    synchronized RunStore process() {
+        int owner = generation;
+        return new RunStore() {
+            @Override
+            public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+                CrashingStore.this.append(owner, run, expectedSequence, entries);
+            }
+
+            @Override
+            public List<JournalEntry> read(RunId run) {
+                return inner.read(run);
+            }
+        };
+    }
+
     @Override
     public synchronized void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
-        if (dead) {
+        append(generation, run, expectedSequence, entries);
+    }
+
+    private synchronized void append(
+            int owner, RunId run, long expectedSequence, List<JournalEntry> entries) {
+        if (dead || owner != generation) {
             throw new Crash();
         }
         if (firstRun == null) {
@@ -83,6 +106,7 @@ final class CrashingStore implements RunStore {
 
     /** A new process starts using the store. */
     synchronized void restart() {
+        generation++;
         dead = false;
     }
 

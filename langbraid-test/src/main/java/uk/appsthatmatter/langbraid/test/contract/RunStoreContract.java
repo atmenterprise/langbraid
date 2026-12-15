@@ -259,7 +259,7 @@ public abstract class RunStoreContract {
         int unknown = 0;
         for (int restarts = 0; restarts < 3; restarts++) {
             try {
-                Agent<String> agent = scenario.agent(store, effects);
+                Agent<String> agent = scenario.agent(store.process(), effects);
                 RunResult<String> result = run == null ? agent.run("Go") : agent.resume(run);
                 while (result instanceof RunResult.AwaitingDecision<String> waiting) {
                     List<Decision> decisions = new ArrayList<>();
