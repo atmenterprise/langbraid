@@ -1,0 +1,27 @@
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+
+/** Identifies an agent's instructions, tools and output, to detect changes between runs. */
+final class Fingerprint {
+
+    private Fingerprint() {}
+
+    static String of(String instructions, List<ToolSpec> tools, String outputSchemaJson) {
+        String content = Json.write(Arrays.asList(instructions, tools, outputSchemaJson));
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(content.getBytes(StandardCharsets.UTF_8));
+            return "sha256:" + HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java platform has SHA-256", e);
+        }
+    }
+}

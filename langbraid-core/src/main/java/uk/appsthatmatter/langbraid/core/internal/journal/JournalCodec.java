@@ -1,0 +1,73 @@
+package uk.appsthatmatter.langbraid.core.internal.journal;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import java.time.Instant;
+import java.util.Map;
+import java.util.stream.Collectors;
+import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
+import uk.appsthatmatter.langbraid.core.message.Part;
+
+/** Converts between journal events and stored entries. */
+public final class JournalCodec {
+
+    private static final int FORMAT_VERSION = 1;
+
+    /** The stored names. They must not change, even if the records are renamed. */
+    private static final Map<String, Class<? extends JournalEvent>> TYPES = Map.ofEntries(
+            Map.entry("run_started", JournalEvent.RunStarted.class),
+            Map.entry("message_added", JournalEvent.MessageAdded.class),
+            Map.entry("model_call_started", JournalEvent.ModelCallStarted.class),
+            Map.entry("model_attempt_started", JournalEvent.ModelAttemptStarted.class),
+            Map.entry("model_attempt_failed", JournalEvent.ModelAttemptFailed.class),
+            Map.entry("model_call_finished", JournalEvent.ModelCallFinished.class),
+            Map.entry("tool_requested", JournalEvent.ToolRequested.class),
+            Map.entry("tool_started", JournalEvent.ToolStarted.class),
+            Map.entry("agent_called", JournalEvent.AgentCalled.class),
+            Map.entry("tool_finished", JournalEvent.ToolFinished.class),
+            Map.entry("run_finished", JournalEvent.RunFinished.class));
+
+    private static final Map<Class<?>, String> NAMES = TYPES.entrySet().stream()
+            .collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));
+
+    private static final ObjectMapper MAPPER =
+            JsonMapper.builder().addMixIn(Part.class, PartTypes.class).build();
+
+    /** Adds type names to message parts without annotating the public API. */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = Part.Text.class, name = "text"),
+        @JsonSubTypes.Type(value = Part.Reasoning.class, name = "reasoning"),
+        @JsonSubTypes.Type(value = Part.ToolCall.class, name = "tool_call"),
+        @JsonSubTypes.Type(value = Part.ToolResult.class, name = "tool_result"),
+        @JsonSubTypes.Type(value = Part.Opaque.class, name = "opaque")
+    })
+    private interface PartTypes {}
+
+    private JournalCodec() {}
+
+    public static JournalEntry encode(long sequence, Instant at, JournalEvent event) {
+        try {
+            return new JournalEntry(sequence, at, FORMAT_VERSION,
+                    NAMES.get(event.getClass()), MAPPER.writeValueAsString(event));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot write " + event.getClass(), e);
+        }
+    }
+
+    public static JournalEvent decode(JournalEntry entry) {
+        Class<? extends JournalEvent> type = TYPES.get(entry.type());
+        if (type == null || entry.formatVersion() != FORMAT_VERSION) {
+            throw new IllegalArgumentException("Cannot read journal entry " + entry.type()
+                    + " version " + entry.formatVersion());
+        }
+        try {
+            return MAPPER.readValue(entry.dataJson(), type);
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Journal entry is damaged: " + entry.type(), e);
+        }
+    }
+}

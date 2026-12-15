@@ -8,7 +8,7 @@ Date: 2026-12-14. Milestone: [v0.1.0 M0](PLAN-v0.1.0.md#m0-prove-the-risky-parts
 |---|---|
 | Claude loop streams and completes a two-tool task | Passes against a local server. **Live run still needed** (no credentials were available). |
 | Claude reasoning is returned correctly | Request content checked offline. **Only the live API can confirm it accepts the signatures.** |
-| Ollama loop streams and completes a two-tool task | @@OLLAMA@@ |
+| Ollama loop streams and completes a two-tool task | Passes with `qwen3:1.7b` on the second attempt: 8 model and tool calls, about 6 minutes on a laptop CPU. The first attempt gave a wrong answer (details below). |
 | No provider types in the core | Passes. The build fails if the core gains any dependency other than SLF4J or Jackson. |
 | Builds on Java 21 and 25 | Passes locally. The CI workflow has not run yet. |
 
@@ -48,3 +48,10 @@ Confirm in M5 that Gemini can be limited to one attempt.
 ## Not done in M0
 
 Cancellation, pausing, retries by LangBraid, redaction and event export exist only in the formats or the plan. The spikes are not a basis for M1 code.
+
+## Ollama runs
+
+1. The model called both tools at once and passed the text `<nil>` as the warehouse ID, then gave a wrong answer. Transport, streaming, tool calls and the run record all worked.
+2. After the tool's error said what to do next ("Get the ID from find_warehouse, then try again"), the same mistake was followed by a correct retry: `find_warehouse` returned `W-7431`, `count_stock` returned `58 units`, and the answer was "There are 58 blue lamps in stock at the Leeds warehouse." The run record shows both parallel calls as the cause of the next model call.
+
+Lesson for M1 and later: small local models need tool errors that say what to do next. LangBraid's own error texts do this, and they can be replaced through `Prompts`.

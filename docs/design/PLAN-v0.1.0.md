@@ -40,7 +40,7 @@ Every event has a run ID, a call ID and the ID of its parent call, so output fro
 
 For typed output, partial JSON is streamed as provisional text. Only the returned object is validated.
 
-Cancelling a run stops new calls and asks active ones to stop. The journal records the cancellation. A tool that has already started may still finish.
+Cancelling a run stops new calls and interrupts active ones. The run returns `RunResult.Cancelled` without waiting for a tool that ignores the interrupt. The run record shows such a tool as `interrupted`, because its outcome is unknown, and anything it does afterwards is not recorded.
 
 ## Telemetry
 
@@ -89,6 +89,8 @@ Each milestone starts only when the previous exit criteria pass.
 - In-memory journal, scripted model, run record export and `RunTimeline`
 
 **Exit:** the first example in PLAN.md runs offline. Tests verify the exact model request, event order, parallel tool order, cancellation and every limit.
+
+**Status (2026-12-15):** exit criteria pass on Java 21; Java 25 runs in CI only. Code is in `langbraid-core` and the new `langbraid-test` module. Approval, resume and `AwaitingDecision` are left to M3. Changes to the draft formats: the run record gained a shared `conversation` definition, `changedRequest` and redactable `error` on attempts, and model calls with no attempts (when an interceptor answers); events gained `run_started`.
 
 ### M2: Claude and Ollama
 

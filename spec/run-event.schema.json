@@ -35,10 +35,33 @@
       "type": "string"
     },
     "parentId": {
-      "type": "string"
+      "type": "string",
+      "description": "The operation that contains this one. It can belong to the run that called this one."
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run_started"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

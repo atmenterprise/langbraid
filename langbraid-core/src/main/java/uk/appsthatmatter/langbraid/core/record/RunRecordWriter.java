@@ -1,0 +1,238 @@
+package uk.appsthatmatter.langbraid.core.record;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
+import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+
+/** Builds a run record from journal events, in order. */
+final class RunRecordWriter {
+
+    private static final String STATUS = "status";
+    private static final String ENDED_AT = "endedAt";
+    private static final String RUNNING = "running";
+    private static final String FAILED = "failed";
+    private static final String CANCELLED = "cancelled";
+
+    private final ValueCapture values;
+    private final ConversationWriter conversations;
+    private final ObjectNode run = Json.object();
+    private final Map<String, ObjectNode> operations = new LinkedHashMap<>();
+    private final List<Message> messages = new ArrayList<>();
+    private JournalEvent.RunStarted started;
+    private Usage usage = Usage.NONE;
+
+    RunRecordWriter(RunId id, ValueCapture values) {
+        this.values = values;
+        this.conversations = new ConversationWriter(values);
+        run.put("id", id.value());
+    }
+
+    void add(Instant at, JournalEvent event) {
+        switch (event) {
+            case JournalEvent.RunStarted e -> startRun(at, e);
+            case JournalEvent.MessageAdded e -> messages.add(e.message());
+            case JournalEvent.ModelCallStarted e -> startModelCall(at, e);
+            case JournalEvent.ModelAttemptStarted e -> startAttempt(at, e);
+            case JournalEvent.ModelAttemptFailed e -> failAttempt(at, e);
+            case JournalEvent.ModelCallFinished e -> finishModelCall(at, e);
+            case JournalEvent.ToolRequested e -> requestTool(at, e);
+            case JournalEvent.ToolStarted e -> startTool(e);
+            case JournalEvent.AgentCalled e ->
+                    operation(e.callId()).put("childRunId", e.childRunId());
+            case JournalEvent.ToolFinished e -> finishTool(at, e);
+            case JournalEvent.RunFinished e -> finishRun(at, e);
+        }
+    }
+
+    RunRecord finish() {
+        run.set("usage", usage(usage));
+        ObjectNode record = Json.object()
+                .put("format", RunRecord.FORMAT)
+                .put("version", RunRecord.VERSION);
+        record.set("run", run);
+        record.set("conversation",
+                conversations.write(started.instructions(), started.tools(), messages));
+        record.putArray("operations").addAll(operations.values());
+        return new RunRecord(record);
+    }
+
+    private void startRun(Instant at, JournalEvent.RunStarted e) {
+        started = e;
+        messages.add(e.input());
+        if (e.parentRunId() != null) {
+            run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
+        }
+        run.putObject("agent").put("name", e.agentName()).put("fingerprint", e.fingerprint());
+        run.put(STATUS, RUNNING).put("startedAt", at.toString());
+    }
+
+    private void startModelCall(Instant at, JournalEvent.ModelCallStarted e) {
+        ObjectNode call = startOperation(at, e.callId(), "model_call", e.causedBy())
+                .put("provider", e.provider())
+                .put("model", e.model());
+        ObjectNode request = call.putObject("request")
+                .put("messageCount", e.messageCount())
+                .put("maxOutputTokens", started.maxOutputTokens());
+        if (started.outputSchemaJson() != null) {
+            request.set("outputSchema", Json.parse(started.outputSchemaJson()));
+        }
+        call.putArray("attempts");
+    }
+
+    private void startAttempt(Instant at, JournalEvent.ModelAttemptStarted e) {
+        ObjectNode attempt = attempts(e.callId()).addObject()
+                .put("startedAt", at.toString())
+                .put("outcome", RUNNING);
+        ChatRequest changed = e.changedRequest();
+        if (changed != null) {
+            attempt.set("changedRequest", conversations.write(
+                    changed.instructions(), changed.tools(), changed.messages()));
+        }
+    }
+
+    private void failAttempt(Instant at, JournalEvent.ModelAttemptFailed e) {
+        ArrayNode attempts = attempts(e.callId());
+        // An interceptor can fail a call before any attempt reaches the model.
+        ObjectNode attempt = attempts.isEmpty() || !isRunning(attempts.get(attempts.size() - 1))
+                ? attempts.addObject().put("startedAt", at.toString())
+                : (ObjectNode) attempts.get(attempts.size() - 1);
+        attempt.put("outcome", FAILED).put(ENDED_AT, at.toString());
+        attempt.set("error", values.text(Redaction.Field.ERROR, null, e.error()));
+    }
+
+    private void finishModelCall(Instant at, JournalEvent.ModelCallFinished e) {
+        endAttempts(operation(e.callId()), at, "succeeded");
+        ObjectNode call = operation(e.callId())
+                .put(STATUS, "succeeded")
+                .put(ENDED_AT, at.toString())
+                .put("model", e.response().model())
+                .put("responseMessage", messages.size())
+                .put("stopReason", ConversationWriter.lowerCase(e.response().stopReason()));
+        call.set("usage", usage(e.response().usage()));
+        usage = new Usage(
+                usage.inputTokens() + e.response().usage().inputTokens(),
+                usage.outputTokens() + e.response().usage().outputTokens());
+        messages.add(e.response().message());
+    }
+
+    private void requestTool(Instant at, JournalEvent.ToolRequested e) {
+        startOperation(at, e.callId(), "tool_call", List.of(e.modelCallId()))
+                .put("toolCallId", e.call().id())
+                .put("tool", e.call().name())
+                .put("effect", ConversationWriter.lowerCase(e.effect()))
+                .set("arguments", arguments(e.call().name(), e.call().argumentsJson()));
+    }
+
+    private void startTool(JournalEvent.ToolStarted e) {
+        ObjectNode call = operation(e.callId()).put("idempotencyKey", e.idempotencyKey());
+        call.set("arguments", arguments(toolName(call), e.argumentsJson()));
+    }
+
+    private void finishTool(Instant at, JournalEvent.ToolFinished e) {
+        ObjectNode call = operation(e.callId())
+                .put(STATUS, e.output().error() ? FAILED : "succeeded")
+                .put(ENDED_AT, at.toString());
+        String tool = toolName(call);
+        call.set("result", values.text(Redaction.Field.TOOL_RESULT, tool, e.output().content()));
+        if (!e.output().sources().isEmpty()
+                && !values.isRedacted(Redaction.Field.TOOL_RESULT, tool)) {
+            call.set("sources", Json.toNode(e.output().sources()));
+        }
+    }
+
+    private void finishRun(Instant at, JournalEvent.RunFinished e) {
+        run.put(STATUS, ConversationWriter.lowerCase(e.status())).put(ENDED_AT, at.toString());
+        usage = e.usage();
+        if (e.outputJson() != null) {
+            run.set("output", values.json(Redaction.Field.OUTPUT, null, e.outputJson()));
+        }
+        if (e.error() != null) {
+            run.set("error", values.text(Redaction.Field.ERROR, null, e.error()));
+        }
+        if (e.limit() != null) {
+            run.putObject("limit")
+                    .put("name", ConversationWriter.lowerCase(e.limit().name()))
+                    .put("allowed", e.limit().allowed())
+                    .put("used", e.limit().used());
+        }
+        String modelOutcome = e.status() == RunStatus.FAILED ? FAILED : CANCELLED;
+        operations.values().stream()
+                .filter(RunRecordWriter::isRunningOperation)
+                .forEach(operation -> endUnfinished(operation, at, modelOutcome));
+    }
+
+    /** Describes a call that was still in progress when the run ended. */
+    private static void endUnfinished(ObjectNode operation, Instant at, String modelOutcome) {
+        operation.put(ENDED_AT, at.toString());
+        if (operation.path("type").asText().equals("model_call")) {
+            operation.put(STATUS, modelOutcome);
+            endAttempts(operation, at, modelOutcome);
+        } else if (operation.has("idempotencyKey")) {
+            operation.put(STATUS, "interrupted");
+            operation.set("result", ValueCapture.notRecorded(
+                    "The run ended before the tool did, so its outcome is unknown."));
+        } else {
+            operation.put(STATUS, CANCELLED);
+        }
+    }
+
+    private static void endAttempts(ObjectNode modelCall, Instant at, String outcome) {
+        for (JsonNode attempt : modelCall.path("attempts")) {
+            if (isRunning(attempt)) {
+                ((ObjectNode) attempt).put("outcome", outcome).put(ENDED_AT, at.toString());
+            }
+        }
+    }
+
+    private ObjectNode startOperation(Instant at, String id, String type, List<String> causes) {
+        ObjectNode operation = Json.object().put("id", id).put("type", type);
+        if (!causes.isEmpty()) {
+            operation.set("causedBy", Json.toNode(causes));
+        }
+        operation.put(STATUS, RUNNING).put("startedAt", at.toString());
+        operations.put(id, operation);
+        return operation;
+    }
+
+    private ObjectNode operation(String id) {
+        return operations.get(id);
+    }
+
+    private ArrayNode attempts(String callId) {
+        return (ArrayNode) operation(callId).get("attempts");
+    }
+
+    private ObjectNode arguments(String tool, String argumentsJson) {
+        return values.json(Redaction.Field.TOOL_ARGUMENTS, tool, argumentsJson);
+    }
+
+    private static String toolName(ObjectNode call) {
+        return call.get("tool").asText();
+    }
+
+    private static boolean isRunning(JsonNode attempt) {
+        return attempt.path("outcome").asText().equals(RUNNING);
+    }
+
+    private static boolean isRunningOperation(ObjectNode operation) {
+        return operation.path(STATUS).asText().equals(RUNNING);
+    }
+
+    private static ObjectNode usage(Usage usage) {
+        return Json.object()
+                .put("inputTokens", usage.inputTokens())
+                .put("outputTokens", usage.outputTokens());
+    }
+}

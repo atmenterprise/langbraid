@@ -1,0 +1,190 @@
+package uk.appsthatmatter.langbraid.core.agent;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
+import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
+import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
+import uk.appsthatmatter.langbraid.core.internal.engine.OutputFormat;
+import uk.appsthatmatter.langbraid.core.internal.engine.ToolNames;
+import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.prompt.Prompts;
+import uk.appsthatmatter.langbraid.core.run.Limits;
+import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
+import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
+
+/**
+ * Configures an {@link Agent}. Only a model is required.
+ *
+ * @param <T> the type of the agent's answer
+ */
+public final class AgentBuilder<T> {
+
+    private static final int DEFAULT_MAX_OUTPUT_TOKENS = 16_000;
+
+    private final String name;
+    private ChatModel model;
+    private String instructions = "";
+    private final List<Tool> tools = new ArrayList<>();
+    private final List<ToolProvider> toolProviders = new ArrayList<>();
+    private final List<ModelInterceptor> modelInterceptors = new ArrayList<>();
+    private final List<ToolInterceptor> toolInterceptors = new ArrayList<>();
+    private Class<T> outputType;
+    private int maxOutputRepairs = 1;
+    private int maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS;
+    private boolean sequentialTools;
+    private boolean holdText;
+    private Limits limits = Limits.defaults();
+    private RetryPolicy retryPolicy = RetryPolicy.defaults();
+    private Prompts prompts = Prompts.DEFAULTS;
+    private RunStore store;
+
+    AgentBuilder(String name) {
+        this.name = Objects.requireNonNull(name, "name");
+    }
+
+    public AgentBuilder<T> model(ChatModel value) {
+        model = value;
+        return this;
+    }
+
+    public AgentBuilder<T> instructions(String value) {
+        instructions = Objects.requireNonNull(value, "instructions");
+        return this;
+    }
+
+    /** Adds tools to any already added. */
+    public AgentBuilder<T> tools(Tool... values) {
+        tools.addAll(List.of(values));
+        return this;
+    }
+
+    /** Adds a source of tools that is asked once, at the start of each run. */
+    public AgentBuilder<T> toolProvider(ToolProvider value) {
+        toolProviders.add(Objects.requireNonNull(value, "toolProvider"));
+        return this;
+    }
+
+    /** Makes the agent answer with a record instead of text. */
+    public <O extends Record> AgentBuilder<O> output(Class<O> type) {
+        // The type parameter only describes outputType, which is set here.
+        @SuppressWarnings("unchecked")
+        AgentBuilder<O> typed = (AgentBuilder<O>) this;
+        typed.outputType = Objects.requireNonNull(type, "type");
+        return typed;
+    }
+
+    /** How often the model may correct an answer of the wrong type. The default is once. */
+    public AgentBuilder<T> maxOutputRepairs(int value) {
+        maxOutputRepairs = value;
+        return this;
+    }
+
+    /** The most tokens the model may write in one call. The default is 16,000. */
+    public AgentBuilder<T> maxOutputTokens(int value) {
+        maxOutputTokens = value;
+        return this;
+    }
+
+    /** Runs tools one after another, instead of together when the model asks for several. */
+    public AgentBuilder<T> sequentialTools() {
+        sequentialTools = true;
+        return this;
+    }
+
+    /** Streams text only after interceptors and output checks have accepted it. */
+    public AgentBuilder<T> holdTextUntilChecked() {
+        holdText = true;
+        return this;
+    }
+
+    public AgentBuilder<T> limits(Limits value) {
+        limits = Objects.requireNonNull(value, "limits");
+        return this;
+    }
+
+    public AgentBuilder<T> retryPolicy(RetryPolicy value) {
+        retryPolicy = Objects.requireNonNull(value, "retryPolicy");
+        return this;
+    }
+
+    /** Replaces the text that the framework itself sends to the model. */
+    public AgentBuilder<T> prompts(Prompts value) {
+        prompts = Objects.requireNonNull(value, "prompts");
+        return this;
+    }
+
+    /** Adds an interceptor inside any already added: the first one added is outermost. */
+    public AgentBuilder<T> interceptModel(ModelInterceptor value) {
+        modelInterceptors.add(Objects.requireNonNull(value, "interceptor"));
+        return this;
+    }
+
+    /** Adds an interceptor inside any already added: the first one added is outermost. */
+    public AgentBuilder<T> interceptTools(ToolInterceptor value) {
+        toolInterceptors.add(Objects.requireNonNull(value, "interceptor"));
+        return this;
+    }
+
+    /** Where to keep journals. By default the agent keeps its latest runs in memory. */
+    public AgentBuilder<T> store(RunStore value) {
+        store = Objects.requireNonNull(value, "store");
+        return this;
+    }
+
+    /**
+     * Checks the configuration and creates the agent.
+     *
+     * @throws IllegalStateException if there is no model, or it can't do what the agent needs
+     * @throws IllegalArgumentException if a setting, tool or output type is not valid
+     */
+    public Agent<T> build() {
+        if (model == null) {
+            throw new IllegalStateException("Agent " + name + " needs a model");
+        }
+        if (maxOutputTokens < 1 || maxOutputRepairs < 0) {
+            throw new IllegalArgumentException("Output limits must not be negative");
+        }
+        OutputFormat<T> output = outputFormat();
+        checkTools(output);
+        return new Agent<>(new AgentDefinition<>(
+                name,
+                model,
+                instructions,
+                tools,
+                toolProviders,
+                output,
+                maxOutputRepairs,
+                maxOutputTokens,
+                sequentialTools,
+                holdText,
+                limits,
+                retryPolicy,
+                prompts,
+                modelInterceptors,
+                toolInterceptors,
+                store == null ? new InMemoryRunStore() : store));
+    }
+
+    @SuppressWarnings("unchecked")
+    private OutputFormat<T> outputFormat() {
+        return outputType == null
+                // T is String until output() is called.
+                ? (OutputFormat<T>) OutputFormat.text()
+                : OutputFormat.of(outputType, model.info());
+    }
+
+    private void checkTools(OutputFormat<T> output) {
+        ToolNames.check(tools.stream().map(Tool::spec).toList());
+        boolean needsTools = !tools.isEmpty() || !toolProviders.isEmpty() || output.needsTool();
+        if (needsTools && !model.info().supports(ModelInfo.Capability.TOOLS)) {
+            throw new IllegalStateException("Agent " + name + " needs tools, but "
+                    + model.info().model() + " does not support them");
+        }
+    }
+}

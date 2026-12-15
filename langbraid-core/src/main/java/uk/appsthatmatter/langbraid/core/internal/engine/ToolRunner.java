@@ -1,0 +1,148 @@
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
+import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
+import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.internal.schema.SchemaValidator;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.tool.FatalToolException;
+import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
+
+/** Runs the tools that a model asked for, each on its own virtual thread. */
+final class ToolRunner {
+
+    private final AgentDefinition<?> agent;
+    private final RunScope run;
+    private final List<String> toolNames;
+
+    ToolRunner(AgentDefinition<?> agent, RunScope run, List<String> toolNames) {
+        this.agent = agent;
+        this.run = run;
+        this.toolNames = List.copyOf(toolNames);
+    }
+
+    /**
+     * Returns the outputs in the order of the requests.
+     *
+     * <p>If the run is stopped, running tools are interrupted but not waited for. The journal
+     * then shows that they started and not how they ended.
+     */
+    List<ToolOutput> run(List<ToolRequest> requests) throws InterruptedException {
+        List<ToolOutput> outputs = new ArrayList<>();
+        if (agent.sequentialTools()) {
+            for (ToolRequest request : requests) {
+                run.control().checkStopped();
+                outputs.add(await(start(request)));
+            }
+            return outputs;
+        }
+        List<FutureTask<ToolOutput>> tasks = requests.stream().map(this::start).toList();
+        RuntimeException failure = null;
+        for (FutureTask<ToolOutput> task : tasks) {
+            try {
+                outputs.add(await(task));
+            } catch (RuntimeException e) {
+                run.control().checkStopped();
+                // Let the other tools finish, so that the journal has their results.
+                failure = failure == null ? e : failure;
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
+        return outputs;
+    }
+
+    private FutureTask<ToolOutput> start(ToolRequest request) {
+        FutureTask<ToolOutput> task = new FutureTask<>(() -> execute(request));
+        Thread.ofVirtual().name("langbraid-tool-" + request.call().name()).start(task);
+        return task;
+    }
+
+    private ToolOutput await(FutureTask<ToolOutput> task) throws InterruptedException {
+        return Interruptible.run(run.cancellation(), () -> {
+            try {
+                return task.get();
+            } catch (ExecutionException e) {
+                switch (e.getCause()) {
+                    case RuntimeException cause -> throw cause;
+                    case Error cause -> throw cause;
+                    default -> throw new IllegalStateException(e.getCause());
+                }
+            }
+        });
+    }
+
+    private ToolOutput execute(ToolRequest request) {
+        ToolOutput output;
+        try {
+            output = request.tool() == null
+                    ? ToolOutput.error(
+                            agent.prompts().unknownTool(request.call().name(), toolNames))
+                    : callTool(request);
+        } catch (FatalToolException e) {
+            finish(request, ToolOutput.error(String.valueOf(e.getMessage())));
+            throw e;
+        }
+        finish(request, output);
+        return output;
+    }
+
+    private ToolOutput callTool(ToolRequest request) {
+        try {
+            checkArguments(request, request.call());
+            ToolInterceptor.Next chain = intercepted(request);
+            ToolOutput output = Interruptible.run(
+                    run.cancellation(), () -> chain.proceed(request.call()));
+            return Objects.requireNonNull(output, "the tool returned nothing");
+        } catch (InvalidJsonException e) {
+            return ToolOutput.error(agent.prompts().invalidArguments(e.getMessage()));
+        } catch (FatalToolException | RunStopped e) {
+            throw e;
+        } catch (Exception e) {
+            // An interrupted tool usually throws, which is not a failure of the tool.
+            run.control().checkStopped();
+            return ToolOutput.error(agent.prompts().toolFailed(request.call().name(), e));
+        }
+    }
+
+    private ToolInterceptor.Next intercepted(ToolRequest request) {
+        ToolInterceptor.Next next = call -> invoke(request, call);
+        for (ToolInterceptor interceptor : agent.toolInterceptors().reversed()) {
+            ToolInterceptor.Next inner = next;
+            next = call -> interceptor.intercept(call, request.scope(), inner);
+        }
+        return next;
+    }
+
+    private ToolOutput invoke(ToolRequest request, Part.ToolCall call) throws Exception {
+        if (!call.argumentsJson().equals(request.call().argumentsJson())) {
+            checkArguments(request, call);
+        }
+        CallScope scope = request.scope();
+        run.journal().append(new JournalEvent.ToolStarted(
+                scope.callId(), call.argumentsJson(), scope.idempotencyKey()));
+        run.events().toolStarted(
+                scope.callId(), request.modelCallId(), request.call().name());
+        return request.tool().call(call.argumentsJson(), scope);
+    }
+
+    private static void checkArguments(ToolRequest request, Part.ToolCall call) {
+        SchemaValidator.validate(
+                Json.parse(request.tool().spec().inputSchemaJson()),
+                Json.parse(call.argumentsJson()));
+    }
+
+    private void finish(ToolRequest request, ToolOutput output) {
+        String callId = request.scope().callId();
+        run.journal().append(new JournalEvent.ToolFinished(callId, output));
+        run.events().toolFinished(
+                callId, request.modelCallId(), request.call().name(), output.error());
+    }
+}

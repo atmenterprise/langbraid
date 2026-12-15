@@ -15,19 +15,20 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import uk.appsthatmatter.langbraid.core.ChatDelta;
-import uk.appsthatmatter.langbraid.core.ChatModel;
-import uk.appsthatmatter.langbraid.core.ChatRequest;
-import uk.appsthatmatter.langbraid.core.ChatResponse;
-import uk.appsthatmatter.langbraid.core.Message;
-import uk.appsthatmatter.langbraid.core.ModelException;
-import uk.appsthatmatter.langbraid.core.ModelInfo;
-import uk.appsthatmatter.langbraid.core.Part;
-import uk.appsthatmatter.langbraid.core.StopReason;
-import uk.appsthatmatter.langbraid.core.ToolSpec;
-import uk.appsthatmatter.langbraid.core.Usage;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Throwaway: Ollama through its native HTTP API. */
 final class OllamaSpike implements ChatModel {
@@ -47,7 +48,7 @@ final class OllamaSpike implements ChatModel {
 
     @Override
     public ModelInfo info() {
-        return new ModelInfo("ollama", model);
+        return new ModelInfo("ollama", model, Set.of(ModelInfo.Capability.TOOLS));
     }
 
     @Override

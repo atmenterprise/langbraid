@@ -1,0 +1,130 @@
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import uk.appsthatmatter.langbraid.core.run.Cancellation;
+import uk.appsthatmatter.langbraid.core.run.Limit;
+import uk.appsthatmatter.langbraid.core.run.Limits;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+
+/**
+ * Decides when a run must stop. Counts usage against its own limits and those of every run above
+ * it, and passes a stop down to the runs below it.
+ */
+final class RunControl implements AutoCloseable {
+
+    private final RunControl parent;
+    private final Limits limits;
+    private final long startedNanos = System.nanoTime();
+    private final Cancellation cancellation = new Cancellation();
+    private final AtomicReference<Stop> stop = new AtomicReference<>();
+    private final AtomicInteger modelCalls = new AtomicInteger();
+    private final AtomicLong inputTokens = new AtomicLong();
+    private final AtomicLong outputTokens = new AtomicLong();
+    private final Cancellation.Registration stopsWith;
+    private final Thread deadline;
+
+    private RunControl(RunControl parent, Limits limits, Cancellation request) {
+        this.parent = parent;
+        this.limits = limits;
+        this.deadline = Thread.ofVirtual().name("langbraid-deadline").start(this::awaitDeadline);
+        this.stopsWith = parent == null
+                ? request.onCancel(() -> stop(Stop.CANCELLED))
+                : parent.cancellation.onCancel(() -> stop(parent.reason()));
+    }
+
+    static RunControl root(Limits limits, Cancellation request) {
+        return new RunControl(null, limits, request);
+    }
+
+    /** Starts controlling a run called by this one, unless that would nest agents too deeply. */
+    RunControl child(Limits childLimits) {
+        int depth = 1;
+        for (RunControl run = this; run != null; run = run.parent, depth++) {
+            if (depth > run.limits.maxDepth()) {
+                run.stop(new Stop(Limit.DEPTH, run.limits.maxDepth(), depth));
+            }
+        }
+        checkStopped();
+        return new RunControl(this, childLimits, null);
+    }
+
+    Cancellation cancellation() {
+        return cancellation;
+    }
+
+    /** Includes usage by the runs below this one. */
+    Usage usage() {
+        return new Usage(inputTokens.get(), outputTokens.get());
+    }
+
+    boolean isStopped() {
+        return cancellation.isCancelled();
+    }
+
+    Stop reason() {
+        Stop reason = stop.get();
+        return reason == null ? Stop.CANCELLED : reason;
+    }
+
+    void cancel() {
+        stop(Stop.CANCELLED);
+    }
+
+    void checkStopped() {
+        if (isStopped()) {
+            throw new RunStopped();
+        }
+    }
+
+    void checkTokens() {
+        for (RunControl run = this; run != null; run = run.parent) {
+            long used = run.usage().totalTokens();
+            if (used >= run.limits.maxTokens()) {
+                run.stop(new Stop(Limit.TOKENS, run.limits.maxTokens(), used));
+            }
+        }
+        checkStopped();
+    }
+
+    void countModelCall() {
+        for (RunControl run = this; run != null; run = run.parent) {
+            int allowed = run.limits.maxModelCalls();
+            if (run.modelCalls.incrementAndGet() > allowed) {
+                run.stop(new Stop(Limit.MODEL_CALLS, allowed, allowed));
+            }
+        }
+        checkStopped();
+    }
+
+    void addUsage(Usage usage) {
+        for (RunControl run = this; run != null; run = run.parent) {
+            run.inputTokens.addAndGet(usage.inputTokens());
+            run.outputTokens.addAndGet(usage.outputTokens());
+        }
+    }
+
+    @Override
+    public void close() {
+        stopsWith.close();
+        deadline.interrupt();
+    }
+
+    /** The first reason wins. */
+    private void stop(Stop reason) {
+        stop.compareAndSet(null, reason);
+        cancellation.cancel();
+    }
+
+    private void awaitDeadline() {
+        try {
+            Thread.sleep(limits.maxDuration());
+            long elapsed = Duration.ofNanos(System.nanoTime() - startedNanos).toMillis();
+            stop(new Stop(Limit.DURATION, limits.maxDuration().toMillis(), elapsed));
+        } catch (InterruptedException e) {
+            // The run finished in time, so this thread can end.
+        }
+    }
+}

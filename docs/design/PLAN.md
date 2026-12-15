@@ -87,6 +87,7 @@ switch (writer.run("Write a note about archiving")) {
     case RunResult.Completed<String> done -> show(done.output());
     case RunResult.AwaitingDecision<String> waiting -> show(waiting.pending());
     case RunResult.LimitReached<String> stopped -> show(stopped.limit());
+    case RunResult.Cancelled<String> cancelled -> show("Cancelled");
 }
 ```
 
@@ -134,7 +135,7 @@ interface ChatModel {
 
 interface Tool {
     ToolSpec spec();
-    ToolResult call(ToolCall call, ToolContext context) throws Exception;
+    ToolOutput call(String argumentsJson, ToolContext context) throws Exception;
 }
 
 record ToolSpec(String name, String description, String inputSchemaJson, ToolEffect effect) {}
@@ -143,11 +144,11 @@ enum ToolEffect { READ_ONLY, IDEMPOTENT, SIDE_EFFECT }
 interface ToolProvider { List<Tool> tools(RunContext context); }
 
 interface ModelInterceptor {
-    ChatResponse intercept(ChatRequest request, RunContext context, ModelCall next) throws ModelException;
+    ChatResponse intercept(ChatRequest request, CallContext context, Next next) throws ModelException;
 }
 
 interface ToolInterceptor {
-    ToolResult intercept(ToolCall call, ToolContext context, ToolInvocation next) throws Exception;
+    ToolOutput intercept(Part.ToolCall call, ToolContext context, Next next) throws Exception;
 }
 
 interface RunStore {
@@ -158,7 +159,8 @@ interface RunStore {
 sealed interface RunResult<T> {
     record Completed<T>(RunId run, T output, Usage usage) implements RunResult<T> {}
     record AwaitingDecision<T>(RunId run, List<PendingDecision> pending) implements RunResult<T> {}
-    record LimitReached<T>(RunId run, String limit, Usage usage) implements RunResult<T> {}
+    record LimitReached<T>(RunId run, Limit limit, Usage usage) implements RunResult<T> {}
+    record Cancelled<T>(RunId run, Usage usage) implements RunResult<T> {}
 }
 ```
 

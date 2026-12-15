@@ -1,0 +1,23 @@
+package uk.appsthatmatter.langbraid.core.record;
+
+import java.util.Optional;
+
+/** Decides what to leave out of an exported run record. The journal itself is not changed. */
+@FunctionalInterface
+public interface Redaction {
+
+    /** Leaves nothing out. */
+    Redaction NONE = (field, toolName) -> Optional.empty();
+
+    /** A kind of content that a run record can contain. */
+    enum Field {
+        INSTRUCTIONS, MESSAGE_TEXT, REASONING, TOOL_ARGUMENTS, TOOL_RESULT, OUTPUT, ERROR
+    }
+
+    /**
+     * Returns why a value must be left out, or nothing to keep it. The reason is exported.
+     *
+     * @param toolName the tool the value belongs to, or null
+     */
+    Optional<String> reasonToRedact(Field field, String toolName);
+}

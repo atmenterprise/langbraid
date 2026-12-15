@@ -12,9 +12,9 @@ import com.networknt.schema.SpecificationVersion;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import uk.appsthatmatter.langbraid.core.ChatDelta;
-import uk.appsthatmatter.langbraid.core.ModelException;
-import uk.appsthatmatter.langbraid.core.Part;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
 
 class SpikeTest {
 

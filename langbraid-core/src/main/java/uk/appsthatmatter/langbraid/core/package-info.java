@@ -1,6 +1,7 @@
 /**
- * Provider-neutral contracts. Draft from milestone M0: everything here may change before v0.1.0.
+ * LangBraid's core library. Start with {@link uk.appsthatmatter.langbraid.core.agent.Agent}.
  *
- * <p>JSON crosses this API as strings, so no JSON library or provider SDK type is public.
+ * <p>Everything under {@code internal} is implementation detail and can change at any time.
+ * JSON crosses the public API as strings, so no JSON library or provider SDK type is exposed.
  */
 package uk.appsthatmatter.langbraid.core;

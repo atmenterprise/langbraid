@@ -3,8 +3,8 @@ package uk.appsthatmatter.langbraid.spikes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import uk.appsthatmatter.langbraid.core.ChatDelta;
-import uk.appsthatmatter.langbraid.core.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
 
 /** Runs the two-tool task against a real model. See the README. */
 public final class Main {

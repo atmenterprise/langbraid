@@ -1,0 +1,68 @@
+package uk.appsthatmatter.langbraid.core.internal.journal;
+
+import java.util.List;
+import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.run.Limit;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+
+/** What a journal entry says happened. Changing a record changes the stored format. */
+public sealed interface JournalEvent {
+
+    /** @param parentRunId the calling run, or null. The same applies to {@code parentCallId}. */
+    record RunStarted(
+            String agentName,
+            String fingerprint,
+            String parentRunId,
+            String parentCallId,
+            String instructions,
+            List<ToolSpec> tools,
+            String outputSchemaJson,
+            int maxOutputTokens,
+            Message input)
+            implements JournalEvent {}
+
+    /** Tool results or a repair request joined the conversation. */
+    record MessageAdded(Message message) implements JournalEvent {}
+
+    record ModelCallStarted(
+            String callId, List<String> causedBy, String provider, String model, int messageCount)
+            implements JournalEvent {}
+
+    /** @param changedRequest what was sent if an interceptor changed it, otherwise null */
+    record ModelAttemptStarted(String callId, ChatRequest changedRequest)
+            implements JournalEvent {}
+
+    record ModelAttemptFailed(String callId, String error) implements JournalEvent {}
+
+    /** The response also joins the conversation. */
+    record ModelCallFinished(String callId, ChatResponse response) implements JournalEvent {}
+
+    record ToolRequested(String callId, String modelCallId, Part.ToolCall call, ToolEffect effect)
+            implements JournalEvent {}
+
+    /** Written just before the tool runs, with the arguments it is about to receive. */
+    record ToolStarted(String callId, String argumentsJson, String idempotencyKey)
+            implements JournalEvent {}
+
+    record AgentCalled(String callId, String childRunId) implements JournalEvent {}
+
+    record ToolFinished(String callId, ToolOutput output) implements JournalEvent {}
+
+    /**
+     * @param outputJson the answer, or null
+     * @param error why the run failed, or null
+     * @param limit the limit reached, or null
+     */
+    record RunFinished(
+            RunStatus status, String outputJson, String error, LimitUse limit, Usage usage)
+            implements JournalEvent {}
+
+    record LimitUse(Limit name, long allowed, long used) {}
+}

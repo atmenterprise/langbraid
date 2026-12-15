@@ -1,0 +1,164 @@
+package uk.appsthatmatter.langbraid.core.record;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Prints a run record as text that a developer can read from top to bottom. */
+public final class RunTimeline {
+
+    private static final int MAX_VALUE_LENGTH = 200;
+
+    private final JsonNode record;
+    private final Instant start;
+    /** Short numbers for operations, whose IDs are long. */
+    private final Map<String, Integer> numbers = new HashMap<>();
+    private final StringBuilder out = new StringBuilder();
+
+    private RunTimeline(RunRecord record) {
+        this.record = record.json();
+        this.start = Instant.parse(this.record.path("run").path("startedAt").asText());
+    }
+
+    public static String render(RunRecord record) {
+        RunTimeline timeline = new RunTimeline(record);
+        timeline.writeRun();
+        record.json().path("operations").forEach(timeline::writeOperation);
+        timeline.writeOutcome();
+        return timeline.out.toString();
+    }
+
+    private void writeRun() {
+        JsonNode run = record.path("run");
+        line("Run %s by %s: %s%s, %s", text(run, "id"), text(run.path("agent"), "name"),
+                text(run, "status"), duration(run), usage(run.path("usage")));
+    }
+
+    private void writeOperation(JsonNode operation) {
+        int number = numbers.size() + 1;
+        numbers.put(text(operation, "id"), number);
+        String title = switch (text(operation, "type")) {
+            case "model_call" -> "model " + text(operation, "provider")
+                    + "/" + text(operation, "model");
+            case "tool_call" -> "tool " + text(operation, "tool");
+            default -> text(operation, "type");
+        };
+        line("%n#%d +%s %s: %s%s%s", number, seconds(start, text(operation, "startedAt")), title,
+                text(operation, "status"), duration(operation), causes(operation));
+        switch (text(operation, "type")) {
+            case "model_call" -> writeModelCall(operation);
+            case "tool_call" -> writeToolCall(operation);
+            default -> { }
+        }
+    }
+
+    private void writeModelCall(JsonNode call) {
+        detail("sent", call.path("request").path("messageCount").asInt() + " messages");
+        int number = 0;
+        for (JsonNode attempt : call.path("attempts")) {
+            number++;
+            if (attempt.has("changedRequest")) {
+                detail("attempt " + number, "an interceptor changed the request");
+            }
+            if (attempt.has("error")) {
+                detail("attempt " + number, "failed: " + value(attempt.path("error")));
+            }
+        }
+        if (!call.has("responseMessage")) {
+            return;
+        }
+        detail("stopped", text(call, "stopReason") + ", " + usage(call.path("usage")));
+        JsonNode message = record.path("conversation").path("messages")
+                .path(call.path("responseMessage").asInt());
+        for (JsonNode part : message.path("parts")) {
+            switch (text(part, "type")) {
+                case "text" -> detail("said", value(part.path("text")));
+                case "reasoning" -> detail("reasoning", value(part.path("text")));
+                case "tool_call" -> detail("asked for",
+                        text(part, "name") + " " + value(part.path("arguments")));
+                default -> { }
+            }
+        }
+    }
+
+    private void writeToolCall(JsonNode call) {
+        detail("arguments", value(call.path("arguments")));
+        if (call.has("childRunId")) {
+            detail("run", text(call, "childRunId"));
+        }
+        if (call.has("result")) {
+            detail("result", value(call.path("result")));
+        }
+        for (JsonNode source : call.path("sources")) {
+            detail("source", text(source, "title") + " " + text(source, "uri"));
+        }
+    }
+
+    private void writeOutcome() {
+        JsonNode run = record.path("run");
+        JsonNode limit = run.path("limit");
+        out.append(System.lineSeparator());
+        if (run.has("output")) {
+            line("Answer: %s", value(run.path("output")));
+        }
+        if (run.has("error")) {
+            line("Error: %s", value(run.path("error")));
+        }
+        if (!limit.isMissingNode()) {
+            line("Limit reached: %s, used %s of %s",
+                    text(limit, "name"), text(limit, "used"), text(limit, "allowed"));
+        }
+    }
+
+    private String causes(JsonNode operation) {
+        List<String> causes = new ArrayList<>();
+        for (JsonNode cause : operation.path("causedBy")) {
+            causes.add("#" + numbers.get(cause.asText()));
+        }
+        return causes.isEmpty() ? "" : ", after " + String.join(" and ", causes);
+    }
+
+    private static String value(JsonNode captured) {
+        if (!text(captured, "state").equals("recorded")) {
+            return "[" + text(captured, "state") + ": " + text(captured, "reason") + "]";
+        }
+        JsonNode value = captured.path("value");
+        String shown = value.isTextual() ? value.textValue() : value.toString();
+        return shown.length() <= MAX_VALUE_LENGTH
+                ? shown
+                : shown.substring(0, MAX_VALUE_LENGTH) + "... (" + shown.length() + " characters)";
+    }
+
+    private static String usage(JsonNode usage) {
+        return text(usage, "inputTokens") + " tokens in, " + text(usage, "outputTokens") + " out";
+    }
+
+    /** Returns how long something took, or nothing if it hasn't ended. */
+    private static String duration(JsonNode node) {
+        return node.has("endedAt")
+                ? " in " + seconds(Instant.parse(text(node, "startedAt")), text(node, "endedAt"))
+                : "";
+    }
+
+    private static String seconds(Instant from, String to) {
+        long millis = Duration.between(from, Instant.parse(to)).toMillis();
+        return String.format(Locale.ROOT, "%.3fs", millis / 1000.0);
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node.path(field).asText();
+    }
+
+    private void detail(String name, String value) {
+        line("    %-10s %s", name, value.replace("\n", "\n" + " ".repeat(15)));
+    }
+
+    private void line(String format, Object... values) {
+        out.append(String.format(Locale.ROOT, format, values)).append(System.lineSeparator());
+    }
+}

@@ -16,11 +16,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import uk.appsthatmatter.langbraid.core.ChatResponse;
-import uk.appsthatmatter.langbraid.core.Message;
-import uk.appsthatmatter.langbraid.core.ModelInfo;
-import uk.appsthatmatter.langbraid.core.Part;
-import uk.appsthatmatter.langbraid.core.ToolSpec;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Throwaway: keeps a run in memory and exports it in the draft run record format. */
 final class RunLog {

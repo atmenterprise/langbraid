@@ -13,16 +13,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import uk.appsthatmatter.langbraid.core.ChatDelta;
-import uk.appsthatmatter.langbraid.core.ChatModel;
-import uk.appsthatmatter.langbraid.core.ChatRequest;
-import uk.appsthatmatter.langbraid.core.ChatResponse;
-import uk.appsthatmatter.langbraid.core.Message;
-import uk.appsthatmatter.langbraid.core.ModelException;
-import uk.appsthatmatter.langbraid.core.Part;
-import uk.appsthatmatter.langbraid.core.StopReason;
-import uk.appsthatmatter.langbraid.core.ToolEffect;
-import uk.appsthatmatter.langbraid.core.ToolSpec;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Throwaway: the smallest loop that exercises the message model. Knows nothing about providers. */
 final class SpikeLoop {
@@ -69,7 +69,7 @@ final class SpikeLoop {
         for (int i = 0; i < MAX_MODEL_CALLS; i++) {
             String modelCall = log.modelStarted(causes);
             ChatResponse response = model.chat(
-                    new ChatRequest(INSTRUCTIONS, log.messages(), specs, maxOutputTokens), onDelta);
+                    new ChatRequest(INSTRUCTIONS, log.messages(), specs, null, maxOutputTokens), onDelta);
             log.modelFinished(modelCall, response);
             if (response.stopReason() == StopReason.COMPLETE) {
                 log.completed(response.message().text());

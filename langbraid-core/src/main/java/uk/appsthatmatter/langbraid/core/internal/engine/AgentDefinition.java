@@ -1,0 +1,39 @@
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.util.List;
+import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
+import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.prompt.Prompts;
+import uk.appsthatmatter.langbraid.core.run.Limits;
+import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
+import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
+
+/** An agent's complete, checked configuration. */
+public record AgentDefinition<T>(
+        String name,
+        ChatModel model,
+        String instructions,
+        List<Tool> tools,
+        List<ToolProvider> toolProviders,
+        OutputFormat<T> output,
+        int maxOutputRepairs,
+        int maxOutputTokens,
+        boolean sequentialTools,
+        boolean holdText,
+        Limits limits,
+        RetryPolicy retryPolicy,
+        Prompts prompts,
+        List<ModelInterceptor> modelInterceptors,
+        List<ToolInterceptor> toolInterceptors,
+        RunStore store) {
+
+    public AgentDefinition {
+        tools = List.copyOf(tools);
+        toolProviders = List.copyOf(toolProviders);
+        modelInterceptors = List.copyOf(modelInterceptors);
+        toolInterceptors = List.copyOf(toolInterceptors);
+    }
+}

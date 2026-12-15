@@ -118,7 +118,10 @@
           "startedAt": "2026-12-14T10:00:00Z",
           "endedAt": "2026-12-14T10:00:01Z",
           "outcome": "failed",
-          "error": "529 overloaded"
+          "error": {
+            "state": "recorded",
+            "value": "529 overloaded"
+          }
         },
         {
           "startedAt": "2026-12-14T10:00:01Z",

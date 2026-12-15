@@ -24,19 +24,20 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
-import uk.appsthatmatter.langbraid.core.ChatDelta;
-import uk.appsthatmatter.langbraid.core.ChatModel;
-import uk.appsthatmatter.langbraid.core.ChatRequest;
-import uk.appsthatmatter.langbraid.core.ChatResponse;
-import uk.appsthatmatter.langbraid.core.Message;
-import uk.appsthatmatter.langbraid.core.ModelException;
-import uk.appsthatmatter.langbraid.core.ModelInfo;
-import uk.appsthatmatter.langbraid.core.Part;
-import uk.appsthatmatter.langbraid.core.ProviderData;
-import uk.appsthatmatter.langbraid.core.StopReason;
-import uk.appsthatmatter.langbraid.core.ToolSpec;
-import uk.appsthatmatter.langbraid.core.Usage;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.message.ProviderData;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Throwaway: Claude through the official SDK. */
 final class ClaudeSpike implements ChatModel {
@@ -59,7 +60,7 @@ final class ClaudeSpike implements ChatModel {
 
     @Override
     public ModelInfo info() {
-        return new ModelInfo(PROVIDER, model);
+        return new ModelInfo(PROVIDER, model, Set.of(ModelInfo.Capability.TOOLS));
     }
 
     @Override

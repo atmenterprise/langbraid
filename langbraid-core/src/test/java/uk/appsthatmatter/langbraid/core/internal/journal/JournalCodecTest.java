@@ -1,0 +1,78 @@
+package uk.appsthatmatter.langbraid.core.internal.journal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
+import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.message.ProviderData;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.run.Limit;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+
+class JournalCodecTest {
+
+    private static final ProviderData SIGNATURE = new ProviderData("test", "{\"sig\":\"x\"}");
+
+    static List<JournalEvent> events() {
+        Message input = Message.user("Hi");
+        ToolSpec tool = new ToolSpec("search", "Search", "{}", ToolEffect.READ_ONLY);
+        Part.ToolCall call = new Part.ToolCall("1", "search", "{}", SIGNATURE);
+        Message answer = new Message(Message.Role.ASSISTANT, List.of(
+                new Part.Text("Hello", SIGNATURE),
+                new Part.Reasoning("", SIGNATURE),
+                call,
+                new Part.Opaque(SIGNATURE)));
+        Message results = new Message(
+                Message.Role.TOOL, List.of(new Part.ToolResult("1", "search", "none", true)));
+        Usage usage = new Usage(1, 2);
+        return List.of(
+                new JournalEvent.RunStarted(
+                        "a", "sha256:0", null, null, "Be brief", List.of(tool), null, 9, input),
+                new JournalEvent.MessageAdded(results),
+                new JournalEvent.ModelCallStarted("r/1", List.of("r/0"), "test", "m", 1),
+                new JournalEvent.ModelAttemptStarted("r/1",
+                        new ChatRequest("Be brief", List.of(input), List.of(tool), "{}", 9)),
+                new JournalEvent.ModelAttemptFailed("r/1", "busy"),
+                new JournalEvent.ModelCallFinished("r/1",
+                        new ChatResponse(answer, StopReason.TOOL_CALLS, usage, "m")),
+                new JournalEvent.ToolRequested("r/2", "r/1", call, ToolEffect.READ_ONLY),
+                new JournalEvent.ToolStarted("r/2", "{}", "r/2"),
+                new JournalEvent.AgentCalled("r/2", "s"),
+                new JournalEvent.ToolFinished("r/2", ToolOutput.of("found")
+                        .withSources(List.of(new ToolOutput.Source("Doc", "file:doc")))),
+                new JournalEvent.RunFinished(RunStatus.LIMIT_REACHED, null, null,
+                        new JournalEvent.LimitUse(Limit.TOKENS, 5, 6), usage));
+    }
+
+    @ParameterizedTest
+    @MethodSource("events")
+    void readsBackWhatItWrote(JournalEvent event) {
+        JournalEntry entry = JournalCodec.encode(3, Instant.EPOCH, event);
+        assertEquals(event, JournalCodec.decode(entry));
+        assertEquals(event instanceof JournalEvent.RunFinished, entry.endsRun());
+    }
+
+    @Test
+    void coversEveryKindOfEvent() {
+        assertEquals(JournalEvent.class.getPermittedSubclasses().length, events().size());
+    }
+
+    @Test
+    void refusesEntriesFromAnotherVersion() {
+        JournalEntry newer = new JournalEntry(0, Instant.EPOCH, 2, "message_added", "{}");
+        assertThrows(IllegalArgumentException.class, () -> JournalCodec.decode(newer));
+    }
+}

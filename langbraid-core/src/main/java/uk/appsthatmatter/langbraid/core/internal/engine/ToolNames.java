@@ -1,0 +1,30 @@
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+
+/** Checks tool names when an agent is built, and again when a run adds tools. */
+public final class ToolNames {
+
+    /** Accepted by all supported providers. */
+    private static final Pattern VALID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
+
+    private ToolNames() {}
+
+    /** @throws IllegalArgumentException if a name is unusable or appears twice */
+    public static void check(List<ToolSpec> tools) {
+        Set<String> seen = new HashSet<>();
+        for (ToolSpec tool : tools) {
+            if (!VALID.matcher(tool.name()).matches()) {
+                throw new IllegalArgumentException("Invalid tool name '" + tool.name()
+                        + "'. Use up to 64 letters, digits, underscores or hyphens.");
+            }
+            if (!seen.add(tool.name())) {
+                throw new IllegalArgumentException("Two tools are named " + tool.name());
+            }
+        }
+    }
+}
