@@ -26,7 +26,9 @@ public final class RunEventJson {
             json.put("parentId", header.parentCallId());
         }
         switch (event) {
-            case RunEvent.RunStarted e -> json.put("type", "run_started").put("agent", e.agentName());
+            case RunEvent.RunStarted e -> json.put("type", "run_started")
+                    .put("agent", e.agentName())
+                    .put("resumed", e.resumed());
             case RunEvent.TextDelta e -> json.put("type", "text_delta").put("text", e.text());
             case RunEvent.ReasoningDelta e ->
                     json.put("type", "reasoning_delta").put("text", e.text());
@@ -37,11 +39,18 @@ public final class RunEventJson {
                     json.put("type", "tool_started").put("tool", e.toolName());
             case RunEvent.ToolFinished e -> json.put("type", "tool_finished")
                     .put("tool", e.toolName())
-                    .put("status", e.error() ? "failed" : "succeeded");
-            case RunEvent.RunFinished e -> json.put("type", "run_finished")
-                    .put("status", e.status().name().toLowerCase(Locale.ROOT));
+                    .put("status", lowerCase(e.status()));
+            case RunEvent.DecisionRequested e -> json.put("type", "decision_requested")
+                    .put("tool", e.pending().toolName())
+                    .put("reason", lowerCase(e.pending().reason()));
+            case RunEvent.RunFinished e ->
+                    json.put("type", "run_finished").put("status", lowerCase(e.status()));
             default -> json.put("type", "custom");
         }
         return Json.write(json);
+    }
+
+    private static String lowerCase(Enum<?> value) {
+        return value.name().toLowerCase(Locale.ROOT);
     }
 }

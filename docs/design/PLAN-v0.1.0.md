@@ -111,11 +111,28 @@ Each milestone starts only when the previous exit criteria pass.
 
 **Exit:** the approval example pauses, its process is killed, and a new process completes it. Crash tests show no silent repeat of a `SIDE_EFFECT` tool, and two workers resuming one run produce one winner.
 
+**Status (2026-12-15):** exit criteria pass on Java 21.
+
+- API: `AgentBuilder.requireApproval`, `Agent.resume`, `RunResult.AwaitingDecision`, `PendingDecision` and `Decision` (approve, reject with a reason, replace arguments), `ChangedAgentException` and `RunOptions.allowingChangedAgent()`. Resuming a finished run returns its recorded result.
+- Tools that don't need approval run before the run pauses. Arguments are checked before a person is asked and again before the tool runs. A tool interrupted by a crash runs again only if it is read-only or idempotent (with the same idempotency key); otherwise the run asks a person with reason `outcome_unknown`.
+- Limits on model calls and tokens count every segment of a run; the time limit applies to each segment, so time spent paused doesn't count.
+- `langbraid-postgres` adds `PostgresRunStore`, using plain JDBC. `RunStoreContract` in `langbraid-test` is the store contract. It includes the crash tests, which stop the run before and after every journal write, with and without approval, and then resume it. It passes for the in-memory store and for PostgreSQL 17 in Docker.
+- `ApprovalExample` paused on Ollama, its process was killed with `kill -9`, and a new process resumed it from PostgreSQL and saved the note once.
+- Journal times are kept to the microsecond, so databases store them unchanged.
+
 ### M4: Telemetry and run graph
 
 - `langbraid-otel`, `RunGraph` export and one example that sends OTLP to an OpenTelemetry Collector
 
 **Exit:** one trace shows a run, its model calls, parallel tools and a nested agent with correct parents. A paused and resumed run has linked traces. Stopping the collector does not fail or noticeably delay a run. Trace IDs can be matched to the run record.
+
+**Status (2026-12-15):** exit criteria pass, with one part checked only in tests.
+
+- Core: `RunObserver` hooks in `core.observe`. Observer failures are logged and never affect a run. Each segment's trace ID is journaled and exported as `run.traceIds`, and the timeline prints it.
+- `langbraid-otel` adds `OpenTelemetryObserver`, which depends only on the OpenTelemetry API. Spans: `invoke_agent`, `chat` and `execute_tool`, with GenAI attribute names. A nested agent is a child of its tool's span, and the tool's span is current while the tool runs. A resumed segment starts a new trace linked to the previous one. Content is recorded only with `withContent()`. Metrics: `gen_ai.client.operation.duration`, `gen_ai.client.token.usage`, `langbraid.model.time_to_first_output`, `langbraid.run.duration` and `langbraid.tool.duration`, never labelled with run IDs or input.
+- `RunGraph` exports JSON (in the `spec/run-graph.schema.json` format) and Mermaid, built only from the run record.
+- Tests against the OpenTelemetry SDK check parents for parallel tools and a nested agent, linked traces after a resume, trace IDs in the record, metric attributes, and that a stalled exporter does not slow runs.
+- `TelemetryExample` sent its trace over OTLP to `otel/opentelemetry-collector` 0.167.0, and the collector's trace ID matched the run record. With the collector stopped, the run finished normally and export errors were only logged. **Not seen live:** with `qwen3:1.7b`, the model answered without calling the nested advisor agent in two runs, so the nested span was checked only in the tests.
 
 ### M5: Remaining providers and release
 

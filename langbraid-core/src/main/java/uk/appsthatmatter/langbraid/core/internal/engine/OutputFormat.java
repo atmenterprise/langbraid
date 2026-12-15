@@ -1,5 +1,6 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
@@ -66,6 +67,12 @@ public final class OutputFormat<T> {
                 prompts.outputToolDescription(),
                 Json.write(jsonType.schema()),
                 ToolEffect.READ_ONLY));
+    }
+
+    /** Reads an answer as the journal stores it. */
+    T readStored(String outputJson) {
+        JsonNode stored = Json.parse(outputJson);
+        return type.cast(mode == Mode.TEXT ? stored.asText() : jsonType.read(stored, ""));
     }
 
     /** @throws InvalidJsonException if the answer does not match the format */

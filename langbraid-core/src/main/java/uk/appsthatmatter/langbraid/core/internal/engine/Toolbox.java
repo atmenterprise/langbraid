@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
+import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.internal.schema.SchemaValidator;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
@@ -24,6 +27,12 @@ final class Toolbox {
         }
         agent.output().tool(agent.prompts()).ifPresent(specs::add);
         ToolNames.check(specs);
+        for (String required : agent.approvalRequired()) {
+            if (!tools.containsKey(required)) {
+                throw new IllegalArgumentException(
+                        "Approval is required for " + required + ", but there is no such tool");
+            }
+        }
     }
 
     private void add(Tool tool) {
@@ -43,6 +52,20 @@ final class Toolbox {
     /** Returns the tool, or null if there is none with that name. */
     Tool find(String name) {
         return tools.get(name);
+    }
+
+    /**
+     * Checks a call's arguments against the tool's input schema.
+     *
+     * @throws InvalidJsonException if they don't match, or the tool is unknown
+     */
+    void checkArguments(String toolName, String argumentsJson) {
+        Tool tool = find(toolName);
+        if (tool == null) {
+            throw new InvalidJsonException("there is no tool named " + toolName);
+        }
+        SchemaValidator.validate(
+                Json.parse(tool.spec().inputSchemaJson()), Json.parse(argumentsJson));
     }
 
     /** Returns the tool's effect, or the most cautious one if the tool is unknown. */

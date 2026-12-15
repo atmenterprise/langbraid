@@ -32,3 +32,26 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ClaudeReasoningExample
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.OllamaStructuredOutputExample
 ```
+
+## Approval that survives a restart
+
+`ApprovalExample` asks before it saves a note. The paused run is kept in PostgreSQL, so you can stop the process while it waits and finish the run from another one:
+
+```sh
+docker run -d --name langbraid-example-postgres -e POSTGRES_PASSWORD=example -p 127.0.0.1:55432:5432 postgres:17-alpine
+export LANGBRAID_POSTGRES_URL='jdbc:postgresql://127.0.0.1:55432/postgres?user=postgres&password=example'
+
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ApprovalExample -Dexec.args="ollama"
+# Stop it at the prompt (even with kill -9), then:
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ApprovalExample -Dexec.args="ollama --resume <run ID>"
+```
+
+## Telemetry through an OpenTelemetry Collector
+
+`TelemetryExample` sends traces and metrics over OTLP, configured by the standard `OTEL_*` environment variables (by default to `http://localhost:4318`). It prints the run's timeline and a Mermaid run graph, and the trace ID in the timeline matches the one the collector shows.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.TelemetryExample -Dexec.args="ollama"
+```
+
+Any collector that accepts OTLP over HTTP works, for example `otel/opentelemetry-collector` with the `debug` exporter. If the collector is down, the run is unaffected and export errors are only logged.

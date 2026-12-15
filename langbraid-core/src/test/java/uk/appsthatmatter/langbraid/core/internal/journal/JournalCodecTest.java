@@ -8,6 +8,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.message.Message;
@@ -54,7 +56,15 @@ class JournalCodecTest {
                 new JournalEvent.ToolFinished("r/2", ToolOutput.of("found")
                         .withSources(List.of(new ToolOutput.Source("Doc", "file:doc")))),
                 new JournalEvent.RunFinished(RunStatus.LIMIT_REACHED, null, null,
-                        new JournalEvent.LimitUse(Limit.TOKENS, 5, 6), usage));
+                        new JournalEvent.LimitUse(Limit.TOKENS, 5, 6), usage),
+                new JournalEvent.DecisionRequested(
+                        "r/2", PendingDecision.Reason.APPROVAL_REQUIRED),
+                new JournalEvent.RunPaused(usage),
+                new JournalEvent.RunResumed("sha256:1", new JournalEvent.Definition(
+                        "Be briefer", List.of(tool), null, 9)),
+                new JournalEvent.DecisionMade(
+                        "r/2", Decision.Outcome.ARGUMENTS_REPLACED, "ann", null, "{\"q\":1}"),
+                new JournalEvent.TraceRecorded("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"));
     }
 
     @ParameterizedTest
@@ -68,6 +78,13 @@ class JournalCodecTest {
     @Test
     void coversEveryKindOfEvent() {
         assertEquals(JournalEvent.class.getPermittedSubclasses().length, events().size());
+    }
+
+    @Test
+    void keepsTimesThatDatabasesCanStore() {
+        Instant precise = Instant.parse("2026-12-15T10:00:00.123456789Z");
+        JournalEntry entry = JournalCodec.encode(0, precise, events().getFirst());
+        assertEquals(Instant.parse("2026-12-15T10:00:00.123456Z"), entry.at());
     }
 
     @Test

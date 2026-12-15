@@ -3,6 +3,7 @@ package uk.appsthatmatter.langbraid.core.internal.engine;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Function;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
@@ -29,8 +30,9 @@ final class RunEvents {
         return sink;
     }
 
-    void runStarted(String agentName) {
-        publish(null, parentCallId, header -> new RunEvent.RunStarted(header, agentName));
+    void runStarted(String agentName, boolean resumed) {
+        publish(null, parentCallId,
+                header -> new RunEvent.RunStarted(header, agentName, resumed));
     }
 
     void delta(String callId, ChatDelta delta) {
@@ -58,9 +60,15 @@ final class RunEvents {
         publish(callId, modelCallId, header -> new RunEvent.ToolStarted(header, toolName));
     }
 
-    void toolFinished(String callId, String modelCallId, String toolName, boolean error) {
+    void toolFinished(
+            String callId, String modelCallId, String toolName, RunEvent.ToolStatus status) {
         publish(callId, modelCallId,
-                header -> new RunEvent.ToolFinished(header, toolName, error));
+                header -> new RunEvent.ToolFinished(header, toolName, status));
+    }
+
+    void decisionRequested(String modelCallId, PendingDecision pending) {
+        publish(pending.callId(), modelCallId,
+                header -> new RunEvent.DecisionRequested(header, pending));
     }
 
     void runFinished(RunStatus status) {

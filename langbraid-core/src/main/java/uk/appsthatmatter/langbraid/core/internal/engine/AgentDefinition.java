@@ -1,10 +1,12 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.List;
+import java.util.Set;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
@@ -28,6 +30,8 @@ public record AgentDefinition<T>(
         Prompts prompts,
         List<ModelInterceptor> modelInterceptors,
         List<ToolInterceptor> toolInterceptors,
+        Set<String> approvalRequired,
+        RunObserver observer,
         RunStore store) {
 
     public AgentDefinition {
@@ -35,5 +39,10 @@ public record AgentDefinition<T>(
         toolProviders = List.copyOf(toolProviders);
         modelInterceptors = List.copyOf(modelInterceptors);
         toolInterceptors = List.copyOf(toolInterceptors);
+        approvalRequired = Set.copyOf(approvalRequired);
+    }
+
+    boolean requiresApproval(String toolName) {
+        return approvalRequired.contains(toolName);
     }
 }

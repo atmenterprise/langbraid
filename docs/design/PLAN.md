@@ -158,7 +158,7 @@ interface RunStore {
 
 sealed interface RunResult<T> {
     record Completed<T>(RunId run, T output, Usage usage) implements RunResult<T> {}
-    record AwaitingDecision<T>(RunId run, List<PendingDecision> pending) implements RunResult<T> {}
+    record AwaitingDecision<T>(RunId run, List<PendingDecision> pending, Usage usage) implements RunResult<T> {}
     record LimitReached<T>(RunId run, Limit limit, Usage usage) implements RunResult<T> {}
     record Cancelled<T>(RunId run, Usage usage) implements RunResult<T> {}
 }

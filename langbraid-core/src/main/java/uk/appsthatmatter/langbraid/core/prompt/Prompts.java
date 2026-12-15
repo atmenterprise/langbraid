@@ -53,4 +53,18 @@ public interface Prompts {
     default String agentStopped(String agentName, String reason) {
         return agentName + " stopped without an answer: " + reason;
     }
+
+    /** Sent when a person rejects a tool call. */
+    default String toolRejected(String toolName, String reason) {
+        return "A person rejected this call to " + toolName + ": " + reason;
+    }
+
+    /**
+     * Sent when a tool was interrupted, and a person decided not to run it again. Its effect may
+     * or may not have happened.
+     */
+    default String toolNotRepeated(String toolName, String reason) {
+        return toolName + " was interrupted and was not run again, so it may or may not have"
+                + " taken effect: " + reason;
+    }
 }

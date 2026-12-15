@@ -24,6 +24,9 @@ final class RunRecordWriter {
     private static final String RUNNING = "running";
     private static final String FAILED = "failed";
     private static final String CANCELLED = "cancelled";
+    private static final String AWAITING_DECISION = "awaiting_decision";
+    private static final String DECISION = "decision";
+    private static final String ARGUMENTS = "arguments";
 
     private final ValueCapture values;
     private final ConversationWriter conversations;
@@ -31,6 +34,8 @@ final class RunRecordWriter {
     private final Map<String, ObjectNode> operations = new LinkedHashMap<>();
     private final List<Message> messages = new ArrayList<>();
     private JournalEvent.RunStarted started;
+    /** The agent's definition after a resume that changed it, or null. */
+    private JournalEvent.Definition changedTo;
     private Usage usage = Usage.NONE;
 
     RunRecordWriter(RunId id, ValueCapture values) {
@@ -53,6 +58,17 @@ final class RunRecordWriter {
                     operation(e.callId()).put("childRunId", e.childRunId());
             case JournalEvent.ToolFinished e -> finishTool(at, e);
             case JournalEvent.RunFinished e -> finishRun(at, e);
+            case JournalEvent.DecisionRequested e ->
+                    operation(e.callId()).put(STATUS, AWAITING_DECISION);
+            case JournalEvent.RunPaused e -> pauseRun(e);
+            case JournalEvent.RunResumed e -> resumeRun(at, e);
+            case JournalEvent.DecisionMade e -> decide(at, e);
+            case JournalEvent.TraceRecorded e -> {
+                if (!run.has("traceIds")) {
+                    run.putArray("traceIds");
+                }
+                ((ArrayNode) run.get("traceIds")).add(e.traceId());
+            }
         }
     }
 
@@ -82,11 +98,17 @@ final class RunRecordWriter {
         ObjectNode call = startOperation(at, e.callId(), "model_call", e.causedBy())
                 .put("provider", e.provider())
                 .put("model", e.model());
+        int maxOutputTokens = changedTo == null
+                ? started.maxOutputTokens()
+                : changedTo.maxOutputTokens();
+        String outputSchema = changedTo == null
+                ? started.outputSchemaJson()
+                : changedTo.outputSchemaJson();
         ObjectNode request = call.putObject("request")
                 .put("messageCount", e.messageCount())
-                .put("maxOutputTokens", started.maxOutputTokens());
-        if (started.outputSchemaJson() != null) {
-            request.set("outputSchema", Json.parse(started.outputSchemaJson()));
+                .put("maxOutputTokens", maxOutputTokens);
+        if (outputSchema != null) {
+            request.set("outputSchema", Json.parse(outputSchema));
         }
         call.putArray("attempts");
     }
@@ -99,6 +121,11 @@ final class RunRecordWriter {
         if (changed != null) {
             attempt.set("changedRequest", conversations.write(
                     changed.instructions(), changed.tools(), changed.messages()));
+        } else if (changedTo != null) {
+            // The run resumed with a changed agent, so the record's instructions weren't sent.
+            int count = operation(e.callId()).path("request").path("messageCount").asInt();
+            attempt.set("changedRequest", conversations.write(
+                    changedTo.instructions(), changedTo.tools(), messages.subList(0, count)));
         }
     }
 
@@ -132,17 +159,58 @@ final class RunRecordWriter {
                 .put("toolCallId", e.call().id())
                 .put("tool", e.call().name())
                 .put("effect", ConversationWriter.lowerCase(e.effect()))
-                .set("arguments", arguments(e.call().name(), e.call().argumentsJson()));
+                .set(ARGUMENTS, arguments(e.call().name(), e.call().argumentsJson()));
     }
 
     private void startTool(JournalEvent.ToolStarted e) {
-        ObjectNode call = operation(e.callId()).put("idempotencyKey", e.idempotencyKey());
-        call.set("arguments", arguments(toolName(call), e.argumentsJson()));
+        ObjectNode call = operation(e.callId())
+                .put(STATUS, RUNNING)
+                .put("idempotencyKey", e.idempotencyKey());
+        call.set(ARGUMENTS, arguments(toolName(call), e.argumentsJson()));
+    }
+
+    private void pauseRun(JournalEvent.RunPaused e) {
+        run.put(STATUS, AWAITING_DECISION);
+        usage = e.usage();
+    }
+
+    private void resumeRun(Instant at, JournalEvent.RunResumed e) {
+        run.put(STATUS, RUNNING);
+        if (e.changedTo() != null) {
+            changedTo = e.changedTo();
+        }
+        // A model call that was in progress when the run stopped is made again.
+        operations.values().stream()
+                .filter(operation -> operation.path("type").asText().equals("model_call"))
+                .filter(RunRecordWriter::isRunningOperation)
+                .forEach(operation -> {
+                    operation.put(STATUS, CANCELLED).put(ENDED_AT, at.toString());
+                    endAttempts(operation, at, CANCELLED);
+                });
+    }
+
+    private void decide(Instant at, JournalEvent.DecisionMade e) {
+        ObjectNode call = operation(e.callId());
+        String tool = toolName(call);
+        ObjectNode decision = Json.object()
+                .put("outcome", ConversationWriter.lowerCase(e.outcome()))
+                .put("decidedBy", e.decidedBy())
+                .put("decidedAt", at.toString());
+        if (e.reason() != null) {
+            decision.set("reason", values.text(Redaction.Field.DECISION_REASON, tool, e.reason()));
+        }
+        if (e.argumentsJson() != null) {
+            decision.set("originalArguments", call.get(ARGUMENTS));
+            call.set(ARGUMENTS, arguments(tool, e.argumentsJson()));
+        }
+        call.set(DECISION, decision);
+        call.put(STATUS, RUNNING);
     }
 
     private void finishTool(Instant at, JournalEvent.ToolFinished e) {
-        ObjectNode call = operation(e.callId())
-                .put(STATUS, e.output().error() ? FAILED : "succeeded")
+        ObjectNode call = operation(e.callId());
+        boolean rejected = call.path(DECISION).path("outcome").asText().equals("rejected");
+        call.put(STATUS, rejected ? "rejected" : e.output().error() ? FAILED : "succeeded")
                 .put(ENDED_AT, at.toString());
         String tool = toolName(call);
         call.set("result", values.text(Redaction.Field.TOOL_RESULT, tool, e.output().content()));

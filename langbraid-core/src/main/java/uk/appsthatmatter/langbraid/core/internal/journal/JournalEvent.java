@@ -1,6 +1,8 @@
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
 import java.util.List;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
@@ -65,4 +67,38 @@ public sealed interface JournalEvent {
             implements JournalEvent {}
 
     record LimitUse(Limit name, long allowed, long used) {}
+
+    /** The call needs a person's decision before it can run, or run again. */
+    record DecisionRequested(String callId, PendingDecision.Reason reason)
+            implements JournalEvent {}
+
+    /** The run is waiting for decisions. Nothing more is written until it resumes. */
+    record RunPaused(Usage usage) implements JournalEvent {}
+
+    /**
+     * A new segment of the run started, after a pause or crash.
+     *
+     * @param changedTo the agent's new definition if it changed and the application allowed
+     *     that, otherwise null
+     */
+    record RunResumed(String fingerprint, Definition changedTo) implements JournalEvent {}
+
+    /** What the model is sent, apart from the conversation. */
+    record Definition(
+            String instructions, List<ToolSpec> tools, String outputSchemaJson, int maxOutputTokens) {}
+
+    /**
+     * @param reason why the call was rejected, or null
+     * @param argumentsJson the replacement arguments, or null
+     */
+    record DecisionMade(
+            String callId,
+            Decision.Outcome outcome,
+            String decidedBy,
+            String reason,
+            String argumentsJson)
+            implements JournalEvent {}
+
+    /** Identifies the trace of the current segment, so that the record can link to it. */
+    record TraceRecorded(String traceId, String spanId) implements JournalEvent {}
 }

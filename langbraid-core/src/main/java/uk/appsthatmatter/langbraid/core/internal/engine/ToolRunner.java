@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.internal.schema.SchemaValidator;
 import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
 import uk.appsthatmatter.langbraid.core.tool.FatalToolException;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
@@ -80,15 +82,29 @@ final class ToolRunner {
     }
 
     private ToolOutput execute(ToolRequest request) {
-        ToolOutput output;
+        String callId = request.scope().callId();
+        ToolCallObservation observed = run.observation()
+                .toolCallStarted(callId, request.call(), request.effect());
+        run.toolCallObserved(callId, observed);
+        ToolOutput output = null;
+        Throwable failure = null;
+        ToolCallObservation.Scope current = observed.makeCurrent();
         try {
             output = request.tool() == null
                     ? ToolOutput.error(
                             agent.prompts().unknownTool(request.call().name(), toolNames))
                     : callTool(request);
         } catch (FatalToolException e) {
+            failure = e;
             finish(request, ToolOutput.error(String.valueOf(e.getMessage())));
             throw e;
+        } catch (RuntimeException | Error e) {
+            failure = e;
+            throw e;
+        } finally {
+            current.close();
+            observed.ended(output, failure);
+            run.toolCallEnded(callId);
         }
         finish(request, output);
         return output;
@@ -142,7 +158,7 @@ final class ToolRunner {
     private void finish(ToolRequest request, ToolOutput output) {
         String callId = request.scope().callId();
         run.journal().append(new JournalEvent.ToolFinished(callId, output));
-        run.events().toolFinished(
-                callId, request.modelCallId(), request.call().name(), output.error());
+        run.events().toolFinished(callId, request.modelCallId(), request.call().name(),
+                output.error() ? RunEvent.ToolStatus.FAILED : RunEvent.ToolStatus.SUCCEEDED);
     }
 }

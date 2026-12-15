@@ -37,13 +37,20 @@
             "type": "string"
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "description": "model_call or tool_call. New types may be added."
           },
           "label": {
-            "type": "string"
+            "type": "string",
+            "description": "The model for a model call, or the tool for a tool call."
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "The operation's status in the run record."
+          },
+          "childRunId": {
+            "type": "string",
+            "description": "The run started by this call, if it called another agent."
           }
         }
       }

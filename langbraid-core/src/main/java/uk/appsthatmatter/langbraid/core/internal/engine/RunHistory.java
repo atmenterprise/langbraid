@@ -1,0 +1,197 @@
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
+import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
+import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+
+/** What a run's journal says has happened so far, as needed to resume it. */
+final class RunHistory {
+
+    private final RunId id;
+    private final List<Message> messages = new ArrayList<>();
+    private final List<TraceRef> traces = new ArrayList<>();
+    /** The tool calls of the latest model response, by the model's ID for each call. */
+    private final Map<String, ToolCallState> turn = new LinkedHashMap<>();
+    private final Map<String, ToolCallState> byCallId = new HashMap<>();
+    private JournalEvent.RunStarted started;
+    private String fingerprint;
+    private long size;
+    private int lastCallNumber;
+    private int modelCalls;
+    private long inputTokens;
+    private long outputTokens;
+    private List<String> causes = List.of();
+    private String responseCallId;
+    private ChatResponse response;
+    private JournalEvent last;
+
+    private RunHistory(RunId id) {
+        this.id = id;
+    }
+
+    /** @throws IllegalArgumentException if the store doesn't have the run */
+    static RunHistory read(RunStore store, RunId id) {
+        List<JournalEntry> journal = store.read(id);
+        if (journal.isEmpty()) {
+            throw new IllegalArgumentException("Unknown run " + id);
+        }
+        RunHistory history = new RunHistory(id);
+        for (JournalEntry entry : journal) {
+            history.add(store, JournalCodec.decode(entry));
+        }
+        history.size = journal.size();
+        return history;
+    }
+
+    private void add(RunStore store, JournalEvent event) {
+        last = event;
+        switch (event) {
+            case JournalEvent.RunStarted e -> {
+                started = e;
+                fingerprint = e.fingerprint();
+                messages.add(e.input());
+            }
+            case JournalEvent.RunResumed e -> fingerprint = e.fingerprint();
+            case JournalEvent.MessageAdded e -> {
+                messages.add(e.message());
+                List<String> requested = turn.values().stream().map(ToolCallState::callId).toList();
+                causes = requested.isEmpty() ? List.of(responseCallId) : requested;
+                turn.clear();
+                response = null;
+            }
+            case JournalEvent.ModelCallStarted e -> count(e.callId());
+            case JournalEvent.ModelAttemptStarted e -> modelCalls++;
+            case JournalEvent.ModelCallFinished e -> {
+                messages.add(e.response().message());
+                inputTokens += e.response().usage().inputTokens();
+                outputTokens += e.response().usage().outputTokens();
+                turn.clear();
+                responseCallId = e.callId();
+                response = e.response();
+            }
+            case JournalEvent.ToolRequested e -> {
+                count(e.callId());
+                ToolCallState state = new ToolCallState(e.callId(), e.call(), e.effect());
+                turn.put(e.call().id(), state);
+                byCallId.put(e.callId(), state);
+            }
+            case JournalEvent.ToolStarted e -> state(e.callId()).started(e.argumentsJson());
+            case JournalEvent.AgentCalled e -> addChild(store, new RunId(e.childRunId()));
+            case JournalEvent.ToolFinished e -> state(e.callId()).finished(e.output());
+            case JournalEvent.DecisionRequested e -> state(e.callId()).awaiting(e.reason());
+            case JournalEvent.DecisionMade e -> state(e.callId()).decided(e);
+            case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
+            case JournalEvent.ModelAttemptFailed e -> { }
+            case JournalEvent.RunPaused e -> { }
+            case JournalEvent.RunFinished e -> { }
+        }
+    }
+
+    /** Includes what the runs it called used, so that they share its limits. */
+    private void addChild(RunStore store, RunId child) {
+        List<JournalEntry> journal = store.read(child);
+        if (journal.isEmpty()) {
+            return;
+        }
+        RunHistory history = new RunHistory(child);
+        journal.forEach(entry -> history.add(store, JournalCodec.decode(entry)));
+        modelCalls += history.modelCalls;
+        inputTokens += history.inputTokens;
+        outputTokens += history.outputTokens;
+    }
+
+    private void count(String callId) {
+        int number = Integer.parseInt(callId.substring(callId.lastIndexOf('/') + 1));
+        lastCallNumber = Math.max(lastCallNumber, number);
+    }
+
+    private ToolCallState state(String callId) {
+        return byCallId.get(callId);
+    }
+
+    RunId id() {
+        return id;
+    }
+
+    JournalEvent.RunStarted started() {
+        return started;
+    }
+
+    /** The agent's fingerprint when the run last started or resumed. */
+    String fingerprint() {
+        return fingerprint;
+    }
+
+    List<Message> messages() {
+        return List.copyOf(messages);
+    }
+
+    List<TraceRef> traces() {
+        return List.copyOf(traces);
+    }
+
+    /** How many entries the journal has, which is the sequence number of the next. */
+    long size() {
+        return size;
+    }
+
+    int lastCallNumber() {
+        return lastCallNumber;
+    }
+
+    int modelCalls() {
+        return modelCalls;
+    }
+
+    Usage usage() {
+        return new Usage(inputTokens, outputTokens);
+    }
+
+    /** How the run ended, or null if it hasn't. */
+    JournalEvent.RunFinished finished() {
+        return last instanceof JournalEvent.RunFinished finished ? finished : null;
+    }
+
+    boolean isPaused() {
+        return last instanceof JournalEvent.RunPaused;
+    }
+
+    /** What led to the next model call, if the run is between model calls. */
+    List<String> causes() {
+        return causes;
+    }
+
+    /** The latest model response, or null if something was added to the conversation since. */
+    ChatResponse response() {
+        return response;
+    }
+
+    String responseCallId() {
+        return responseCallId;
+    }
+
+    /** The state of each tool call that was requested for the latest response. */
+    Map<String, ToolCallState> turn() {
+        return Map.copyOf(turn);
+    }
+
+    /** The calls waiting for a decision. */
+    List<PendingDecision> pending() {
+        return turn.values().stream()
+                .filter(ToolCallState::isAwaiting)
+                .map(ToolCallState::pending)
+                .toList();
+    }
+}

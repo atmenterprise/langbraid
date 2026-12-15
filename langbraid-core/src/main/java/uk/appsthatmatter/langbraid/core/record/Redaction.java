@@ -11,7 +11,9 @@ public interface Redaction {
 
     /** A kind of content that a run record can contain. */
     enum Field {
-        INSTRUCTIONS, MESSAGE_TEXT, REASONING, TOOL_ARGUMENTS, TOOL_RESULT, OUTPUT, ERROR
+        INSTRUCTIONS, MESSAGE_TEXT, REASONING, TOOL_ARGUMENTS, TOOL_RESULT, OUTPUT, ERROR,
+        /** Why a person rejected a tool call. */
+        DECISION_REASON
     }
 
     /**

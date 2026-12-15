@@ -58,6 +58,10 @@
         "properties": {
           "agent": {
             "type": "string"
+          },
+          "resumed": {
+            "type": "boolean",
+            "description": "True when a paused or interrupted run continues."
           }
         }
       }
@@ -226,6 +230,10 @@
         "properties": {
           "tool": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "approval_required, or outcome_unknown when a tool was interrupted and nobody knows whether it took effect. New reasons may be added."
           }
         }
       }

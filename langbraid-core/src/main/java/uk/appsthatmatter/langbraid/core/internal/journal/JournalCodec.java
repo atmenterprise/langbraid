@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.stream.Collectors;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
@@ -28,7 +29,12 @@ public final class JournalCodec {
             Map.entry("tool_started", JournalEvent.ToolStarted.class),
             Map.entry("agent_called", JournalEvent.AgentCalled.class),
             Map.entry("tool_finished", JournalEvent.ToolFinished.class),
-            Map.entry("run_finished", JournalEvent.RunFinished.class));
+            Map.entry("run_finished", JournalEvent.RunFinished.class),
+            Map.entry("decision_requested", JournalEvent.DecisionRequested.class),
+            Map.entry("run_paused", JournalEvent.RunPaused.class),
+            Map.entry("run_resumed", JournalEvent.RunResumed.class),
+            Map.entry("decision_made", JournalEvent.DecisionMade.class),
+            Map.entry("trace_recorded", JournalEvent.TraceRecorded.class));
 
     private static final Map<Class<?>, String> NAMES = TYPES.entrySet().stream()
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));
@@ -51,7 +57,8 @@ public final class JournalCodec {
 
     public static JournalEntry encode(long sequence, Instant at, JournalEvent event) {
         try {
-            return new JournalEntry(sequence, at, FORMAT_VERSION,
+            // Microseconds, so that databases can store the time without changing it.
+            return new JournalEntry(sequence, at.truncatedTo(ChronoUnit.MICROS), FORMAT_VERSION,
                     NAMES.get(event.getClass()), MAPPER.writeValueAsString(event));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot write " + event.getClass(), e);

@@ -49,6 +49,9 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements T
             case RunResult.LimitReached<T> stopped -> stopped(
                     "it reached its limit of " + stopped.limit().name().toLowerCase(Locale.ROOT));
             case RunResult.Cancelled<T> cancelled -> stopped("it was cancelled");
+            // Agents that require approval can't be used as tools, so this doesn't happen yet.
+            case RunResult.AwaitingDecision<T> waiting ->
+                    throw new IllegalStateException("A nested run can't wait for a decision");
         };
     }
 

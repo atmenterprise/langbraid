@@ -87,7 +87,17 @@ public final class RunTimeline {
     }
 
     private void writeToolCall(JsonNode call) {
+        JsonNode decision = call.path("decision");
+        if (decision.has("originalArguments")) {
+            detail("asked", value(decision.path("originalArguments")));
+        }
         detail("arguments", value(call.path("arguments")));
+        if (!decision.isMissingNode()) {
+            String reason = decision.has("reason") ? ": " + value(decision.path("reason")) : "";
+            detail("decision", text(decision, "outcome").replace('_', ' ') + " by "
+                    + text(decision, "decidedBy") + " at +"
+                    + seconds(start, text(decision, "decidedAt")) + reason);
+        }
         if (call.has("childRunId")) {
             detail("run", text(call, "childRunId"));
         }
@@ -108,6 +118,20 @@ public final class RunTimeline {
         }
         if (run.has("error")) {
             line("Error: %s", value(run.path("error")));
+        }
+        if (text(run, "status").equals("awaiting_decision")) {
+            List<String> waiting = new ArrayList<>();
+            record.path("operations").forEach(operation -> {
+                if (text(operation, "status").equals("awaiting_decision")) {
+                    waiting.add("#" + numbers.get(text(operation, "id")));
+                }
+            });
+            line("Waiting for a decision about %s", String.join(" and ", waiting));
+        }
+        if (run.has("traceIds")) {
+            List<String> traces = new ArrayList<>();
+            run.path("traceIds").forEach(trace -> traces.add(trace.asText()));
+            line("Traces: %s", String.join(", ", traces));
         }
         if (!limit.isMissingNode()) {
             line("Limit reached: %s, used %s of %s",

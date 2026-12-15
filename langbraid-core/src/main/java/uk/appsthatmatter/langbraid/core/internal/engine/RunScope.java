@@ -1,7 +1,12 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.observe.RunObservation;
+import uk.appsthatmatter.langbraid.core.observe.RunObserver;
+import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -9,36 +14,64 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
 /** Everything that belongs to one run in progress. */
 final class RunScope implements RunContext {
 
-    private final RunId id = RunId.random();
+    private final RunId id;
     private final String agentName;
     private final CallScope caller;
     private final RunControl control;
     private final RunJournal journal;
     private final RunEvents events;
-    private final AtomicInteger calls = new AtomicInteger();
+    private final RunObserver observer;
+    private final AtomicInteger calls;
+    private final Map<String, ToolCallObservation> toolObservations = new ConcurrentHashMap<>();
+    private volatile RunObservation observation = RunObservation.NONE;
 
     private RunScope(
+            RunId id,
             String agentName,
             CallScope caller,
             RunControl control,
-            RunStore store,
-            EventSink sink) {
+            RunJournal journal,
+            EventSink sink,
+            RunObserver observer,
+            int callsSoFar) {
+        this.id = id;
         this.agentName = agentName;
         this.caller = caller;
         this.control = control;
-        this.journal = new RunJournal(store, id);
+        this.journal = journal;
         this.events = new RunEvents(sink, id, caller == null ? null : caller.callId());
+        this.observer = observer;
+        this.calls = new AtomicInteger(callsSoFar);
     }
 
     static RunScope root(
-            String agentName, RunControl control, RunStore store, EventSink sink) {
-        return new RunScope(agentName, null, control, store, sink);
+            String agentName, RunControl control, RunStore store, EventSink sink,
+            RunObserver observer) {
+        RunId id = RunId.random();
+        return new RunScope(id, agentName, null, control, new RunJournal(store, id, 0), sink,
+                observer, 0);
     }
 
-    /** A run started by a tool call. It shares the calling run's store and event stream. */
+    /** Continues a run from where its journal ends. */
+    static RunScope resumed(
+            RunHistory history, String agentName, RunControl control, RunStore store,
+            EventSink sink, RunObserver observer) {
+        RunId id = history.id();
+        return new RunScope(id, agentName, null, control,
+                new RunJournal(store, id, history.size()), sink, observer,
+                history.lastCallNumber());
+    }
+
+    /**
+     * A run started by a tool call. It shares the calling run's store, event stream and
+     * observer.
+     */
     static RunScope nested(String agentName, RunControl control, CallScope caller) {
-        return new RunScope(agentName, caller, control,
-                caller.run().journal.store(), caller.run().events.sink());
+        RunScope parent = caller.run();
+        RunId id = RunId.random();
+        return new RunScope(id, agentName, caller, control,
+                new RunJournal(parent.journal.store(), id, 0), parent.events.sink(),
+                parent.observer, 0);
     }
 
     @Override
@@ -73,7 +106,37 @@ final class RunScope implements RunContext {
         return events;
     }
 
+    RunObserver observer() {
+        return observer;
+    }
+
+    RunObservation observation() {
+        return observation;
+    }
+
+    void observe(RunObservation value) {
+        observation = value;
+    }
+
+    /** Remembers a tool call's observation while it runs, so that a nested run can find it. */
+    void toolCallObserved(String callId, ToolCallObservation value) {
+        toolObservations.put(callId, value);
+    }
+
+    void toolCallEnded(String callId) {
+        toolObservations.remove(callId);
+    }
+
+    ToolCallObservation toolObservation(String callId) {
+        return toolObservations.getOrDefault(callId, ToolCallObservation.NONE);
+    }
+
     CallScope newCall() {
-        return new CallScope(this, id + "/" + calls.incrementAndGet());
+        return call(id + "/" + calls.incrementAndGet());
+    }
+
+    /** A call that the journal already has. */
+    CallScope call(String callId) {
+        return new CallScope(this, callId);
     }
 }

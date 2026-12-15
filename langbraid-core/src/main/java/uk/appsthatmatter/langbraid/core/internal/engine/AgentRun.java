@@ -1,15 +1,23 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
@@ -17,27 +25,36 @@ import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.observe.Segment;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
+import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.InvalidOutputException;
+import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
 /**
- * One run of an agent: call the model, run the tools it asks for, and repeat until it answers.
+ * One segment of an agent's run: call the model, run the tools it asks for, and repeat until it
+ * answers or a tool call needs a person's decision. A run can resume in a new segment after a
+ * pause or a crash.
  */
 public final class AgentRun<T> {
 
     private final AgentDefinition<T> agent;
     private final RunScope run;
     private final ModelCaller modelCaller;
+    private final OutputFormat<T> output;
     private final Conversation conversation = new Conversation();
 
     private AgentRun(AgentDefinition<T> agent, RunScope run) {
         this.agent = agent;
         this.run = run;
         this.modelCaller = new ModelCaller(agent, run);
+        this.output = agent.output();
     }
 
     /** Runs the agent on the current thread. */
@@ -47,9 +64,10 @@ public final class AgentRun<T> {
             Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
         try (RunControl control = RunControl.root(agent.limits(), cancellation)) {
-            RunScope run = RunScope.root(
-                    agent.name(), control, agent.store(), new EventSink(onEvent));
-            return new AgentRun<>(agent, run).execute(input);
+            RunScope run = RunScope.root(agent.name(), control, agent.store(),
+                    new EventSink(onEvent), agent.observer());
+            AgentRun<T> agentRun = new AgentRun<>(agent, run);
+            return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));
         }
     }
 
@@ -60,17 +78,113 @@ public final class AgentRun<T> {
             RunScope run = RunScope.nested(agent.name(), control, caller);
             caller.run().journal().append(
                     new JournalEvent.AgentCalled(caller.callId(), run.runId().value()));
-            return new AgentRun<>(agent, run).execute(input);
+            AgentRun<T> agentRun = new AgentRun<>(agent, run);
+            return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));
         }
     }
 
-    private RunResult<T> execute(String input) {
-        try {
+    /** Continues a run from its journal, on the current thread. */
+    public static <T> RunResult<T> resume(
+            AgentDefinition<T> agent,
+            RunId id,
+            List<Decision> decisions,
+            boolean allowChangedAgent,
+            Consumer<RunEvent> onEvent,
+            Cancellation cancellation) {
+        RunHistory history = RunHistory.read(agent.store(), id);
+        if (history.started().parentRunId() != null) {
+            throw new IllegalArgumentException(
+                    "Run " + id + " was started by another agent. Resume that agent's run.");
+        }
+        if (history.finished() != null) {
+            return ended(agent, id, history.finished());
+        }
+        if (history.isPaused() && decisions.isEmpty()) {
+            return new RunResult.AwaitingDecision<>(id, history.pending(), history.usage());
+        }
+        try (RunControl control = RunControl.resumed(
+                agent.limits(), cancellation, history.modelCalls(), history.usage())) {
+            RunScope run = RunScope.resumed(history, agent.name(), control, agent.store(),
+                    new EventSink(onEvent), agent.observer());
+            AgentRun<T> agentRun = new AgentRun<>(agent, run);
+            // Check everything before writing, so that a mistake doesn't end the run.
             Toolbox tools = new Toolbox(agent, run);
-            begin(tools, Message.user(input));
-            T output = converse(tools);
-            finish(RunStatus.COMPLETED, Json.write(output), null, null);
-            return new RunResult.Completed<>(run.runId(), output, run.control().usage());
+            String fingerprint = fingerprint(agent, tools);
+            boolean changed = !fingerprint.equals(history.fingerprint());
+            if (changed && !allowChangedAgent) {
+                throw new ChangedAgentException(id);
+            }
+            Map<String, ToolCallState> pending = checkDecisions(history, decisions, tools);
+            return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
+                    toolbox, history, fingerprint, changed, decisions, pending));
+        }
+    }
+
+    /** Returns the result of a run that has already finished, as it was recorded. */
+    private static <T> RunResult<T> ended(
+            AgentDefinition<T> agent, RunId id, JournalEvent.RunFinished finished) {
+        Usage usage = finished.usage();
+        return switch (finished.status()) {
+            case COMPLETED -> new RunResult.Completed<>(
+                    id, agent.output().readStored(finished.outputJson()), usage);
+            case LIMIT_REACHED -> new RunResult.LimitReached<>(id, finished.limit().name(), usage);
+            case CANCELLED -> new RunResult.Cancelled<>(id, usage);
+            case FAILED, AWAITING_DECISION -> throw new AgentException(
+                    id, "The run failed: " + finished.error(), null);
+        };
+    }
+
+    private static String fingerprint(AgentDefinition<?> agent, Toolbox tools) {
+        return Fingerprint.of(
+                agent.instructions(), tools.specs(), agent.output().requestSchemaJson());
+    }
+
+    /** Returns the pending calls by call ID. */
+    private static Map<String, ToolCallState> checkDecisions(
+            RunHistory history, List<Decision> decisions, Toolbox tools) {
+        Map<String, ToolCallState> pending = new HashMap<>();
+        for (ToolCallState state : history.turn().values()) {
+            if (state.isAwaiting()) {
+                pending.put(state.callId(), state);
+            }
+        }
+        Set<String> decided = new HashSet<>();
+        for (Decision decision : decisions) {
+            ToolCallState state = pending.get(decision.callId());
+            if (state == null || !decided.add(decision.callId())) {
+                throw new IllegalArgumentException("Call " + decision.callId() + " of run "
+                        + history.id() + " is not waiting for a decision, or has two");
+            }
+            if (decision.outcome() == Decision.Outcome.ARGUMENTS_REPLACED) {
+                try {
+                    tools.checkArguments(state.call().name(), decision.argumentsJson());
+                } catch (InvalidJsonException e) {
+                    throw new IllegalArgumentException(
+                            "The replacement arguments are not valid: " + e.getMessage(), e);
+                }
+            }
+        }
+        return pending;
+    }
+
+    /**
+     * Runs the segment and records how it ended.
+     *
+     * @param prepared the tools, if they were needed before the segment started
+     * @param opening writes the start of the segment and says where to continue
+     */
+    private RunResult<T> execute(
+            Toolbox prepared, List<TraceRef> earlierTraces, Function<Toolbox, Turn> opening) {
+        CallScope caller = run.caller();
+        run.observe(Observed.segment(run.observer(), new Segment(run.runId(), agent.name(),
+                caller == null
+                        ? null
+                        : Observed.unwrap(caller.run().toolObservation(caller.callId())),
+                earlierTraces)));
+        try {
+            Toolbox tools = prepared != null ? prepared : new Toolbox(agent, run);
+            Turn turn = opening.apply(tools);
+            return converse(tools, turn);
         } catch (InterruptedException e) {
             if (!run.control().isStopped()) {
                 // Something other than LangBraid interrupted this thread, so leave it marked.
@@ -78,6 +192,11 @@ public final class AgentRun<T> {
                 run.control().cancel();
             }
             return stopped();
+        } catch (ConflictException e) {
+            // Another process owns the run now. It must not be changed or reported from here.
+            run.control().cancel();
+            run.observation().segmentEnded(RunStatus.FAILED, run.control().usage(), e);
+            throw e;
         } catch (ModelException | RuntimeException e) {
             if (run.control().isStopped()) {
                 return stopped();
@@ -90,59 +209,107 @@ public final class AgentRun<T> {
         }
     }
 
-    private void begin(Toolbox tools, Message input) {
+    /** Starts a new run. */
+    private Turn begin(Toolbox tools, String input) {
         CallScope caller = run.caller();
-        String outputSchema = agent.output().requestSchemaJson();
+        String outputSchema = output.requestSchemaJson();
+        Message message = Message.user(input);
         run.journal().append(new JournalEvent.RunStarted(
                 agent.name(),
-                Fingerprint.of(agent.instructions(), tools.specs(), outputSchema),
+                fingerprint(agent, tools),
                 caller == null ? null : caller.runId().value(),
                 caller == null ? null : caller.callId(),
                 agent.instructions(),
                 tools.specs(),
                 outputSchema,
                 agent.maxOutputTokens(),
-                input));
-        run.events().runStarted(agent.name());
-        conversation.add(input);
+                message));
+        recordTrace();
+        run.events().runStarted(agent.name(), false);
+        conversation.add(message);
+        return Turn.callModel(List.of());
     }
 
-    private T converse(Toolbox tools) throws ModelException, InterruptedException {
-        List<String> causes = List.of();
+    /** Starts a new segment of a run from its journal. */
+    private Turn reopen(
+            Toolbox tools,
+            RunHistory history,
+            String fingerprint,
+            boolean changed,
+            List<Decision> decisions,
+            Map<String, ToolCallState> pending) {
+        JournalEvent.Definition changedTo = changed
+                ? new JournalEvent.Definition(agent.instructions(), tools.specs(),
+                        output.requestSchemaJson(), agent.maxOutputTokens())
+                : null;
+        run.journal().append(new JournalEvent.RunResumed(fingerprint, changedTo));
+        recordTrace();
+        run.events().runStarted(agent.name(), true);
+        for (Decision decision : decisions) {
+            JournalEvent.DecisionMade made = new JournalEvent.DecisionMade(decision.callId(),
+                    decision.outcome(), decision.decidedBy(), decision.reason(),
+                    decision.argumentsJson());
+            run.journal().append(made);
+            pending.get(decision.callId()).decided(made);
+        }
+        history.messages().forEach(conversation::add);
+        ChatResponse response = history.response();
+        if (response == null) {
+            return Turn.callModel(history.causes());
+        }
+        checkStopReason(response);
+        return new Turn(history.responseCallId(), response.message(),
+                conversation.size() - 1, null, history.turn());
+    }
+
+    private void recordTrace() {
+        TraceRef trace = run.observation().trace();
+        if (trace != null) {
+            run.journal().append(new JournalEvent.TraceRecorded(trace.traceId(), trace.spanId()));
+        }
+    }
+
+    private RunResult<T> converse(Toolbox tools, Turn first)
+            throws ModelException, InterruptedException {
+        Turn turn = first;
         int repairs = 0;
         while (true) {
-            run.control().checkStopped();
-            run.control().checkTokens();
-            CallScope call = run.newCall();
-            ModelOutput stream =
-                    new ModelOutput(run.events(), call.callId(), agent.holdText());
-            Message message = callModel(call, causes, tools, stream);
-            int position = conversation.add(message);
-            Optional<String> answer = answerIn(message);
+            if (turn.message() == null) {
+                turn = callModel(tools, turn.causes());
+            }
+            Optional<String> answer = answerIn(turn.message());
             if (answer.isEmpty()) {
-                stream.complete(message, position);
-                causes = runTools(call, message.toolCalls(), tools);
+                turn.complete();
+                ToolRound round = runTools(turn, tools);
+                if (!round.pending().isEmpty()) {
+                    return pause(round.pending());
+                }
+                turn = Turn.callModel(round.causes());
                 continue;
             }
             try {
-                T output = agent.output().read(answer.get());
-                stream.complete(message, position);
-                return output;
+                T result = output.read(answer.get());
+                turn.complete();
+                finish(RunStatus.COMPLETED, Json.write(result), null, null);
+                return new RunResult.Completed<>(run.runId(), result, run.control().usage());
             } catch (InvalidJsonException e) {
-                stream.discard();
+                turn.discard();
                 if (repairs++ >= agent.maxOutputRepairs()) {
                     throw new InvalidOutputException(run.runId(),
                             "The answer is not valid: " + e.getMessage(), answer.get());
                 }
-                addMessage(repairRequest(message, e.getMessage()));
-                causes = List.of(call.callId());
+                addMessage(repairRequest(turn.message(), e.getMessage()));
+                turn = Turn.callModel(List.of(turn.callId()));
             }
         }
     }
 
-    private Message callModel(
-            CallScope call, List<String> causes, Toolbox tools, ModelOutput stream)
+    private Turn callModel(Toolbox tools, List<String> causes)
             throws ModelException, InterruptedException {
+        run.control().checkStopped();
+        run.control().checkTokens();
+        CallScope call = run.newCall();
+        ModelOutput stream = new ModelOutput(run.events(), call.callId(), agent.holdText());
         ModelInfo model = agent.model().info();
         run.journal().append(new JournalEvent.ModelCallStarted(
                 call.callId(), causes, model.provider(), model.model(), conversation.size()));
@@ -150,7 +317,7 @@ public final class AgentRun<T> {
                 agent.instructions(),
                 conversation.messages(),
                 tools.specs(),
-                agent.output().requestSchemaJson(),
+                output.requestSchemaJson(),
                 agent.maxOutputTokens());
         ChatResponse response = modelCaller.call(request, call, stream);
         run.journal().append(new JournalEvent.ModelCallFinished(call.callId(), response));
@@ -159,10 +326,14 @@ public final class AgentRun<T> {
             // The run fails below, so nothing streamed for this call is final.
             stream.discard();
         }
+        checkStopReason(response);
+        int position = conversation.add(response.message());
+        return new Turn(call.callId(), response.message(), position, stream, Map.of());
+    }
+
+    private void checkStopReason(ChatResponse response) {
         switch (response.stopReason()) {
-            case COMPLETE, TOOL_CALLS -> {
-                return response.message();
-            }
+            case COMPLETE, TOOL_CALLS -> { }
             // The response may be incomplete, so its tool calls must not run.
             case MAX_TOKENS -> throw new AgentException(run.runId(),
                     "The model reached its output limit of " + agent.maxOutputTokens()
@@ -187,13 +358,13 @@ public final class AgentRun<T> {
     }
 
     private boolean submitsOutput(Part.ToolCall call) {
-        return agent.output().needsTool() && call.name().equals(agent.prompts().outputToolName());
+        return output.needsTool() && call.name().equals(agent.prompts().outputToolName());
     }
 
     private Message repairRequest(Message answer, String problem) {
         List<Part.ToolCall> calls = answer.toolCalls();
         if (calls.isEmpty()) {
-            return Message.user(agent.output().needsTool()
+            return Message.user(output.needsTool()
                     ? agent.prompts().outputToolNotCalled()
                     : agent.prompts().invalidOutput(problem));
         }
@@ -201,34 +372,136 @@ public final class AgentRun<T> {
         return new Message(Message.Role.TOOL, List.of(toolResult(calls.getFirst(), rejection)));
     }
 
-    /** Runs the tools, adds their results in one message and returns the calls' IDs. */
-    private List<String> runTools(CallScope modelCall, List<Part.ToolCall> calls, Toolbox tools)
-            throws InterruptedException {
-        List<ToolRequest> requests = new ArrayList<>();
-        for (Part.ToolCall call : calls) {
-            if (!submitsOutput(call)) {
-                requests.add(request(modelCall, call, tools));
+    /**
+     * Runs the tools that can run, and adds their results in one message once every call has a
+     * result. Calls that need a decision are left waiting.
+     */
+    private ToolRound runTools(Turn turn, Toolbox tools) throws InterruptedException {
+        Map<String, ToolOutput> results = new HashMap<>();
+        List<ToolRequest> runnable = new ArrayList<>();
+        List<ToolCallState> waiting = new ArrayList<>();
+        List<String> callIds = new ArrayList<>();
+        for (Part.ToolCall call : turn.message().toolCalls()) {
+            if (submitsOutput(call)) {
+                results.put(call.id(), ToolOutput.error(agent.prompts().outputToolNotAlone()));
+                continue;
+            }
+            ToolCallState state = turn.states().get(call.id());
+            if (state == null) {
+                state = request(turn.callId(), call, tools);
+            }
+            callIds.add(state.callId());
+            switch (plan(state, tools)) {
+                case Plan.Done done -> results.put(call.id(), done.output());
+                case Plan.Reject reject -> results.put(call.id(), reject(turn, state, reject));
+                case Plan.Run go -> runnable.add(new ToolRequest(run.call(state.callId()),
+                        turn.callId(), go.call(), tools.find(call.name()), state.effect()));
+                case Plan.Wait wait -> waiting.add(state);
             }
         }
         Iterator<ToolOutput> outputs =
-                new ToolRunner(agent, run, tools.names()).run(requests).iterator();
-        List<Part> results = new ArrayList<>();
-        for (Part.ToolCall call : calls) {
-            results.add(toolResult(call, submitsOutput(call)
-                    ? ToolOutput.error(agent.prompts().outputToolNotAlone())
-                    : outputs.next()));
+                new ToolRunner(agent, run, tools.names()).run(runnable).iterator();
+        for (ToolRequest request : runnable) {
+            results.put(request.call().id(), outputs.next());
         }
-        addMessage(new Message(Message.Role.TOOL, results));
-        return requests.isEmpty()
-                ? List.of(modelCall.callId())
-                : requests.stream().map(request -> request.scope().callId()).toList();
+        if (!waiting.isEmpty()) {
+            return new ToolRound(List.of(), requestDecisions(turn, waiting));
+        }
+        List<Part> parts = new ArrayList<>();
+        for (Part.ToolCall call : turn.message().toolCalls()) {
+            parts.add(toolResult(call, results.get(call.id())));
+        }
+        addMessage(new Message(Message.Role.TOOL, parts));
+        return new ToolRound(callIds.isEmpty() ? List.of(turn.callId()) : callIds, List.of());
     }
 
-    private ToolRequest request(CallScope modelCall, Part.ToolCall call, Toolbox tools) {
+    private ToolCallState request(String modelCallId, Part.ToolCall call, Toolbox tools) {
         CallScope scope = run.newCall();
-        run.journal().append(new JournalEvent.ToolRequested(
-                scope.callId(), modelCall.callId(), call, tools.effectOf(call.name())));
-        return new ToolRequest(scope, modelCall.callId(), call, tools.find(call.name()));
+        ToolEffect effect = tools.effectOf(call.name());
+        run.journal().append(
+                new JournalEvent.ToolRequested(scope.callId(), modelCallId, call, effect));
+        return new ToolCallState(scope.callId(), call, effect);
+    }
+
+    /** Decides what to do with a tool call, from what is known about it. */
+    private Plan plan(ToolCallState state, Toolbox tools) {
+        Part.ToolCall call = state.call();
+        if (state.output() != null) {
+            return new Plan.Done(state.output());
+        }
+        JournalEvent.DecisionMade decision = state.decision();
+        if (decision != null) {
+            return switch (decision.outcome()) {
+                case REJECTED -> new Plan.Reject(decision.reason());
+                case APPROVED -> new Plan.Run(withArguments(call, state.startedArgumentsJson()));
+                case ARGUMENTS_REPLACED ->
+                        new Plan.Run(withArguments(call, decision.argumentsJson()));
+            };
+        }
+        if (state.startedArgumentsJson() != null) {
+            // The tool was running when the run stopped, so its outcome is unknown.
+            return state.effect() == ToolEffect.SIDE_EFFECT
+                    ? new Plan.Wait(PendingDecision.Reason.OUTCOME_UNKNOWN)
+                    : new Plan.Run(withArguments(call, state.startedArgumentsJson()));
+        }
+        if (agent.requiresApproval(call.name()) && hasValidArguments(call, tools)) {
+            return new Plan.Wait(PendingDecision.Reason.APPROVAL_REQUIRED);
+        }
+        // Invalid arguments are reported to the model without asking anyone.
+        return new Plan.Run(call);
+    }
+
+    private static Part.ToolCall withArguments(Part.ToolCall call, String argumentsJson) {
+        return argumentsJson == null
+                ? call
+                : new Part.ToolCall(call.id(), call.name(), argumentsJson, call.providerData());
+    }
+
+    private static boolean hasValidArguments(Part.ToolCall call, Toolbox tools) {
+        try {
+            tools.checkArguments(call.name(), call.argumentsJson());
+            return true;
+        } catch (InvalidJsonException e) {
+            return false;
+        }
+    }
+
+    private ToolOutput reject(Turn turn, ToolCallState state, Plan.Reject reject) {
+        String tool = state.call().name();
+        String reason = reject.reason() == null ? "no reason given" : reject.reason();
+        ToolOutput rejection = ToolOutput.error(
+                state.requestedReason() == PendingDecision.Reason.OUTCOME_UNKNOWN
+                        ? agent.prompts().toolNotRepeated(tool, reason)
+                        : agent.prompts().toolRejected(tool, reason));
+        run.journal().append(new JournalEvent.ToolFinished(state.callId(), rejection));
+        run.events().toolFinished(
+                state.callId(), turn.callId(), tool, RunEvent.ToolStatus.REJECTED);
+        return rejection;
+    }
+
+    private List<PendingDecision> requestDecisions(Turn turn, List<ToolCallState> waiting) {
+        List<PendingDecision> pending = new ArrayList<>();
+        for (ToolCallState state : waiting) {
+            if (!state.isAwaiting()) {
+                PendingDecision.Reason reason = state.startedArgumentsJson() == null
+                        ? PendingDecision.Reason.APPROVAL_REQUIRED
+                        : PendingDecision.Reason.OUTCOME_UNKNOWN;
+                run.journal().append(new JournalEvent.DecisionRequested(state.callId(), reason));
+                state.awaiting(reason);
+            }
+            PendingDecision decision = state.pending();
+            run.events().decisionRequested(turn.callId(), decision);
+            pending.add(decision);
+        }
+        return pending;
+    }
+
+    private RunResult<T> pause(List<PendingDecision> pending) {
+        Usage usage = run.control().usage();
+        run.journal().append(new JournalEvent.RunPaused(usage));
+        run.events().runFinished(RunStatus.AWAITING_DECISION);
+        run.observation().segmentEnded(RunStatus.AWAITING_DECISION, usage, null);
+        return new RunResult.AwaitingDecision<>(run.runId(), pending, usage);
     }
 
     private static Part.ToolResult toolResult(Part.ToolCall call, ToolOutput output) {
@@ -266,15 +539,40 @@ public final class AgentRun<T> {
         } catch (RuntimeException e) {
             cause.addSuppressed(e);
         }
+        run.observation().segmentEnded(RunStatus.FAILED, run.control().usage(), cause);
     }
 
     private void finish(
             RunStatus status, String outputJson, String error, JournalEvent.LimitUse limit) {
-        if (!run.journal().isStarted()) {
+        if (!run.journal().canFinish()) {
             return;
         }
-        run.journal().append(new JournalEvent.RunFinished(
-                status, outputJson, error, limit, run.control().usage()));
+        Usage usage = run.control().usage();
+        run.journal().append(new JournalEvent.RunFinished(status, outputJson, error, limit, usage));
         run.events().runFinished(status);
+        if (status != RunStatus.FAILED) {
+            run.observation().segmentEnded(status, usage, null);
+        }
     }
+
+    /** What to do with one tool call. */
+    private sealed interface Plan {
+
+        /** The call has finished. */
+        record Done(ToolOutput output) implements Plan {}
+
+        /** A person rejected it. */
+        record Reject(String reason) implements Plan {}
+
+        record Run(Part.ToolCall call) implements Plan {}
+
+        record Wait(PendingDecision.Reason reason) implements Plan {}
+    }
+
+    /**
+     * The outcome of running a model response's tools.
+     *
+     * @param causes what led to the next model call, if no call is waiting
+     */
+    private record ToolRound(List<String> causes, List<PendingDecision> pending) {}
 }

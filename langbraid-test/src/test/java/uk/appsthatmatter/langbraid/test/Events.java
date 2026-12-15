@@ -27,14 +27,19 @@ final class Events implements Consumer<RunEvent> {
 
     private static String describe(RunEvent event) {
         return switch (event) {
-            case RunEvent.RunStarted e -> "started " + e.agentName();
+            case RunEvent.RunStarted e -> (e.resumed() ? "resumed " : "started ") + e.agentName();
             case RunEvent.TextDelta e -> "text " + e.text();
             case RunEvent.ReasoningDelta e -> "reasoning " + e.text();
             case RunEvent.AttemptDiscarded e -> "discarded";
             case RunEvent.MessageCompleted e -> "message " + e.messageIndex();
             case RunEvent.ToolStarted e -> "tool " + e.toolName();
             case RunEvent.ToolFinished e ->
-                    "tool " + e.toolName() + (e.error() ? " failed" : " done");
+                    "tool " + e.toolName() + switch (e.status()) {
+                        case SUCCEEDED -> " done";
+                        case FAILED -> " failed";
+                        case REJECTED -> " rejected";
+                    };
+            case RunEvent.DecisionRequested e -> "decide " + e.pending().toolName();
             case RunEvent.RunFinished e -> "finished " + e.status();
             default -> "unknown";
         };

@@ -1,0 +1,127 @@
+package uk.appsthatmatter.langbraid.core.record;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import uk.appsthatmatter.langbraid.core.internal.json.Json;
+
+/**
+ * Shows a run's calls and what led to each, as JSON in the format of
+ * {@code spec/run-graph.schema.json} or as a Mermaid flowchart. Built only from the run record.
+ *
+ * <pre>{@code
+ * String mermaid = RunGraph.of(agent.runRecord(runId)).toMermaid();
+ * }</pre>
+ */
+public final class RunGraph {
+
+    static final String FORMAT = "langbraid.run-graph";
+    static final String VERSION = "0.1-draft";
+
+    /** @param label the model for a model call, or the tool for a tool call */
+    public record Node(String id, String type, String label, String status, String childRunId) {}
+
+    public record Edge(String from, String to) {}
+
+    private final String runId;
+    private final List<Node> nodes;
+    private final List<Edge> edges;
+
+    private RunGraph(String runId, List<Node> nodes, List<Edge> edges) {
+        this.runId = runId;
+        this.nodes = List.copyOf(nodes);
+        this.edges = List.copyOf(edges);
+    }
+
+    public static RunGraph of(RunRecord record) {
+        JsonNode json = record.json();
+        List<Node> nodes = new ArrayList<>();
+        List<Edge> edges = new ArrayList<>();
+        for (JsonNode operation : json.path("operations")) {
+            String id = operation.path("id").asText();
+            String type = operation.path("type").asText();
+            String label = switch (type) {
+                case "model_call" -> operation.path("model").asText();
+                case "tool_call" -> operation.path("tool").asText();
+                default -> type;
+            };
+            JsonNode child = operation.path("childRunId");
+            nodes.add(new Node(id, type, label, operation.path("status").asText(),
+                    child.isMissingNode() ? null : child.asText()));
+            for (JsonNode cause : operation.path("causedBy")) {
+                edges.add(new Edge(cause.asText(), id));
+            }
+        }
+        return new RunGraph(json.path("run").path("id").asText(), nodes, edges);
+    }
+
+    public String runId() {
+        return runId;
+    }
+
+    /** In the order the calls started. */
+    public List<Node> nodes() {
+        return nodes;
+    }
+
+    public List<Edge> edges() {
+        return edges;
+    }
+
+    public String toJson() {
+        ObjectNode json = Json.object()
+                .put("format", FORMAT)
+                .put("version", VERSION)
+                .put("runId", runId);
+        ArrayNode nodeArray = json.putArray("nodes");
+        for (Node node : nodes) {
+            ObjectNode item = nodeArray.addObject()
+                    .put("id", node.id())
+                    .put("type", node.type())
+                    .put("label", node.label())
+                    .put("status", node.status());
+            if (node.childRunId() != null) {
+                item.put("childRunId", node.childRunId());
+            }
+        }
+        ArrayNode edgeArray = json.putArray("edges");
+        edges.forEach(edge -> edgeArray.addObject().put("from", edge.from()).put("to", edge.to()));
+        return Json.write(json);
+    }
+
+    /** A flowchart that GitHub, GitLab and most Markdown viewers can draw. */
+    public String toMermaid() {
+        Map<String, String> names = new HashMap<>();
+        StringBuilder out = new StringBuilder("flowchart TD\n");
+        for (Node node : nodes) {
+            String name = "n" + (names.size() + 1);
+            names.put(node.id(), name);
+            String text = escape(node.label() + "\n" + node.status().replace('_', ' '));
+            String shape = node.type().equals("tool_call")
+                    ? "[[\"" + text + "\"]]"
+                    : "([\"" + text + "\"])";
+            out.append("    ").append(name).append(shape).append('\n');
+            if (!node.status().equals("succeeded")) {
+                out.append("    class ").append(name).append(' ')
+                        .append(node.status().equals("running") ? "running" : "problem")
+                        .append('\n');
+            }
+        }
+        for (Edge edge : edges) {
+            out.append("    ").append(names.get(edge.from())).append(" --> ")
+                    .append(names.get(edge.to())).append('\n');
+        }
+        out.append("    classDef problem stroke:#c62828,stroke-width:2px\n");
+        out.append("    classDef running stroke-dasharray:4 3\n");
+        return out.toString();
+    }
+
+    /** Mermaid labels can't contain quotes, and use HTML line breaks. */
+    private static String escape(String text) {
+        return text.replace("\"", "#quot;").replace("\n", "<br>");
+    }
+}

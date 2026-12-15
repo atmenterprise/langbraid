@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
@@ -26,21 +27,33 @@ public final class ScriptedModel implements ChatModel {
 
     private final ModelInfo info;
     private final List<ScriptedReply> replies;
+    private final boolean byTurn;
     private final List<ChatRequest> requests = new ArrayList<>();
 
-    private ScriptedModel(Set<ModelInfo.Capability> capabilities, List<ScriptedReply> replies) {
+    private ScriptedModel(
+            Set<ModelInfo.Capability> capabilities, List<ScriptedReply> replies, boolean byTurn) {
         this.info = new ModelInfo("test", MODEL_NAME, capabilities);
         this.replies = List.copyOf(replies);
+        this.byTurn = byTurn;
     }
 
     /** Creates a model with every capability. */
     public static ScriptedModel of(ScriptedReply... replies) {
-        return new ScriptedModel(Set.of(ModelInfo.Capability.values()), List.of(replies));
+        return new ScriptedModel(Set.of(ModelInfo.Capability.values()), List.of(replies), false);
+    }
+
+    /**
+     * Creates a model that chooses each reply by how many answers the conversation already has,
+     * instead of by how often it was called. A resumed run gets the same reply that its earlier
+     * attempt would have got.
+     */
+    public static ScriptedModel byTurn(ScriptedReply... replies) {
+        return new ScriptedModel(Set.of(ModelInfo.Capability.values()), List.of(replies), true);
     }
 
     /** Creates a model with the same replies, limited to these capabilities. */
     public ScriptedModel withCapabilities(ModelInfo.Capability... capabilities) {
-        return new ScriptedModel(Set.of(capabilities), replies);
+        return new ScriptedModel(Set.of(capabilities), replies, byTurn);
     }
 
     @Override
@@ -62,10 +75,15 @@ public final class ScriptedModel implements ChatModel {
 
     private synchronized ScriptedReply nextReply(ChatRequest request) {
         requests.add(request);
-        if (requests.size() > replies.size()) {
-            throw new IllegalStateException(
-                    "The script has " + replies.size() + " replies, but the model was called again");
+        int index = byTurn
+                ? (int) request.messages().stream()
+                        .filter(message -> message.role() == Message.Role.ASSISTANT)
+                        .count()
+                : requests.size() - 1;
+        if (index >= replies.size()) {
+            throw new IllegalStateException("The script has " + replies.size()
+                    + " replies, but the model was asked for reply " + (index + 1));
         }
-        return replies.get(requests.size() - 1);
+        return replies.get(index);
     }
 }

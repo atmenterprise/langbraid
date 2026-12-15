@@ -1,14 +1,18 @@
 package uk.appsthatmatter.langbraid.core.agent;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentTool;
+import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
+import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.IncompleteRunException;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
@@ -80,10 +84,58 @@ public final class Agent<T> {
     }
 
     /**
+     * Shows what a run is waiting for, or continues it after a crash. Nothing is written if the
+     * run is waiting for decisions.
+     *
+     * @see #resume(RunId, List, RunOptions)
+     */
+    public RunResult<T> resume(RunId run) {
+        return resume(run, List.of(), RunOptions.defaults());
+    }
+
+    /** Continues a paused run with these decisions. */
+    public RunResult<T> resume(RunId run, List<Decision> decisions) {
+        return resume(run, decisions, RunOptions.defaults());
+    }
+
+    /**
+     * Continues a run that is waiting for decisions, or that stopped because its process ended.
+     * It can be in another process, as long as it uses the same store. Earlier model calls and
+     * finished tools are not repeated.
+     *
+     * <p>A tool that was running when the process ended runs again only if it is read-only or
+     * idempotent, with the same idempotency key. Otherwise nobody knows whether it took effect,
+     * so the run waits for a person to decide.
+     *
+     * <p>If two processes resume the same run, the second to write to the journal gets a
+     * {@link ConflictException} and stops. Don't resume a run that is still running. Resuming a
+     * run that has finished returns its result again, or throws if it failed.
+     *
+     * @param decisions decisions about some or all of the pending calls. The run pauses again
+     *     if any are left.
+     * @throws IllegalArgumentException if the run is unknown, was started by another agent, or
+     *     a decision doesn't match a pending call
+     * @throws ChangedAgentException if the agent has changed and the options don't allow it
+     * @throws AgentException if the run fails, or failed earlier
+     */
+    public RunResult<T> resume(RunId run, List<Decision> decisions, RunOptions options) {
+        Objects.requireNonNull(run, "run");
+        return AgentRun.resume(definition, run, List.copyOf(decisions),
+                options.allowChangedAgent(), options.onEvent(), options.cancellation());
+    }
+
+    /**
      * Lets another agent call this one. The tool has this agent's name and takes one text input.
-     * Its run is stored with the calling agent's runs.
+     * Its run is stored with the calling agent's runs, and reported to the calling agent's
+     * observer.
+     *
+     * @throws IllegalStateException if this agent requires approval for any tool
      */
     public Tool asTool(String description) {
+        if (!definition.approvalRequired().isEmpty()) {
+            throw new IllegalStateException("Agent " + name() + " requires approval, so it can't"
+                    + " be used as a tool. Nested runs can pause from version 0.2.0.");
+        }
         return AgentTool.of(definition, description);
     }
 

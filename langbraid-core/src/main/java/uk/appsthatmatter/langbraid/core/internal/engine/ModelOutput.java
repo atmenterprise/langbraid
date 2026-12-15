@@ -11,6 +11,8 @@ final class ModelOutput implements Consumer<ChatDelta> {
     private final RunEvents events;
     private final String callId;
     private final boolean hold;
+    private Runnable onFirstOutput = () -> { };
+    private boolean received;
     private boolean published;
 
     ModelOutput(RunEvents events, String callId, boolean hold) {
@@ -19,8 +21,17 @@ final class ModelOutput implements Consumer<ChatDelta> {
         this.hold = hold;
     }
 
+    /** Runs once, when the model's first output arrives, even if it is held back. */
+    void onFirstOutput(Runnable value) {
+        onFirstOutput = value;
+    }
+
     @Override
     public void accept(ChatDelta delta) {
+        if (!received) {
+            received = true;
+            onFirstOutput.run();
+        }
         if (!hold) {
             published = true;
             events.delta(callId, delta);

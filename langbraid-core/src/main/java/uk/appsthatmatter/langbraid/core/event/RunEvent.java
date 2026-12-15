@@ -1,6 +1,7 @@
 package uk.appsthatmatter.langbraid.core.event;
 
 import java.time.Instant;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
 /**
@@ -30,12 +31,14 @@ public interface RunEvent {
     /**
      * Details common to all events.
      *
-     * @param sequence starts at 0 and increases by one within a run
+     * @param sequence starts at 0 when a run starts or resumes, and increases by one for each
+     *     event of that run
      */
     record Header(
             RunId runId, long sequence, Instant at, String callId, String parentCallId) {}
 
-    record RunStarted(Header header, String agentName) implements RunEvent {}
+    /** The run started, or resumed after a pause or crash. */
+    record RunStarted(Header header, String agentName, boolean resumed) implements RunEvent {}
 
     /** Provisional text. It is final once {@link MessageCompleted} arrives for the same call. */
     record TextDelta(Header header, String text) implements RunEvent {}
@@ -52,10 +55,16 @@ public interface RunEvent {
     /** A tool is about to run. Not sent if the call is rejected or an interceptor answers it. */
     record ToolStarted(Header header, String toolName) implements RunEvent {}
 
-    record ToolFinished(Header header, String toolName, boolean error) implements RunEvent {}
+    record ToolFinished(Header header, String toolName, ToolStatus status) implements RunEvent {}
+
+    /** A tool call is waiting for a person. The run pauses once the other tools have finished. */
+    record DecisionRequested(Header header, PendingDecision pending) implements RunEvent {}
 
     record RunFinished(Header header, RunStatus status) implements RunEvent {}
 
-    /** How a run ended. */
-    enum RunStatus { COMPLETED, LIMIT_REACHED, CANCELLED, FAILED }
+    /** How a run, or one segment of it, ended. */
+    enum RunStatus { COMPLETED, AWAITING_DECISION, LIMIT_REACHED, CANCELLED, FAILED }
+
+    /** How a tool call ended. */
+    enum ToolStatus { SUCCEEDED, FAILED, REJECTED }
 }

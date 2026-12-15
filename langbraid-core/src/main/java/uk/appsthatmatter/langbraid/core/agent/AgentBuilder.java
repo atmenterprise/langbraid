@@ -1,8 +1,11 @@
 package uk.appsthatmatter.langbraid.core.agent;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
@@ -12,6 +15,7 @@ import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
@@ -42,6 +46,8 @@ public final class AgentBuilder<T> {
     private Limits limits = Limits.defaults();
     private RetryPolicy retryPolicy = RetryPolicy.defaults();
     private Prompts prompts = Prompts.DEFAULTS;
+    private final Set<String> approvalRequired = new LinkedHashSet<>();
+    private RunObserver observer = RunObserver.NONE;
     private RunStore store;
 
     AgentBuilder(String name) {
@@ -131,6 +137,21 @@ public final class AgentBuilder<T> {
         return this;
     }
 
+    /**
+     * Pauses the run before these tools run, until a person decides. Use a store that outlives
+     * the process, so that the run can be resumed later and elsewhere.
+     */
+    public AgentBuilder<T> requireApproval(String... toolNames) {
+        approvalRequired.addAll(List.of(toolNames));
+        return this;
+    }
+
+    /** Receives what happens in runs, for telemetry. See the langbraid-otel module. */
+    public AgentBuilder<T> observer(RunObserver value) {
+        observer = Objects.requireNonNull(value, "observer");
+        return this;
+    }
+
     /** Where to keep journals. By default the agent keeps its latest runs in memory. */
     public AgentBuilder<T> store(RunStore value) {
         store = Objects.requireNonNull(value, "store");
@@ -168,6 +189,8 @@ public final class AgentBuilder<T> {
                 prompts,
                 modelInterceptors,
                 toolInterceptors,
+                approvalRequired,
+                observer,
                 store == null ? new InMemoryRunStore() : store));
     }
 
@@ -181,6 +204,17 @@ public final class AgentBuilder<T> {
 
     private void checkTools(OutputFormat<T> output) {
         ToolNames.check(tools.stream().map(Tool::spec).toList());
+        if (toolProviders.isEmpty()) {
+            Set<String> names = tools.stream()
+                    .map(tool -> tool.spec().name())
+                    .collect(Collectors.toSet());
+            for (String required : approvalRequired) {
+                if (!names.contains(required)) {
+                    throw new IllegalArgumentException(
+                            "Approval is required for " + required + ", but there is no such tool");
+                }
+            }
+        }
         boolean needsTools = !tools.isEmpty() || !toolProviders.isEmpty() || output.needsTool();
         if (needsTools && !model.info().supports(ModelInfo.Capability.TOOLS)) {
             throw new IllegalStateException("Agent " + name + " needs tools, but "

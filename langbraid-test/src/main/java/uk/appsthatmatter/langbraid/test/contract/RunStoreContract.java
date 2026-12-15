@@ -1,0 +1,357 @@
+package uk.appsthatmatter.langbraid.test.contract;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import uk.appsthatmatter.langbraid.core.agent.Agent;
+import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.record.RunRecord;
+import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.Tools;
+import uk.appsthatmatter.langbraid.test.ScriptedModel;
+import uk.appsthatmatter.langbraid.test.ScriptedReply;
+
+/**
+ * Tests that any {@link RunStore} must pass, including crash tests: the run is stopped around
+ * every journal write and then resumed, and a {@code SIDE_EFFECT} tool must never run twice
+ * without a person deciding so.
+ *
+ * <pre>{@code
+ * class MyStoreTest extends RunStoreContract {
+ *     protected RunStore store() { return new MyStore(dataSource); }
+ * }
+ * }</pre>
+ */
+@Timeout(60)
+public abstract class RunStoreContract {
+
+    private static final String ANSWER = "Done";
+
+    /** Returns the store to test. It may be shared between tests: each uses its own runs. */
+    protected abstract RunStore store();
+
+    @Test
+    void readsBackWhatWasAppended() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        List<JournalEntry> entries = List.of(entry(0, "first"), entry(1, "second"));
+        store.append(run, 0, entries);
+        store.append(run, 2, List.of(entry(2, "third")));
+        List<JournalEntry> read = store.read(run);
+        assertEquals(3, read.size());
+        assertEquals(entries, read.subList(0, 2));
+        assertEquals(entry(2, "third"), read.get(2));
+    }
+
+    @Test
+    void keepsEveryFieldUnchanged() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        String data = "{\"text\":\"caf\u00e9 \u2603 \\\"quoted\\\" \\n\",\"z\":1,\"a\":[2.50,null]}";
+        JournalEntry entry = new JournalEntry(
+                0, Instant.parse("2026-12-15T10:15:30.123456Z"), 7, "some_type", data);
+        store.append(run, 0, List.of(entry));
+        assertEquals(List.of(entry), store.read(run));
+    }
+
+    @Test
+    void returnsNothingForAnUnknownRun() {
+        assertEquals(List.of(), store().read(RunId.random()));
+    }
+
+    @Test
+    void refusesAnAppendAtTheWrongPosition() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        store.append(run, 0, List.of(entry(0, "first")));
+        assertThrows(ConflictException.class,
+                () -> store.append(run, 0, List.of(entry(0, "again"))));
+        assertThrows(ConflictException.class,
+                () -> store.append(run, 2, List.of(entry(2, "gap"), entry(3, "gap"))));
+        assertEquals(List.of(entry(0, "first")), store.read(run));
+    }
+
+    @Test
+    void keepsRunsApart() {
+        RunStore store = store();
+        RunId first = RunId.random();
+        RunId second = RunId.random();
+        store.append(first, 0, List.of(entry(0, "first")));
+        store.append(second, 0, List.of(entry(0, "second")));
+        assertEquals(List.of(entry(0, "second")), store.read(second));
+    }
+
+    @Test
+    void letsOneOfManyWritersWin() throws Exception {
+        RunStore store = store();
+        RunId run = RunId.random();
+        int writers = 8;
+        CyclicBarrier ready = new CyclicBarrier(writers);
+        AtomicInteger wins = new AtomicInteger();
+        AtomicInteger conflicts = new AtomicInteger();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < writers; i++) {
+            String name = "writer " + i;
+            threads.add(Thread.ofVirtual().start(() -> {
+                try {
+                    ready.await();
+                    store.append(run, 0, List.of(entry(0, name), entry(1, name)));
+                    wins.incrementAndGet();
+                } catch (ConflictException e) {
+                    conflicts.incrementAndGet();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        assertEquals(1, wins.get());
+        assertEquals(writers - 1, conflicts.get());
+        List<JournalEntry> read = store.read(run);
+        assertEquals(2, read.size());
+        assertEquals(read.get(0).dataJson(), read.get(1).dataJson(), "one writer's entries");
+    }
+
+    @Test
+    void letsOneOfTwoProcessesResumeARun() throws Exception {
+        Effects effects = new Effects();
+        RunStore store = store();
+        RunResult<String> paused = approvalAgent(store, effects).run("Go");
+        RunId run = paused.run();
+        PendingDecision pending =
+                ((RunResult.AwaitingDecision<String>) paused).pending().getFirst();
+
+        // Both processes read the journal before either writes.
+        CountDownLatch bothRead = new CountDownLatch(2);
+        RunStore slow = new RunStore() {
+            @Override
+            public void append(RunId id, long expected, List<JournalEntry> entries) {
+                try {
+                    bothRead.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                store.append(id, expected, entries);
+            }
+
+            @Override
+            public List<JournalEntry> read(RunId id) {
+                List<JournalEntry> entries = store.read(id);
+                bothRead.countDown();
+                return entries;
+            }
+        };
+        List<Object> outcomes = new CopyOnWriteArrayList<>();
+        List<Thread> workers = new ArrayList<>();
+        for (String person : List.of("ann", "bob")) {
+            workers.add(Thread.ofVirtual().start(() -> {
+                try {
+                    outcomes.add(approvalAgent(slow, effects)
+                            .resume(run, List.of(pending.approve(person))));
+                } catch (ConflictException e) {
+                    outcomes.add(e);
+                }
+            }));
+        }
+        for (Thread worker : workers) {
+            worker.join();
+        }
+        assertEquals(1, outcomes.stream().filter(ConflictException.class::isInstance).count(),
+                outcomes::toString);
+        assertEquals(1, outcomes.stream().filter(RunResult.Completed.class::isInstance).count(),
+                outcomes::toString);
+        assertEquals(1, effects.count("send"));
+    }
+
+    static List<Arguments> crashPoints() {
+        List<Arguments> points = new ArrayList<>();
+        for (Scenario scenario : Scenario.values()) {
+            for (CrashingStore.When when : CrashingStore.When.values()) {
+                points.add(Arguments.of(scenario, when));
+            }
+        }
+        return points;
+    }
+
+    /** Crashes at every append in turn, until a run completes without crashing. */
+    @ParameterizedTest(name = "{0}, crash {1}")
+    @MethodSource("crashPoints")
+    void neverRepeatsASideEffectSilently(Scenario scenario, CrashingStore.When when)
+            throws Exception {
+        int crashes = 0;
+        int askedAboutUnknownOutcomes = 0;
+        for (int crashAt = 0; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            Outcome outcome = drive(scenario, store, effects);
+            String at = scenario + ", crash at append " + crashAt + " " + when;
+            assertEquals(ANSWER, outcome.result().output(), at);
+            assertTrue(effects.count("send") <= 1, at + ": sent " + effects.count("send"));
+            if (effects.count("send") == 0) {
+                assertTrue(outcome.unknownOutcomes() > 0, at + ": never sent, and nobody asked");
+            }
+            assertEquals(1, effects.keys("upsert").size(), at + ": " + effects.keys("upsert"));
+            assertTrue(effects.count("lookup") >= 1, at);
+            RunRecord record = scenario.agent(store, effects).runRecord(outcome.result().run());
+            assertTrue(record.toJson().contains("\"status\":\"completed\""), at);
+            if (!store.crashed()) {
+                break;
+            }
+            crashes++;
+            askedAboutUnknownOutcomes += outcome.unknownOutcomes();
+        }
+        assertTrue(crashes > 5, "Too few crash points: " + crashes);
+        assertTrue(askedAboutUnknownOutcomes > 0, "No crash left a tool's outcome unknown");
+    }
+
+    /** @param unknownOutcomes how often a person was asked whether a tool had taken effect */
+    private record Outcome(RunResult.Completed<String> result, int unknownOutcomes) {}
+
+    /** Runs to completion, restarting the "process" after a crash and making decisions. */
+    private static Outcome drive(Scenario scenario, CrashingStore store, Effects effects)
+            throws InterruptedException {
+        RunId run = null;
+        int unknown = 0;
+        for (int restarts = 0; restarts < 3; restarts++) {
+            try {
+                Agent<String> agent = scenario.agent(store, effects);
+                RunResult<String> result = run == null ? agent.run("Go") : agent.resume(run);
+                while (result instanceof RunResult.AwaitingDecision<String> waiting) {
+                    List<Decision> decisions = new ArrayList<>();
+                    for (PendingDecision pending : waiting.pending()) {
+                        if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
+                            unknown++;
+                            decisions.add(pending.reject("tester", "it may have been sent"));
+                        } else {
+                            decisions.add(pending.approve("tester"));
+                        }
+                    }
+                    result = agent.resume(waiting.run(), decisions);
+                }
+                return new Outcome((RunResult.Completed<String>) result, unknown);
+            } catch (CrashingStore.Crash crash) {
+                effects.awaitTools(store);
+                store.restart();
+                run = store.firstRun();
+            }
+        }
+        throw new AssertionError("The run did not complete after a crash");
+    }
+
+    /** The agents that the crash tests run. */
+    enum Scenario {
+        /** Read-only, idempotent and side-effect tools run together. */
+        PARALLEL_TOOLS(false),
+        /** As above, but sending needs approval, so the run pauses and resumes. */
+        WITH_APPROVAL(true);
+
+        private final boolean approval;
+
+        Scenario(boolean approval) {
+            this.approval = approval;
+        }
+
+        Agent<String> agent(RunStore store, Effects effects) {
+            return RunStoreContract.agent(store, effects, approval);
+        }
+    }
+
+    private static Agent<String> approvalAgent(RunStore store, Effects effects) {
+        return agent(store, effects, true);
+    }
+
+    record Item(String id) {}
+
+    private static Agent<String> agent(RunStore store, Effects effects, boolean approval) {
+        ScriptedModel model = ScriptedModel.byTurn(
+                ScriptedReply.toolCalls(
+                        ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("b", "upsert", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}")),
+                ScriptedReply.text(ANSWER));
+        AgentBuilder<String> builder = Agent.builder("crash-test")
+                .model(model)
+                .tools(effects.tool("lookup", ToolEffect.READ_ONLY),
+                        effects.tool("upsert", ToolEffect.IDEMPOTENT),
+                        effects.tool("send", ToolEffect.SIDE_EFFECT))
+                .store(store);
+        if (approval) {
+            builder.requireApproval("send");
+        }
+        return builder.build();
+    }
+
+    /** Counts what the tools did. */
+    static final class Effects {
+
+        private final Map<String, List<String>> calls = new ConcurrentHashMap<>();
+
+        Tool tool(String name, ToolEffect effect) {
+            return Tools.of(name, "Does " + name, Item.class, effect, (item, context) -> {
+                calls.computeIfAbsent(name, key -> new CopyOnWriteArrayList<>())
+                        .add(context.idempotencyKey());
+                return name + " ok";
+            });
+        }
+
+        int count(String tool) {
+            return calls.getOrDefault(tool, List.of()).size();
+        }
+
+        Set<String> keys(String tool) {
+            return Set.copyOf(calls.getOrDefault(tool, List.of()));
+        }
+
+        private int total() {
+            return calls.values().stream().mapToInt(List::size).sum();
+        }
+
+        /**
+         * Waits for tools that started before the crash, as a dying process would have run
+         * them. Each tool runs once for each start in the journal.
+         */
+        void awaitTools(CrashingStore store) throws InterruptedException {
+            RunId run = store.firstRun();
+            long starts = run == null ? 0 : store.read(run).stream()
+                    .filter(entry -> entry.type().equals("tool_started"))
+                    .count();
+            long expected = starts - (store.crashedBeforeToolRan() ? 1 : 0);
+            long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (total() < expected && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+        }
+    }
+
+    private static JournalEntry entry(long sequence, String text) {
+        return new JournalEntry(sequence, Instant.parse("2026-12-15T10:00:00Z").plusMillis(sequence),
+                1, "test", "{\"text\":\"" + text + "\"}");
+    }
+}

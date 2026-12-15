@@ -6,6 +6,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.observe.ModelCallObservation;
 
 /** Calls the model through the interceptors, streams its output and retries failures. */
 final class ModelCaller {
@@ -20,12 +21,30 @@ final class ModelCaller {
 
     ChatResponse call(ChatRequest request, CallScope call, ModelOutput output)
             throws ModelException, InterruptedException {
+        ModelCallObservation observed = run.observation()
+                .modelCallStarted(call.callId(), agent.model().info(), request);
+        output.onFirstOutput(observed::firstOutput);
+        try {
+            ChatResponse response = attempt(request, call, output, observed);
+            observed.ended(response, null);
+            return response;
+        } catch (ModelException | InterruptedException | RuntimeException | Error e) {
+            observed.ended(null, e);
+            throw e;
+        }
+    }
+
+    private ChatResponse attempt(
+            ChatRequest request, CallScope call, ModelOutput output,
+            ModelCallObservation observed)
+            throws ModelException, InterruptedException {
         for (int attempt = 1; ; attempt++) {
             try {
                 ModelInterceptor.Next chain = intercepted(request, call, output);
                 return Interruptible.run(run.cancellation(), () -> chain.proceed(request));
             } catch (ModelException e) {
                 run.control().checkStopped();
+                observed.attemptFailed(e);
                 run.journal().append(new JournalEvent.ModelAttemptFailed(
                         call.callId(), String.valueOf(e.getMessage())));
                 output.discard();

@@ -8,6 +8,7 @@ import java.time.Instant;
  * <p>{@code type} and {@code dataJson} are internal to LangBraid. Use a run record to read a run.
  *
  * @param sequence the position in the run's journal, starting at 0
+ * @param at when it was written, in whole microseconds so that databases can keep it exactly
  */
 public record JournalEntry(
         long sequence, Instant at, int formatVersion, String type, String dataJson) {

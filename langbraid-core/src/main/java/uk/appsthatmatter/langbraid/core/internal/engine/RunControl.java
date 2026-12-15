@@ -39,6 +39,18 @@ final class RunControl implements AutoCloseable {
         return new RunControl(null, limits, request);
     }
 
+    /**
+     * Controls a resumed run. Model calls and tokens from earlier segments count towards the
+     * limits. The time limit applies to each segment, so that time spent paused doesn't count.
+     */
+    static RunControl resumed(
+            Limits limits, Cancellation request, int earlierModelCalls, Usage earlierUsage) {
+        RunControl control = new RunControl(null, limits, request);
+        control.modelCalls.set(earlierModelCalls);
+        control.addUsage(earlierUsage);
+        return control;
+    }
+
     /** Starts controlling a run called by this one, unless that would nest agents too deeply. */
     RunControl child(Limits childLimits) {
         int depth = 1;
