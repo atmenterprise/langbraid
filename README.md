@@ -189,10 +189,9 @@ For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`. Set `OPENA
 - [Quickstart](docs/guides/quickstart.md), [Providers](docs/guides/providers.md), [Streaming](docs/guides/streaming.md), [Telemetry](docs/guides/telemetry.md), [Plugins](docs/guides/plugins.md)
 - [Releasing](docs/guides/releasing.md), for maintainers
 
-## Design documents
+## Contributing
 
-- [PLAN.md](docs/design/PLAN.md): goals, architecture and rules
-- [PLAN-v0.1.0.md](docs/design/PLAN-v0.1.0.md) and [PLAN-v0.2.0.md](docs/design/PLAN-v0.2.0.md): release plans and milestone status
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test LangBraid, the rules the code follows, and how to add a provider.
 
 ## Licence
 
