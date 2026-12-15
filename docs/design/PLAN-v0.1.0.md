@@ -98,6 +98,13 @@ Each milestone starts only when the previous exit criteria pass.
 
 **Exit:** the same streaming example runs on both by changing only the model. Each also demonstrates one native feature.
 
+**Status (2026-12-15):** passes for Ollama; **Claude still needs one live run.**
+
+- Modules: `langbraid-anthropic` (`ClaudeModel`), `langbraid-ollama` (`OllamaModel`), and in `langbraid-test` the `ChatModelContract`, `HttpCassette`, `RecordingModel` and `ReplayModel`. `examples/` replaces the M0 spikes.
+- Ollama: the contract was recorded live with `qwen3:1.7b`, and `StreamingExample` and `OllamaStructuredOutputExample` ran live. Native feature: structured output through Ollama's `format` field.
+- Claude: the contract runs against hand-written streams (marked `hand-written` in each cassette), because no credentials were available. Native feature: streamed reasoning summaries with effort control (`ClaudeReasoningExample`). Requests also turn on prompt caching and, for models that support it, Anthropic's server-side refusal fallback; both are untested against the live API.
+- To finish: run `StreamingExample` with `claude`, and record the Claude cassettes with `-Dlangbraid.cassettes=record` (see [examples/README.md](../../examples/README.md)).
+
 ### M3: Approval and crash safety
 
 - Approval, resume, idempotency keys, fingerprints and Postgres store

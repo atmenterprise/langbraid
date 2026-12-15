@@ -1,0 +1,126 @@
+package uk.appsthatmatter.langbraid.anthropic;
+
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
+import uk.appsthatmatter.langbraid.anthropic.internal.ClaudeCall;
+import uk.appsthatmatter.langbraid.anthropic.internal.RequestSettings;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+
+/**
+ * A Claude model, called through the official Anthropic Java SDK.
+ *
+ * <pre>{@code
+ * ChatModel model = ClaudeModel.builder("claude-opus-5-5").effort(Effort.HIGH).build();
+ * }</pre>
+ *
+ * <p>By default it uses credentials from {@code ant auth login} or {@code ANTHROPIC_API_KEY}. The
+ * SDK never retries, because LangBraid does, and records each attempt.
+ */
+public final class ClaudeModel implements ChatModel {
+
+    /** The provider name in run records and in {@link ProviderData}. */
+    public static final String PROVIDER = RequestSettings.PROVIDER;
+
+    /** How much the model thinks before answering. More is slower and costs more. */
+    public enum Effort { LOW, MEDIUM, HIGH, XHIGH, MAX }
+
+    /** Whether reasoning is returned as a readable summary or left empty. */
+    public enum Reasoning { SUMMARIZED, OMITTED }
+
+    private final AnthropicClient client;
+    private final RequestSettings settings;
+
+    private ClaudeModel(AnthropicClient client, RequestSettings settings) {
+        this.client = client;
+        this.settings = settings;
+    }
+
+    public static Builder builder(String model) {
+        return new Builder(model);
+    }
+
+    @Override
+    public ModelInfo info() {
+        return new ModelInfo(PROVIDER, settings.model(),
+                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT));
+    }
+
+    @Override
+    public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+            throws ModelException {
+        return ClaudeCall.run(client, settings, request, onDelta);
+    }
+
+    /** Configures a {@link ClaudeModel}. */
+    public static final class Builder {
+
+        private final String model;
+        private AnthropicClient client;
+        private Effort effort = Effort.HIGH;
+        private Reasoning reasoning = Reasoning.SUMMARIZED;
+        private boolean promptCaching = true;
+        private boolean refusalFallback = true;
+
+        private Builder(String model) {
+            this.model = Objects.requireNonNull(model, "model");
+        }
+
+        /**
+         * Uses this client instead of one configured from the environment. Its retries are turned
+         * off, because LangBraid retries.
+         */
+        public Builder client(AnthropicClient value) {
+            client = Objects.requireNonNull(value, "client");
+            return this;
+        }
+
+        /** The default is HIGH, which suits agents. Some models default to less. */
+        public Builder effort(Effort value) {
+            effort = Objects.requireNonNull(value, "effort");
+            return this;
+        }
+
+        /** The default is SUMMARIZED, so that reasoning can be streamed and recorded. */
+        public Builder reasoning(Reasoning value) {
+            reasoning = Objects.requireNonNull(value, "reasoning");
+            return this;
+        }
+
+        /**
+         * Whether to cache the conversation so far between calls. On by default: a run only
+         * adds to its conversation, so each call can reuse the previous one's cache.
+         */
+        public Builder promptCaching(boolean value) {
+            promptCaching = value;
+            return this;
+        }
+
+        /**
+         * Whether a request that the model declines on policy grounds is passed to a fallback
+         * model chosen by Anthropic. On by default for models that support it; the response
+         * names the model that answered.
+         */
+        public Builder refusalFallback(boolean value) {
+            refusalFallback = value;
+            return this;
+        }
+
+        public ClaudeModel build() {
+            AnthropicClient configured = client == null
+                    ? AnthropicOkHttpClient.builder().fromEnv().build()
+                    : client;
+            return new ClaudeModel(
+                    configured.withOptions(options -> options.maxRetries(0)),
+                    new RequestSettings(model, effort.name(), reasoning == Reasoning.SUMMARIZED,
+                            promptCaching, refusalFallback && RequestSettings.hasFallback(model)));
+        }
+    }
+}

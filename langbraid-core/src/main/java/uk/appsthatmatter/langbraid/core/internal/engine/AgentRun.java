@@ -16,6 +16,7 @@ import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.InvalidOutputException;
@@ -153,6 +154,11 @@ public final class AgentRun<T> {
                 agent.maxOutputTokens());
         ChatResponse response = modelCaller.call(request, call, stream);
         run.journal().append(new JournalEvent.ModelCallFinished(call.callId(), response));
+        if (response.stopReason() != StopReason.COMPLETE
+                && response.stopReason() != StopReason.TOOL_CALLS) {
+            // The run fails below, so nothing streamed for this call is final.
+            stream.discard();
+        }
         switch (response.stopReason()) {
             case COMPLETE, TOOL_CALLS -> {
                 return response.message();

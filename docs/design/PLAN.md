@@ -171,7 +171,7 @@ Plugin rules:
 - Two tools with the same name fail the build, or the run if they come from a `ToolProvider`.
 - A `ToolProvider` is asked for its tools once, when a run starts. They stay fixed for that run.
 - Public signatures contain no provider SDK or JSON library types. JSON is passed as strings.
-- `langbraid-test` includes contract tests that any `ChatModel` or `RunStore` can run.
+- `langbraid-test` includes contract tests that any `ChatModel` or `RunStore` can run. `ChatModelContract` replays recorded HTTP traffic, so provider tests run offline and also check the exact request sent. Run them with `-Dlangbraid.cassettes=record` to record again against the real service.
 
 ### 4.3 Messages and provider features
 
@@ -299,7 +299,7 @@ Maven group ID and base Java package: `uk.appsthatmatter.langbraid`.
 | `langbraid-postgres` | Postgres `RunStore` | v0.1.0 |
 | `langbraid-otel` | OpenTelemetry traces and metrics | v0.1.0 |
 | `langbraid-bom` | Matching versions of all modules | v0.1.0 |
-| `langbraid-examples` | Runnable examples; not published | v0.1.0 |
+| `langbraid-examples` | Runnable examples, in `examples/`; not published | v0.1.0 |
 | `langbraid-graph` | Graph API | v0.2.0 |
 | `langbraid-mcp` | MCP tools, using the official Java SDK | v0.2.0 |
 | `langbraid-server` | HTTP and streaming API for other languages | v0.2.0 |

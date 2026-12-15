@@ -12,7 +12,7 @@ Date: 2026-12-14. Milestone: [v0.1.0 M0](PLAN-v0.1.0.md#m0-prove-the-risky-parts
 | No provider types in the core | Passes. The build fails if the core gains any dependency other than SLF4J or Jackson. |
 | Builds on Java 21 and 25 | Passes locally. The CI workflow has not run yet. |
 
-To finish M0, run the Claude command in [spikes/README.md](../../spikes/README.md).
+To finish M0, run the Claude command in [examples/README.md](../../examples/README.md). The spikes were removed in M2; they are in the history at commit `afdaebf`.
 
 ## Decisions
 

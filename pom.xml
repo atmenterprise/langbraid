@@ -14,7 +14,9 @@
     <modules>
         <module>langbraid-core</module>
         <module>langbraid-test</module>
-        <module>spikes</module>
+        <module>langbraid-anthropic</module>
+        <module>langbraid-ollama</module>
+        <module>examples</module>
     </modules>
 
     <properties>
@@ -48,6 +50,21 @@
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-test</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-anthropic</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-ollama</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

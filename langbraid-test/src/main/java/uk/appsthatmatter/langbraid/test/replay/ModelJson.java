@@ -1,0 +1,56 @@
+package uk.appsthatmatter.langbraid.test.replay;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import java.util.List;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+
+/** Writes model calls as JSON, keeping the kind of each message part and delta. */
+final class ModelJson {
+
+    static final ObjectMapper MAPPER = JsonMapper.builder()
+            .addMixIn(Part.class, PartTypes.class)
+            .addMixIn(ChatDelta.class, DeltaTypes.class)
+            .enable(SerializationFeature.INDENT_OUTPUT)
+            .build();
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = Part.Text.class, name = "text"),
+        @JsonSubTypes.Type(value = Part.Reasoning.class, name = "reasoning"),
+        @JsonSubTypes.Type(value = Part.ToolCall.class, name = "tool_call"),
+        @JsonSubTypes.Type(value = Part.ToolResult.class, name = "tool_result"),
+        @JsonSubTypes.Type(value = Part.Opaque.class, name = "opaque")
+    })
+    private interface PartTypes {}
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = ChatDelta.Text.class, name = "text"),
+        @JsonSubTypes.Type(value = ChatDelta.Reasoning.class, name = "reasoning")
+    })
+    private interface DeltaTypes {}
+
+    /** A whole recording. */
+    record Recording(ModelInfo model, List<Call> calls) {}
+
+    /**
+     * One call to the model.
+     *
+     * @param response the response, or null if the call failed
+     * @param failure why it failed, or null
+     */
+    record Call(ChatRequest request, List<ChatDelta> deltas, ChatResponse response,
+            Failure failure) {}
+
+    record Failure(String message, boolean retryable) {}
+
+    private ModelJson() {}
+}
