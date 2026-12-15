@@ -11,7 +11,12 @@
     </parent>
 
     <artifactId>langbraid-openai</artifactId>
+    <name>LangBraid OpenAI</name>
     <description>OpenAI models through the official OpenAI Java SDK and the Responses API.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.openai</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

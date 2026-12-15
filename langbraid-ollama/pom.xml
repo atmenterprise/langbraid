@@ -11,7 +11,12 @@
     </parent>
 
     <artifactId>langbraid-ollama</artifactId>
+    <name>LangBraid Ollama</name>
     <description>Local models through Ollama's HTTP API. No extra dependencies.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.ollama</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

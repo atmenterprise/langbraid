@@ -11,8 +11,13 @@
     </parent>
 
     <artifactId>langbraid-postgres</artifactId>
+    <name>LangBraid PostgreSQL</name>
     <description>Keeps run journals in PostgreSQL, so runs can resume in another process.
         Uses plain JDBC: the application supplies the driver and connection pool.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.postgres</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

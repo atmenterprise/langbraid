@@ -1,9 +1,10 @@
-package uk.appsthatmatter.langbraid.examples;
+package uk.appsthatmatter.langbraid.examples.providers;
 
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.schema.Description;
+import uk.appsthatmatter.langbraid.examples.support.Models;
 
 /**
  * Ollama's own feature: its {@code format} field makes a local model's answer follow a JSON

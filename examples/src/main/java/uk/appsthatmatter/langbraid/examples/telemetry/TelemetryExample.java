@@ -1,4 +1,4 @@
-package uk.appsthatmatter.langbraid.examples;
+package uk.appsthatmatter.langbraid.examples.telemetry;
 
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
@@ -14,6 +14,7 @@ import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
+import uk.appsthatmatter.langbraid.examples.support.Models;
 import uk.appsthatmatter.langbraid.otel.OpenTelemetryObserver;
 
 /**

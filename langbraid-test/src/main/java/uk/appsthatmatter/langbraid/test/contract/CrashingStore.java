@@ -1,13 +1,15 @@
 package uk.appsthatmatter.langbraid.test.contract;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
 /**
  * Wraps a store and stops the "process" at one append, either just before or just after the
- * entry is saved. After that every append fails, as if the process had died, until a new
+ * entry is saved. The append is chosen by its position, or as the first one after something
+ * happened. After that every append fails, as if the process had died, until a new
  * process takes over.
  */
 final class CrashingStore implements RunStore {
@@ -26,6 +28,7 @@ final class CrashingStore implements RunStore {
 
     private final RunStore inner;
     private final int crashAt;
+    private final BooleanSupplier trigger;
     private final When when;
     private int appends;
     private boolean dead;
@@ -34,9 +37,19 @@ final class CrashingStore implements RunStore {
     private JournalEntry crashedEntry;
 
     CrashingStore(RunStore inner, int crashAt, When when) {
+        this(inner, crashAt, null, when);
+    }
+
+    private CrashingStore(RunStore inner, int crashAt, BooleanSupplier trigger, When when) {
         this.inner = inner;
         this.crashAt = crashAt;
+        this.trigger = trigger;
         this.when = when;
+    }
+
+    /** Crashes once, before saving the first append made after {@code trigger} is true. */
+    static CrashingStore after(RunStore inner, BooleanSupplier trigger) {
+        return new CrashingStore(inner, -1, trigger, When.BEFORE_SAVING);
     }
 
     @Override
@@ -47,7 +60,11 @@ final class CrashingStore implements RunStore {
         if (firstRun == null) {
             firstRun = run;
         }
-        if (appends++ == crashAt) {
+        boolean crashNow = trigger == null
+                ? appends == crashAt
+                : !crashed && trigger.getAsBoolean();
+        appends++;
+        if (crashNow) {
             dead = true;
             crashed = true;
             crashedEntry = entries.getFirst();

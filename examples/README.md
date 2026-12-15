@@ -2,6 +2,17 @@
 
 Runnable examples, which replace the M0 spikes. They are built with the project but never published.
 
+Each topic has its own package under `uk.appsthatmatter.langbraid.examples`:
+
+| Package | Examples |
+| --- | --- |
+| `quickstart` | `QuickstartExample` |
+| `streaming` | `StreamingExample` |
+| `approval` | `ApprovalExample` |
+| `telemetry` | `TelemetryExample` |
+| `providers` | One example of a native feature for each provider |
+| `support` | `Models`, which picks the model from the command line for every example |
+
 From the repository root, build once:
 
 ```sh
@@ -13,7 +24,7 @@ mvn -q install -DskipTests
 `QuickstartExample` is the code in the [quickstart guide](../docs/guides/quickstart.md): one tool, a streamed answer and the run's timeline.
 
 ```sh
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.QuickstartExample -Dexec.args="ollama"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.quickstart.QuickstartExample -Dexec.args="ollama"
 ```
 
 ## The same agent on every provider
@@ -23,15 +34,15 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 ```sh
 # Ollama, with a model that supports tools. OLLAMA_URL overrides http://localhost:11434.
 ollama pull qwen3:1.7b
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="ollama qwen3:1.7b"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="ollama qwen3:1.7b"
 
 # Claude, after `ant auth login` or with ANTHROPIC_API_KEY set. This makes a few billed calls.
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="claude"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="claude"
 
 # OpenAI with OPENAI_API_KEY, Gemini with GEMINI_API_KEY, Hugging Face with HF_TOKEN. All make billed calls.
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="openai gpt-5.2"
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="gemini gemini-3-flash-preview"
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="huggingface openai/gpt-oss-120b"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="openai gpt-5.2"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="gemini gemini-3-flash-preview"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="huggingface openai/gpt-oss-120b"
 ```
 
 ## One feature of each provider
@@ -45,11 +56,11 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 | `HuggingFaceProviderExample` | Hugging Face serves an open model through the inference provider or policy you choose (default `fastest`) |
 
 ```sh
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ClaudeReasoningExample
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.OllamaStructuredOutputExample
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.OpenAiReasoningExample
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.GeminiThinkingExample
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.HuggingFaceProviderExample -Dexec.args="cerebras"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.ClaudeReasoningExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.OllamaStructuredOutputExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.OpenAiReasoningExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.GeminiThinkingExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.providers.HuggingFaceProviderExample -Dexec.args="cerebras"
 ```
 
 ## Approval that survives a restart
@@ -60,9 +71,9 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 docker run -d --name langbraid-example-postgres -e POSTGRES_PASSWORD=example -p 127.0.0.1:55432:5432 postgres:17-alpine
 export LANGBRAID_POSTGRES_URL='jdbc:postgresql://127.0.0.1:55432/postgres?user=postgres&password=example'
 
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ApprovalExample -Dexec.args="ollama"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.approval.ApprovalExample -Dexec.args="ollama"
 # Stop it at the prompt (even with kill -9), then:
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ApprovalExample -Dexec.args="ollama --resume <run ID>"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.approval.ApprovalExample -Dexec.args="ollama --resume <run ID>"
 ```
 
 ## Telemetry through an OpenTelemetry Collector
@@ -70,7 +81,7 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 `TelemetryExample` sends traces and metrics over OTLP, configured by the standard `OTEL_*` environment variables (by default to `http://localhost:4318`). It prints the run's timeline and a Mermaid run graph, and the trace ID in the timeline matches the one the collector shows.
 
 ```sh
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.TelemetryExample -Dexec.args="ollama"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.telemetry.TelemetryExample -Dexec.args="ollama"
 ```
 
 Any collector that accepts OTLP over HTTP works, for example `otel/opentelemetry-collector` with the `debug` exporter. If the collector is down, the run is unaffected and export errors are only logged.

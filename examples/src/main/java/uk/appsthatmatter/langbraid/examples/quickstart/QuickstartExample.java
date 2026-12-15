@@ -1,4 +1,4 @@
-package uk.appsthatmatter.langbraid.examples;
+package uk.appsthatmatter.langbraid.examples.quickstart;
 
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
@@ -8,6 +8,7 @@ import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
+import uk.appsthatmatter.langbraid.examples.support.Models;
 
 /** The code in docs/guides/quickstart.md. Keep the two the same. */
 public final class QuickstartExample {

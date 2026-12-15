@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
@@ -206,7 +207,6 @@ public abstract class RunStoreContract {
     void neverRepeatsASideEffectSilently(Scenario scenario, CrashingStore.When when)
             throws Exception {
         int crashes = 0;
-        int askedAboutUnknownOutcomes = 0;
         for (int crashAt = 0; ; crashAt++) {
             Effects effects = new Effects();
             CrashingStore store = new CrashingStore(store(), crashAt, when);
@@ -225,10 +225,28 @@ public abstract class RunStoreContract {
                 break;
             }
             crashes++;
-            askedAboutUnknownOutcomes += outcome.unknownOutcomes();
         }
         assertTrue(crashes > 5, "Too few crash points: " + crashes);
-        assertTrue(askedAboutUnknownOutcomes > 0, "No crash left a tool's outcome unknown");
+    }
+
+    /**
+     * Crashes after the side-effect tool ran but before its result was saved, so nobody knows
+     * whether it took effect. The run asks a person instead of sending again.
+     *
+     * <p>The crash tests above may miss this point: parallel tools save their starts and
+     * results in whatever order their threads run.
+     */
+    @ParameterizedTest
+    @EnumSource(Scenario.class)
+    void asksBeforeRepeatingASideEffectWithAnUnknownOutcome(Scenario scenario) throws Exception {
+        Effects effects = new Effects();
+        CrashingStore store = CrashingStore.after(store(), () -> effects.count("send") > 0);
+        Outcome outcome = drive(scenario, store, effects);
+        assertTrue(store.crashed(), "The store never crashed");
+        assertEquals(ANSWER, outcome.result().output());
+        assertEquals(1, effects.count("send"));
+        assertEquals(1, outcome.unknownOutcomes());
+        assertEquals(1, effects.keys("upsert").size(), effects.keys("upsert")::toString);
     }
 
     /** @param unknownOutcomes how often a person was asked whether a tool had taken effect */

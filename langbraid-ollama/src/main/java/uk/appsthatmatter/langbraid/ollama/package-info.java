@@ -1,2 +1,7 @@
-/** Local models through Ollama. Start with {@link uk.appsthatmatter.langbraid.ollama.OllamaModel}. */
+/**
+ * Local models through Ollama. Start with
+ * {@link uk.appsthatmatter.langbraid.ollama.OllamaModel}.
+ *
+ * <p>Everything under {@code internal} is implementation detail and can change at any time.
+ */
 package uk.appsthatmatter.langbraid.ollama;

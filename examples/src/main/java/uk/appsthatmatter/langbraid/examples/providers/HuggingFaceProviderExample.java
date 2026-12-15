@@ -1,4 +1,4 @@
-package uk.appsthatmatter.langbraid.examples;
+package uk.appsthatmatter.langbraid.examples.providers;
 
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;

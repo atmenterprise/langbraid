@@ -11,7 +11,12 @@
     </parent>
 
     <artifactId>langbraid-test</artifactId>
+    <name>LangBraid Test</name>
     <description>Tools for testing agents without a model provider.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.test</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

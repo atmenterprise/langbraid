@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>uk.appsthatmatter.langbraid</groupId>
@@ -15,7 +16,7 @@
 
     <organization>
         <name>Apps That Matter</name>
-        <url>https://appsthatmatter.uk</url>
+        <url>https://www.appsthatmatter.uk</url>
     </organization>
 
     <licenses>
@@ -28,13 +29,16 @@
 
     <developers>
         <developer>
-            <name>Rishu</name>
+            <name>Rishu Shrivastava</name>
             <organization>Apps That Matter</organization>
             <organizationUrl>https://appsthatmatter.uk</organizationUrl>
         </developer>
     </developers>
 
-    <scm>
+    <!-- Modules keep these URLs as they are, instead of appending their artifact ID. -->
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
         <connection>scm:git:https://github.com/atmenterprise/langbraid.git</connection>
         <developerConnection>scm:git:git@github.com:atmenterprise/langbraid.git</developerConnection>
         <url>https://github.com/atmenterprise/langbraid</url>
@@ -62,6 +66,11 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!--
+            Fixes the timestamps in every jar so the same source builds the same bytes.
+            Set it to the release time when the version changes; see docs/guides/releasing.md.
+        -->
+        <project.build.outputTimestamp>2026-12-15T00:00:00Z</project.build.outputTimestamp>
         <archunit.version>1.5.1</archunit.version>
         <slf4j.version>2.0.20</slf4j.version>
         <anthropic.version>3.22.0</anthropic.version>
@@ -194,6 +203,48 @@
             <plugins>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>3.4.1</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
+                </plugin>
+                <plugin>
+                    <!--
+                        Each module sets langbraid.module.name to its root package. The name lets
+                        applications on the module path require LangBraid by a name that won't
+                        change. It is an automatic module name, not a module-info.java: the OpenAI
+                        SDK has no stable module name, and a published module can't require it.
+                    -->
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.4.2</version>
+                    <configuration>
+                        <archive>
+                            <manifest>
+                                <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+                            </manifest>
+                            <manifestEntries>
+                                <Automatic-Module-Name>${langbraid.module.name}</Automatic-Module-Name>
+                                <Implementation-Vendor>${project.organization.name}</Implementation-Vendor>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>3.1.4</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>3.1.4</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
                     <version>3.16.0</version>
                     <configuration>
@@ -221,6 +272,8 @@
                         <!-- Every public type is documented, but not every parameter. -->
                         <doclint>all,-missing</doclint>
                         <excludePackageNames>*.internal:*.internal.*</excludePackageNames>
+                        <!-- The jars have automatic module names, not module-info.java: use the classpath. -->
+                        <legacyMode>true</legacyMode>
                     </configuration>
                 </plugin>
                 <plugin>

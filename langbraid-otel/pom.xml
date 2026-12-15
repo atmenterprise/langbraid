@@ -11,8 +11,13 @@
     </parent>
 
     <artifactId>langbraid-otel</artifactId>
+    <name>LangBraid OpenTelemetry</name>
     <description>OpenTelemetry traces and metrics for agent runs. Depends only on the
         OpenTelemetry API: the application supplies the configured SDK and exporters.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.otel</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

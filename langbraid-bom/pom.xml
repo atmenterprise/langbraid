@@ -20,7 +20,7 @@
 
     <organization>
         <name>Apps That Matter</name>
-        <url>https://appsthatmatter.uk</url>
+        <url>https://www.appsthatmatter.uk</url>
     </organization>
 
     <licenses>
@@ -33,7 +33,7 @@
 
     <developers>
         <developer>
-            <name>Rishu</name>
+            <name>Rishu Shrivastava</name>
             <organization>Apps That Matter</organization>
             <organizationUrl>https://appsthatmatter.uk</organizationUrl>
         </developer>

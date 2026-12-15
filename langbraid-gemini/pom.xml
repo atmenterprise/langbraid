@@ -11,7 +11,12 @@
     </parent>
 
     <artifactId>langbraid-gemini</artifactId>
+    <name>LangBraid Gemini</name>
     <description>Gemini models through the official Google Gen AI Java SDK.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.gemini</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

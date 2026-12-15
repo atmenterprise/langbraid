@@ -91,7 +91,7 @@ The code above is `QuickstartExample` in [examples/](../../examples). From the r
 
 ```sh
 mvn -q install -DskipTests
-mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.QuickstartExample -Dexec.args="ollama"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.quickstart.QuickstartExample -Dexec.args="ollama"
 ```
 
 Replace `ollama` with `claude`, `openai`, `gemini` or `huggingface`, optionally followed by a model name.

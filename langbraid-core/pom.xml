@@ -11,6 +11,12 @@
     </parent>
 
     <artifactId>langbraid-core</artifactId>
+    <name>LangBraid Core</name>
+    <description>Agents, tools, run journals and run records. Depends only on Jackson and SLF4J.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.core</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

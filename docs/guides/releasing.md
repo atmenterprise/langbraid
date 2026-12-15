@@ -29,7 +29,7 @@ For maintainers. Releases go to Maven Central through the Central Portal, under 
    ```sh
    mvn versions:set -DnewVersion=0.1.0 -DprocessAllModules=true -DgenerateBackupPoms=false
    ```
-   Also update the version in the README badge and the quickstart.
+   Also update the version in the README badge and the quickstart, and set `project.build.outputTimestamp` in the parent POM to the release time. The timestamp is written into every jar, so anyone can rebuild the tag and get the same bytes.
 3. Commit, tag `v0.1.0` and push the tag. The `Release` workflow builds, tests, signs and uploads every module except the examples. To release from your own machine instead:
    ```sh
    MAVEN_GPG_PASSPHRASE=... mvn -P release deploy
@@ -40,3 +40,5 @@ For maintainers. Releases go to Maven Central through the Central Portal, under 
 ## What is published
 
 `langbraid` (the parent POM), `langbraid-bom`, `langbraid-core`, `langbraid-test`, `langbraid-anthropic`, `langbraid-openai`, `langbraid-gemini`, `langbraid-ollama`, `langbraid-huggingface`, `langbraid-postgres` and `langbraid-otel`, each with sources, Javadoc and signatures. Javadoc leaves out `internal` packages, which are not public API.
+
+Each jar names its module in its manifest (`Automatic-Module-Name`), which is its root package, for example `uk.appsthatmatter.langbraid.core`. Applications on the module path can `requires` that name. The jars have no `module-info.java` because the OpenAI SDK has no stable module name. As a result, the module system doesn't hide the `internal` packages: they are not public API only by convention, as each module's root package documentation says.

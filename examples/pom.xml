@@ -11,9 +11,11 @@
     </parent>
 
     <artifactId>langbraid-examples</artifactId>
+    <name>LangBraid Examples</name>
     <description>Runnable examples. Never published.</description>
 
     <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.examples</langbraid.module.name>
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
     </properties>

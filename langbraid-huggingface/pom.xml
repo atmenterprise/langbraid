@@ -11,7 +11,12 @@
     </parent>
 
     <artifactId>langbraid-huggingface</artifactId>
+    <name>LangBraid Hugging Face</name>
     <description>Hugging Face Inference Providers through the OpenAI-compatible router. No extra dependencies.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.huggingface</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>

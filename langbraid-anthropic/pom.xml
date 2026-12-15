@@ -11,7 +11,12 @@
     </parent>
 
     <artifactId>langbraid-anthropic</artifactId>
+    <name>LangBraid Anthropic</name>
     <description>Claude models through the official Anthropic Java SDK.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.anthropic</langbraid.module.name>
+    </properties>
 
     <dependencies>
         <dependency>
