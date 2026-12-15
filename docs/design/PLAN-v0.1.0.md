@@ -142,16 +142,26 @@ Each milestone starts only when the previous exit criteria pass.
 
 **Exit:** all release criteria pass.
 
+**Status (2026-12-15):** the work is done, but **not every release criterion passes yet** (see below). Nothing has been published.
+
+- Providers: `langbraid-openai` (`OpenAiModel`, Responses API through the OpenAI SDK 5.3.0), `langbraid-gemini` (`GeminiModel`, Google Gen AI SDK 2.9.0) and `langbraid-huggingface` (`HuggingFaceModel`, the router's Chat Completions API over `java.net.http`, with no SDK). Each passes `ChatModelContract` and its own tests, 21 per module.
+- No credentials were available, so the three new contracts, like Claude's, run against hand-written streams (marked `hand-written`) built from each API's documented events. The requests in those cassettes are what the modules really send. **All four API providers still need recording live** with `-Dlangbraid.cassettes=record`.
+- Native features, each with an example: OpenAI's reasoning summaries with encrypted reasoning carried between calls and nothing stored at OpenAI (`store: false`); Gemini's thinking levels and thought signatures, sent back unchanged; Hugging Face's choice of inference provider or policy (`provider("fastest")`).
+- **Gemini makes one attempt.** Confirmed as M0 asked: every request sets `retryOptions.attempts` to 1, so it also holds for a client the application supplies, and a test checks that a 503 leads to one HTTP request.
+- OpenAI tool and output schemas are sent with `strict: false`, because strict mode requires every field and LangBraid's optional fields aren't required. LangBraid validates the answer itself. Hugging Face does the same for `response_format`.
+- Guides in [docs/guides](../guides/README.md): quickstart, providers, streaming, telemetry, plugins and releasing. The quickstart's code is `QuickstartExample`, so it is compiled with every build.
+- Publishing: `langbraid-bom`, Maven Central metadata in the parent POM, a `release` profile (sources, Javadoc without `internal` packages, GPG signing, `central-publishing-maven-plugin` with `autoPublish` off) and a tag-triggered `Release` workflow. `mvn -P release verify -Dgpg.skip` builds every artifact. The BOM has no parent, so that importing it doesn't import the build's own version pins.
+
 ## Release criteria
 
-- [ ] All five providers pass the contract tests, including streaming, for the capabilities they report.
-- [ ] A new developer builds a streaming agent with a tool from the quickstart in 15 minutes.
-- [ ] Crash tests pass on the Postgres store.
-- [ ] A recorded run can be replayed offline and gives the same timeline.
-- [ ] Run record, event and run graph files validate against the schemas in `spec/`.
-- [ ] A small Python test finds the cause of a rejection, a reached limit, a failed tool and an interrupted tool using only the run record.
-- [ ] Redacting a run record doesn't affect resuming the run.
-- [ ] The core depends only on SLF4J and the chosen JSON library.
-- [ ] Control of `appsthatmatter.uk` is verified with Maven Central.
+- [ ] All five providers pass the contract tests, including streaming, for the capabilities they report. *They pass against recorded traffic; only Ollama's was recorded live. Record Claude, OpenAI, Gemini and Hugging Face.*
+- [ ] A new developer builds a streaming agent with a tool from the quickstart in 15 minutes. *The quickstart is written and its code compiles; it needs someone new to try it.*
+- [x] Crash tests pass on the Postgres store.
+- [x] A recorded run can be replayed offline and gives the same timeline.
+- [x] Run record, event and run graph files validate against the schemas in `spec/`.
+- [ ] A small Python test finds the cause of a rejection, a reached limit, a failed tool and an interrupted tool using only the run record. *Not written yet.*
+- [x] Redacting a run record doesn't affect resuming the run.
+- [x] The core depends only on SLF4J and the chosen JSON library.
+- [ ] Control of `appsthatmatter.uk` is verified with Maven Central. *Steps are in [releasing.md](../guides/releasing.md).*
 
 **If the release is too large,** ship OpenAI, Gemini and Hugging Face in v0.1.1. Do not cut streaming, crash tests or the JSON formats, which are hard to add later.

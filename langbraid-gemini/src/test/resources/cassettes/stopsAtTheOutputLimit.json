@@ -1,0 +1,34 @@
+{
+  "source" : "hand-written",
+  "exchanges" : [ {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+      "body" : {
+        "contents" : [ {
+          "parts" : [ {
+            "text" : "Count from 1 to 300, separated by spaces."
+          } ],
+          "role" : "user"
+        } ],
+        "systemInstruction" : {
+          "parts" : [ {
+            "text" : "You are a test assistant. Keep answers short."
+          } ]
+        },
+        "generationConfig" : {
+          "maxOutputTokens" : 30,
+          "thinkingConfig" : {
+            "includeThoughts" : true,
+            "thinkingLevel" : "LOW"
+          }
+        }
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream",
+      "body" : [ "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"**Counting** Spaces between numbers.\",\"thought\":true}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"1 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"2 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"3 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"4 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"5 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"6 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"7 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"8 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"9 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"10 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"11 \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"12\",\"thoughtSignature\":\"Q2lZQmplc2lnbmF0dXJl\"}]},\"index\":0,\"finishReason\":\"MAX_TOKENS\"}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"candidatesTokenCount\":30,\"thoughtsTokenCount\":12,\"totalTokenCount\":66}}", "", "" ]
+    }
+  } ]
+}

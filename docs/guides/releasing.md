@@ -1,0 +1,42 @@
+# Releasing
+
+For maintainers. Releases go to Maven Central through the Central Portal, under the namespace `uk.appsthatmatter`.
+
+## Once
+
+1. **Verify the namespace.** In the [Central Portal](https://central.sonatype.com), add the namespace `uk.appsthatmatter` and prove control of `appsthatmatter.uk` with the DNS TXT record it asks for.
+2. **Create a signing key**, and publish its public part to a key server:
+   ```sh
+   gpg --quick-generate-key "LangBraid releases" rsa4096 sign 3y
+   gpg --keyserver keyserver.ubuntu.com --send-keys <key ID>
+   ```
+3. **Create a Portal user token**, and save it in `~/.m2/settings.xml`:
+   ```xml
+   <servers>
+       <server>
+           <id>central</id>
+           <username>token user</username>
+           <password>token password</password>
+       </server>
+   </servers>
+   ```
+4. **For releases from GitHub Actions,** add these repository secrets: `CENTRAL_USERNAME` and `CENTRAL_PASSWORD` (the token), `GPG_PRIVATE_KEY` (from `gpg --armor --export-secret-keys <key ID>`) and `GPG_PASSPHRASE`. The workflow runs in the `release` environment, so you can require a reviewer there before it uploads.
+
+## Each release
+
+1. Check the [release criteria](../design/PLAN-v0.1.0.md#release-criteria), and run the live provider tests (`-Dlangbraid.cassettes=record` for each provider module) if their cassettes are out of date.
+2. Set the version everywhere, including the BOM, which has no parent:
+   ```sh
+   mvn versions:set -DnewVersion=0.1.0 -DprocessAllModules=true -DgenerateBackupPoms=false
+   ```
+   Also update the version in the README badge and the quickstart.
+3. Commit, tag `v0.1.0` and push the tag. The `Release` workflow builds, tests, signs and uploads every module except the examples. To release from your own machine instead:
+   ```sh
+   MAVEN_GPG_PASSPHRASE=... mvn -P release deploy
+   ```
+4. In the Central Portal, check the deployment and press **Publish**. Uploads are not published automatically (`autoPublish` is off), so a mistake can still be dropped.
+5. Set the next snapshot version with the same `versions:set` command, for example `0.1.1-SNAPSHOT`, and commit.
+
+## What is published
+
+`langbraid` (the parent POM), `langbraid-bom`, `langbraid-core`, `langbraid-test`, `langbraid-anthropic`, `langbraid-openai`, `langbraid-gemini`, `langbraid-ollama`, `langbraid-huggingface`, `langbraid-postgres` and `langbraid-otel`, each with sources, Javadoc and signatures. Javadoc leaves out `internal` packages, which are not public API.

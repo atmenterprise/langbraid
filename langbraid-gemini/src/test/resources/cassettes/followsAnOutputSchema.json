@@ -1,0 +1,48 @@
+{
+  "source" : "hand-written",
+  "exchanges" : [ {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+      "body" : {
+        "contents" : [ {
+          "parts" : [ {
+            "text" : "Which city and country is Leeds Bradford Airport in?"
+          } ],
+          "role" : "user"
+        } ],
+        "systemInstruction" : {
+          "parts" : [ {
+            "text" : "You are a test assistant. Keep answers short."
+          } ]
+        },
+        "generationConfig" : {
+          "maxOutputTokens" : 4096,
+          "responseMimeType" : "application/json",
+          "responseJsonSchema" : {
+            "type" : "object",
+            "properties" : {
+              "city" : {
+                "type" : "string"
+              },
+              "country" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "city", "country" ],
+            "additionalProperties" : false
+          },
+          "thinkingConfig" : {
+            "includeThoughts" : true,
+            "thinkingLevel" : "LOW"
+          }
+        }
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream",
+      "body" : [ "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"**Locating** The airport is near Leeds.\",\"thought\":true}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"{\\\"city\\\":\\\"Leeds\"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"\\\",\\\"country\\\":\\\"United Kingdom\\\"}\",\"thoughtSignature\":\"Q2lZQmplc2lnbmF0dXJl\"}]},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"candidatesTokenCount\":8,\"thoughtsTokenCount\":12,\"totalTokenCount\":44}}", "", "" ]
+    }
+  } ]
+}

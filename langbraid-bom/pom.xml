@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        Has no parent on purpose: importing a BOM also imports the dependency management it
+        inherits, and the build's own pins (JUnit, Testcontainers) must not reach applications.
+        Keep the version in step with the parent: mvn versions:set -DprocessAllModules=true
+    -->
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-bom</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>LangBraid BOM</name>
+    <description>Matching versions of every LangBraid module. Import it to leave the version out of each dependency.</description>
+    <url>https://github.com/atmenterprise/langbraid</url>
+
+    <organization>
+        <name>Apps That Matter</name>
+        <url>https://appsthatmatter.uk</url>
+    </organization>
+
+    <licenses>
+        <license>
+            <name>GNU General Public License v3.0</name>
+            <url>https://www.gnu.org/licenses/gpl-3.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <name>Rishu</name>
+            <organization>Apps That Matter</organization>
+            <organizationUrl>https://appsthatmatter.uk</organizationUrl>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/atmenterprise/langbraid.git</connection>
+        <developerConnection>scm:git:git@github.com:atmenterprise/langbraid.git</developerConnection>
+        <url>https://github.com/atmenterprise/langbraid</url>
+    </scm>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-core</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-test</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-anthropic</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-openai</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-gemini</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-ollama</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-huggingface</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-postgres</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-otel</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <profiles>
+        <!-- Signs and publishes the BOM with the other modules. See the parent's release profile. -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals><goal>sign</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>false</autoPublish>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+</project>

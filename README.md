@@ -24,6 +24,8 @@ LangBraid is a Java framework for building LLM agents that are easy to write, sa
 
 > **Status:** early development, version 0.1.0-SNAPSHOT. Nothing is published to Maven Central yet, and the API may change. See [the v0.1.0 plan](docs/design/PLAN-v0.1.0.md) for progress.
 
+**New here?** Start with the [quickstart](docs/guides/quickstart.md), then the other [guides](docs/guides/README.md): providers, streaming, telemetry and plugins.
+
 ## Requirements
 
 - Java 21 or later
@@ -55,7 +57,7 @@ Agent<String> agent = Agent.builder("forecaster")
 String answer = agent.call("What is the weather in Leeds?");
 ```
 
-Changing providers means changing only the model, for example to `ClaudeModel.builder("claude-opus-5-5").build()`.
+Changing providers means changing only the model, for example to `ClaudeModel.builder("claude-opus-5-5").build()`, `OpenAiModel.builder("gpt-5.2").build()`, `GeminiModel.builder("gemini-3-flash-preview").build()` or `HuggingFaceModel.builder("openai/gpt-oss-120b").build()`. See [Providers](docs/guides/providers.md).
 
 ### Typed answers
 
@@ -156,28 +158,36 @@ ScriptedModel model = ScriptedModel.of(
 |---|---|
 | `langbraid-core` | Agents, tools, the agent loop, journal, approvals, events and run records. Depends only on SLF4J and Jackson. |
 | `langbraid-anthropic` | Claude, through the official Anthropic Java SDK |
+| `langbraid-openai` | OpenAI, through the official OpenAI Java SDK and the Responses API |
+| `langbraid-gemini` | Gemini, through the official Google Gen AI Java SDK |
 | `langbraid-ollama` | Local models through Ollama's HTTP API |
+| `langbraid-huggingface` | Hugging Face Inference Providers, through the router's OpenAI-compatible API |
 | `langbraid-postgres` | A PostgreSQL run store, using plain JDBC |
 | `langbraid-otel` | OpenTelemetry traces and metrics |
 | `langbraid-test` | Scripted model, record and replay, and contract tests |
+| `langbraid-bom` | Matching versions of every module, to import in your build |
 | `examples` | Runnable examples, never published |
-
-OpenAI, Gemini and Hugging Face are planned for v0.1.0.
 
 ## Examples
 
 [examples/README.md](examples/README.md) explains how to run:
 
-- the same streaming agent on Claude and Ollama;
-- Claude's streamed reasoning and Ollama's structured output;
+- the quickstart agent;
+- the same streaming agent on all five providers;
+- one native feature of each provider, such as Claude's and OpenAI's streamed reasoning, Gemini's thought signatures, Ollama's structured output and Hugging Face's choice of inference provider;
 - an approval that survives `kill -9` and finishes in a new process;
 - telemetry sent over OTLP to an OpenTelemetry Collector.
 
-For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`. For Ollama, set `OLLAMA_URL` if it isn't at `http://localhost:11434`.
+For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`. Set `OPENAI_API_KEY` for OpenAI, `GEMINI_API_KEY` for Gemini and `HF_TOKEN` for Hugging Face. For Ollama, set `OLLAMA_URL` if it isn't at `http://localhost:11434`.
 
 ## Formats for other languages
 
 `spec/` holds JSON Schemas for run records, run events and run graphs, so tools in Python, Go, Rust or other languages can read LangBraid runs without Java.
+
+## Guides
+
+- [Quickstart](docs/guides/quickstart.md), [Providers](docs/guides/providers.md), [Streaming](docs/guides/streaming.md), [Telemetry](docs/guides/telemetry.md), [Plugins](docs/guides/plugins.md)
+- [Releasing](docs/guides/releasing.md), for maintainers
 
 ## Design documents
 

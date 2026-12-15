@@ -26,7 +26,7 @@ import uk.appsthatmatter.langbraid.core.model.ModelInfo;
  */
 public final class ClaudeModel implements ChatModel {
 
-    /** The provider name in run records and in {@link ProviderData}. */
+    /** The provider name in run records and in {@code ProviderData}. */
     public static final String PROVIDER = RequestSettings.PROVIDER;
 
     /** How much the model thinks before answering. More is slower and costs more. */

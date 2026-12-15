@@ -1,6 +1,7 @@
 package uk.appsthatmatter.langbraid.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +11,7 @@ import static uk.appsthatmatter.langbraid.test.ScriptedReply.toolCalls;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -21,6 +23,7 @@ import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.Limit;
@@ -243,6 +246,22 @@ class ApprovalTest {
 
         assertEquals(Limit.MODEL_CALLS,
                 assertInstanceOf(RunResult.LimitReached.class, stopped).limit());
+    }
+
+    @Test
+    void redactingARecordDoesNotAffectResuming() {
+        Agent<String> writer = writer();
+        RunResult.AwaitingDecision<String> waiting = paused(writer.run("Write about archiving"));
+
+        String redacted = new RunRecordExporter(store)
+                .export(waiting.run(), (field, tool) -> Optional.of("private")).toJson();
+        assertFalse(redacted.contains("Archiving"));
+
+        RunResult<String> done = writer.resume(
+                waiting.run(), List.of(waiting.pending().getFirst().approve("ann")));
+        RunResult.Completed<?> completed = assertInstanceOf(RunResult.Completed.class, done);
+        assertEquals("Saved it", completed.output());
+        assertEquals(List.of("Archiving"), saved);
     }
 
     @SuppressWarnings("unchecked")

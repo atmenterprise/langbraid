@@ -1,0 +1,50 @@
+{
+  "source" : "hand-written",
+  "exchanges" : [ {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+      "body" : {
+        "contents" : [ {
+          "parts" : [ {
+            "text" : "What is the weather in Leeds right now?"
+          } ],
+          "role" : "user"
+        } ],
+        "systemInstruction" : {
+          "parts" : [ {
+            "text" : "You are a test assistant. Keep answers short."
+          } ]
+        },
+        "tools" : [ {
+          "functionDeclarations" : [ {
+            "description" : "Get the current weather in a city.",
+            "name" : "get_weather",
+            "parametersJsonSchema" : {
+              "type" : "object",
+              "properties" : {
+                "city" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [ "city" ],
+              "additionalProperties" : false
+            }
+          } ]
+        } ],
+        "generationConfig" : {
+          "maxOutputTokens" : 4096,
+          "thinkingConfig" : {
+            "includeThoughts" : true,
+            "thinkingLevel" : "LOW"
+          }
+        }
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream",
+      "body" : [ "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"**Checking the weather** I should call get_weather for Leeds.\",\"thought\":true}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"get_weather\",\"args\":{\"city\":\"Leeds\"}},\"thoughtSignature\":\"Q2lZQmNhbGxzaWduYXR1cmU=\"}]},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"candidatesTokenCount\":6,\"thoughtsTokenCount\":12,\"totalTokenCount\":42}}", "", "" ]
+    }
+  } ]
+}

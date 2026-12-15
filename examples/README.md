@@ -8,9 +8,17 @@ From the repository root, build once:
 mvn -q install -DskipTests
 ```
 
-## The same agent on two providers
+## Quickstart
 
-`StreamingExample` streams an agent that needs two tools, then prints the run's timeline. Only the model changes:
+`QuickstartExample` is the code in the [quickstart guide](../docs/guides/quickstart.md): one tool, a streamed answer and the run's timeline.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.QuickstartExample -Dexec.args="ollama"
+```
+
+## The same agent on every provider
+
+`StreamingExample` streams an agent that needs two tools, then prints the run's timeline. Only the model changes. The first argument is `claude`, `openai`, `gemini`, `ollama` or `huggingface`, optionally followed by a model:
 
 ```sh
 # Ollama, with a model that supports tools. OLLAMA_URL overrides http://localhost:11434.
@@ -19,6 +27,11 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 
 # Claude, after `ant auth login` or with ANTHROPIC_API_KEY set. This makes a few billed calls.
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="claude"
+
+# OpenAI with OPENAI_API_KEY, Gemini with GEMINI_API_KEY, Hugging Face with HF_TOKEN. All make billed calls.
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="openai gpt-5.2"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="gemini gemini-3-flash-preview"
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.StreamingExample -Dexec.args="huggingface openai/gpt-oss-120b"
 ```
 
 ## One feature of each provider
@@ -27,10 +40,16 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 |---|---|
 | `ClaudeReasoningExample` | Claude streams a summary of its reasoning, at the effort you choose |
 | `OllamaStructuredOutputExample` | Ollama's `format` field makes a local model's answer follow the output record's schema |
+| `OpenAiReasoningExample` | OpenAI streams reasoning summaries, and carries encrypted reasoning between calls without storing anything at OpenAI |
+| `GeminiThinkingExample` | Gemini streams thought summaries at the thinking level you choose, and gets its thought signatures back |
+| `HuggingFaceProviderExample` | Hugging Face serves an open model through the inference provider or policy you choose (default `fastest`) |
 
 ```sh
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.ClaudeReasoningExample
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.OllamaStructuredOutputExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.OpenAiReasoningExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.GeminiThinkingExample
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.HuggingFaceProviderExample -Dexec.args="cerebras"
 ```
 
 ## Approval that survives a restart

@@ -29,6 +29,18 @@
         </dependency>
         <dependency>
             <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-openai</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-gemini</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-huggingface</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
             <artifactId>langbraid-postgres</artifactId>
         </dependency>
         <dependency>

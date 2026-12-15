@@ -1,0 +1,46 @@
+{
+  "source" : "hand-written",
+  "exchanges" : [ {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/chat/completions",
+      "body" : {
+        "model" : "openai/gpt-oss-120b:cerebras",
+        "stream" : true,
+        "max_tokens" : 4096,
+        "stream_options" : {
+          "include_usage" : true
+        },
+        "messages" : [ {
+          "role" : "system",
+          "content" : "You are a test assistant. Keep answers short."
+        }, {
+          "role" : "user",
+          "content" : "What is the weather in Leeds right now?"
+        } ],
+        "tools" : [ {
+          "type" : "function",
+          "function" : {
+            "name" : "get_weather",
+            "description" : "Get the current weather in a city.",
+            "parameters" : {
+              "type" : "object",
+              "properties" : {
+                "city" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [ "city" ],
+              "additionalProperties" : false
+            }
+          }
+        } ]
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream; charset=utf-8",
+      "body" : [ "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"The \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"user \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"wants \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"the \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"weather \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"in \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Leeds. \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Use \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"get_weather.\"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"chatcmpl-tool-1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\":\"}}]},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\"Leeds\\\"}\"}}]},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[],\"usage\":{\"prompt_tokens\":140,\"completion_tokens\":32,\"total_tokens\":172}}", "", "data: [DONE]", "", "" ]
+    }
+  } ]
+}

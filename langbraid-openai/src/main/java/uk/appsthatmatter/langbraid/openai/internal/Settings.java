@@ -1,0 +1,13 @@
+package uk.appsthatmatter.langbraid.openai.internal;
+
+/**
+ * How every request from one model is configured.
+ *
+ * @param reasoning whether the model reasons, so that its reasoning is requested and kept
+ * @param effort the reasoning effort in OpenAI's spelling, or null for the model's default
+ * @param temperature null for the model's default
+ */
+public record Settings(String model, boolean reasoning, String effort, Double temperature) {
+
+    public static final String PROVIDER = "openai";
+}

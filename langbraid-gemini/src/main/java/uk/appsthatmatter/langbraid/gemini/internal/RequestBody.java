@@ -1,0 +1,119 @@
+package uk.appsthatmatter.langbraid.gemini.internal;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.genai.JsonSerializable;
+import com.google.genai.types.Content;
+import com.google.genai.types.GenerateContentConfig;
+import java.util.ArrayList;
+import java.util.List;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.message.ProviderData;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+
+/** Converts a LangBraid request to the SDK's contents and configuration. */
+final class RequestBody {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private RequestBody() {}
+
+    /** @throws IllegalArgumentException if the request contains JSON that cannot be read */
+    static List<Content> contents(ChatRequest request) {
+        List<Content> contents = new ArrayList<>();
+        for (Message message : request.messages()) {
+            ObjectNode content = JSON.createObjectNode()
+                    .put("role", message.role() == Message.Role.ASSISTANT ? "model" : "user");
+            ArrayNode parts = content.putArray("parts");
+            message.parts().forEach(part -> add(parts, part));
+            if (!parts.isEmpty()) {
+                contents.add(JsonSerializable.fromJsonNode(content, Content.class));
+            }
+        }
+        return contents;
+    }
+
+    /** @throws IllegalArgumentException if the request contains JSON that cannot be read */
+    static GenerateContentConfig config(Settings settings, ChatRequest request) {
+        ObjectNode config = JSON.createObjectNode()
+                .put("maxOutputTokens", request.maxOutputTokens());
+        // The SDK's own retries are turned off, because LangBraid retries and records each
+        // attempt. This is set on every request, so it also applies to a client the
+        // application supplied.
+        config.putObject("httpOptions").putObject("retryOptions").put("attempts", 1);
+        // Tools are run by LangBraid, never by the SDK.
+        config.putObject("automaticFunctionCalling").put("disable", true);
+        if (!request.instructions().isBlank()) {
+            config.putObject("systemInstruction")
+                    .putArray("parts").addObject().put("text", request.instructions());
+        }
+        if (settings.temperature() != null) {
+            config.put("temperature", settings.temperature());
+        }
+        if (settings.thoughts() || settings.thinkingLevel() != null) {
+            ObjectNode thinking = config.putObject("thinkingConfig");
+            if (settings.thoughts()) {
+                thinking.put("includeThoughts", true);
+            }
+            if (settings.thinkingLevel() != null) {
+                thinking.put("thinkingLevel", settings.thinkingLevel());
+            }
+        }
+        if (request.outputSchemaJson() != null) {
+            config.put("responseMimeType", "application/json")
+                    .set("responseJsonSchema", read(request.outputSchemaJson()));
+        }
+        if (!request.tools().isEmpty()) {
+            ArrayNode declarations = config.putArray("tools").addObject()
+                    .putArray("functionDeclarations");
+            for (ToolSpec tool : request.tools()) {
+                declarations.addObject()
+                        .put("name", tool.name())
+                        .put("description", tool.description())
+                        .set("parametersJsonSchema", read(tool.inputSchemaJson()));
+            }
+        }
+        return JsonSerializable.fromJsonNode(config, GenerateContentConfig.class);
+    }
+
+    /**
+     * Gemini's own parts are sent back exactly as they were received, with their thought
+     * signatures. Content from other providers is sent only if it has a provider-neutral
+     * meaning.
+     */
+    private static void add(ArrayNode parts, Part part) {
+        ProviderData data = part.providerData();
+        if (data != null && data.provider().equals(Settings.PROVIDER)) {
+            parts.add(read(data.json()));
+            return;
+        }
+        switch (part) {
+            case Part.Text text -> parts.addObject().put("text", text.text());
+            case Part.ToolCall call -> parts.addObject().putObject("functionCall")
+                    .put("id", call.id())
+                    .put("name", call.name())
+                    .set("args", read(call.argumentsJson()));
+            case Part.ToolResult result -> parts.addObject().putObject("functionResponse")
+                    .put("id", result.callId())
+                    .put("name", result.toolName())
+                    .putObject("response")
+                    .put(result.error() ? "error" : "output", result.content());
+            default -> {
+                // Reasoning and opaque content from other providers mean nothing here.
+            }
+        }
+    }
+
+    static JsonNode read(String json) {
+        try {
+            return JSON.readTree(json);
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("invalid JSON: " + e.getOriginalMessage(), e);
+        }
+    }
+}

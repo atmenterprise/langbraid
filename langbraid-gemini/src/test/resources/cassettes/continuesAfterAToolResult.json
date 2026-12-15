@@ -1,0 +1,122 @@
+{
+  "source" : "hand-written",
+  "exchanges" : [ {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+      "body" : {
+        "contents" : [ {
+          "parts" : [ {
+            "text" : "What is the weather in Leeds right now?"
+          } ],
+          "role" : "user"
+        } ],
+        "systemInstruction" : {
+          "parts" : [ {
+            "text" : "You are a test assistant. Keep answers short."
+          } ]
+        },
+        "tools" : [ {
+          "functionDeclarations" : [ {
+            "description" : "Get the current weather in a city.",
+            "name" : "get_weather",
+            "parametersJsonSchema" : {
+              "type" : "object",
+              "properties" : {
+                "city" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [ "city" ],
+              "additionalProperties" : false
+            }
+          } ]
+        } ],
+        "generationConfig" : {
+          "maxOutputTokens" : 4096,
+          "thinkingConfig" : {
+            "includeThoughts" : true,
+            "thinkingLevel" : "LOW"
+          }
+        }
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream",
+      "body" : [ "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"**Checking the weather** I should call get_weather for Leeds.\",\"thought\":true}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"get_weather\",\"args\":{\"city\":\"Leeds\"}},\"thoughtSignature\":\"Q2lZQmNhbGxzaWduYXR1cmU=\"}]},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"candidatesTokenCount\":6,\"thoughtsTokenCount\":12,\"totalTokenCount\":42}}", "", "" ]
+    }
+  }, {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+      "body" : {
+        "contents" : [ {
+          "parts" : [ {
+            "text" : "What is the weather in Leeds right now?"
+          } ],
+          "role" : "user"
+        }, {
+          "parts" : [ {
+            "text" : "**Checking the weather** I should call get_weather for Leeds.",
+            "thought" : true
+          }, {
+            "functionCall" : {
+              "id" : "call_1_0",
+              "args" : {
+                "city" : "Leeds"
+              },
+              "name" : "get_weather"
+            },
+            "thoughtSignature" : "Q2lZQmNhbGxzaWduYXR1cmU="
+          } ],
+          "role" : "model"
+        }, {
+          "parts" : [ {
+            "functionResponse" : {
+              "id" : "call_1_0",
+              "name" : "get_weather",
+              "response" : {
+                "output" : "Sunny and 21 degrees Celsius"
+              }
+            }
+          } ],
+          "role" : "user"
+        } ],
+        "systemInstruction" : {
+          "parts" : [ {
+            "text" : "You are a test assistant. Keep answers short."
+          } ]
+        },
+        "tools" : [ {
+          "functionDeclarations" : [ {
+            "description" : "Get the current weather in a city.",
+            "name" : "get_weather",
+            "parametersJsonSchema" : {
+              "type" : "object",
+              "properties" : {
+                "city" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [ "city" ],
+              "additionalProperties" : false
+            }
+          } ]
+        } ],
+        "generationConfig" : {
+          "maxOutputTokens" : 4096,
+          "thinkingConfig" : {
+            "includeThoughts" : true,
+            "thinkingLevel" : "LOW"
+          }
+        }
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream",
+      "body" : [ "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"**Answering** The tool said sunny and 21 degrees.\",\"thought\":true}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"It \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"is \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"sunny \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"and \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"21\\u00b0C \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"in \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Leeds \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"right \"}]},\"index\":0}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"totalTokenCount\":24}}", "", "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"now.\",\"thoughtSignature\":\"Q2lZQmplc2lnbmF0dXJl\"}]},\"index\":0,\"finishReason\":\"STOP\"}],\"modelVersion\":\"gemini-3-flash-preview\",\"responseId\":\"resp-1\",\"usageMetadata\":{\"promptTokenCount\":24,\"candidatesTokenCount\":8,\"thoughtsTokenCount\":12,\"totalTokenCount\":44}}", "", "" ]
+    }
+  } ]
+}

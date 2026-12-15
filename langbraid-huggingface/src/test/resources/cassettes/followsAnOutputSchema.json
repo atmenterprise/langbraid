@@ -1,0 +1,49 @@
+{
+  "source" : "hand-written",
+  "exchanges" : [ {
+    "request" : {
+      "method" : "POST",
+      "path" : "/v1/chat/completions",
+      "body" : {
+        "model" : "openai/gpt-oss-120b:cerebras",
+        "stream" : true,
+        "max_tokens" : 4096,
+        "stream_options" : {
+          "include_usage" : true
+        },
+        "response_format" : {
+          "type" : "json_schema",
+          "json_schema" : {
+            "name" : "output",
+            "strict" : false,
+            "schema" : {
+              "type" : "object",
+              "properties" : {
+                "city" : {
+                  "type" : "string"
+                },
+                "country" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [ "city", "country" ],
+              "additionalProperties" : false
+            }
+          }
+        },
+        "messages" : [ {
+          "role" : "system",
+          "content" : "You are a test assistant. Keep answers short."
+        }, {
+          "role" : "user",
+          "content" : "Which city and country is Leeds Bradford Airport in?"
+        } ]
+      }
+    },
+    "response" : {
+      "status" : 200,
+      "contentType" : "text/event-stream; charset=utf-8",
+      "body" : [ "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Leeds \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Bradford \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Airport \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"is \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"in \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Leeds, \"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"UK.\"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"{\\\"city\\\":\\\"Leeds\"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\",\\\"country\\\":\\\"United Kingdom\\\"}\"},\"finish_reason\":null}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}", "", "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1765800000,\"model\":\"openai/gpt-oss-120b\",\"choices\":[],\"usage\":{\"prompt_tokens\":80,\"completion_tokens\":20,\"total_tokens\":100}}", "", "data: [DONE]", "", "" ]
+    }
+  } ]
+}

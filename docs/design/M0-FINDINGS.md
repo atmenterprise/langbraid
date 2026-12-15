@@ -27,7 +27,7 @@ To finish M0, run the Claude command in [examples/README.md](../../examples/READ
 | Gemini | 2.9.0 | 8 | `HttpRetryOptions.attempts`, not tested | `HttpOptions.baseUrl`, not tested |
 | MCP | 2.2.1 | 17 | Not checked | Not checked |
 
-Confirm in M5 that Gemini can be limited to one attempt.
+Confirm in M5 that Gemini can be limited to one attempt. *Confirmed in M5: each request sets one attempt, and a test checks it.*
 
 ## What the spikes changed
 
