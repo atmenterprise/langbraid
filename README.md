@@ -1,0 +1,189 @@
+<p align="center">
+  <img src="docs/static/logo/langbraid.png" alt="LangBraid logo: black, yellow and orange bands woven into a braid" width="140">
+</p>
+
+<h1 align="center">LangBraid</h1>
+
+<p align="center">
+  <strong>Agents in Java that pause, resume and explain themselves.</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Java-21%2B-orange" alt="Java 21 or later">
+  <img src="https://img.shields.io/badge/version-0.1.0--SNAPSHOT-yellow" alt="Version 0.1.0-SNAPSHOT">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
+</p>
+
+LangBraid is a Java framework for building LLM agents that are easy to write, safe to pause and resume, and testable without calling a model.
+
+- **Agents first.** An agent is a model, instructions, tools and an optional typed answer. Tools are plain functions, and other agents can be used as tools.
+- **Durable runs.** Every run writes an append-only journal. A run can wait for a person to approve a tool call, survive a crash, and continue in another process without repeating earlier model calls or silently repeating side effects.
+- **Streaming.** Text, reasoning, tool and approval events are streamed as they happen, and output that turns out to be wrong is withdrawn explicitly.
+- **Observable.** OpenTelemetry traces and metrics go to any standard exporter or collector. Each run can also be exported as a versioned JSON record, a readable timeline or a graph.
+- **Testable.** A scripted model, record and replay, and shared contract tests let you test agents and providers offline.
+
+> **Status:** early development, version 0.1.0-SNAPSHOT. Nothing is published to Maven Central yet, and the API may change. See [the v0.1.0 plan](docs/design/PLAN-v0.1.0.md) for progress.
+
+## Requirements
+
+- Java 21 or later
+- Maven 3.9 or later
+- Docker, to run the PostgreSQL tests (they are skipped without it)
+
+## Build
+
+```sh
+mvn install
+```
+
+This builds every module and runs the tests, including the provider contract tests, which replay recorded traffic and need no network or API keys.
+
+## A first agent
+
+```java
+record City(String city) {}
+
+Tool weather = Tools.of("weather", "Today's weather in a city.", City.class,
+        ToolEffect.READ_ONLY, (in, ctx) -> "Sunny in " + in.city());
+
+Agent<String> agent = Agent.builder("forecaster")
+        .model(OllamaModel.builder("qwen3:1.7b").build())
+        .instructions("Use the tools. Answer in one sentence.")
+        .tools(weather)
+        .build();
+
+String answer = agent.call("What is the weather in Leeds?");
+```
+
+Changing providers means changing only the model, for example to `ClaudeModel.builder("claude-opus-5-5").build()`.
+
+### Typed answers
+
+```java
+record Airport(String code, String city, int runways) {}
+
+Agent<Airport> agent = Agent.builder("airports")
+        .model(model)
+        .output(Airport.class)
+        .build();
+
+Airport airport = agent.call("Describe Leeds Bradford Airport.");
+```
+
+The answer is checked against the record's schema. Models with structured output use it natively; others submit the answer through a tool.
+
+### Streaming
+
+```java
+RunResult<String> result = agent.run("What is the weather in Leeds?", event -> {
+    switch (event) {
+        case RunEvent.TextDelta text -> System.out.print(text.text());
+        case RunEvent.AttemptDiscarded discarded -> clear(discarded.callId());
+        case RunEvent.ToolStarted tool -> System.out.println("> " + tool.toolName());
+        default -> { }
+    }
+});
+```
+
+New event types may be added, so always keep a `default` branch.
+
+### Approval, pause and resume
+
+```java
+Agent<String> writer = Agent.builder("writer")
+        .model(model)
+        .tools(saveNote)
+        .requireApproval("save_note")
+        .store(new PostgresRunStore(dataSource))
+        .build();
+
+switch (writer.run("Write a note about archiving and save it")) {
+    case RunResult.Completed<String> done -> show(done.output());
+    case RunResult.AwaitingDecision<String> waiting -> askSomeone(waiting.pending());
+    case RunResult.LimitReached<String> stopped -> show(stopped.limit());
+    case RunResult.Cancelled<String> cancelled -> show("Cancelled");
+}
+
+// Later, possibly in another process:
+writer.resume(runId, List.of(pending.approve("ann")));
+```
+
+A person can approve a call, reject it with a reason that the model sees, or replace its arguments. After a crash, `writer.resume(runId)` continues the run:
+
+- a tool that was running is run again only if it is `READ_ONLY` or `IDEMPOTENT`, with the same idempotency key;
+- a `SIDE_EFFECT` tool is never repeated automatically, and a person is asked whether it took effect;
+- if two processes resume the same run, one wins and the other gets a `ConflictException`.
+
+### Telemetry
+
+```java
+Agent<String> agent = Agent.builder("forecaster")
+        .model(model)
+        .observer(OpenTelemetryObserver.create(openTelemetry))
+        .build();
+```
+
+Each run is a span, with child spans for model calls, tool calls and nested agents. A resumed run starts a new trace linked to the earlier one. Prompts and tool content are left out unless you call `withContent()`. A telemetry failure never fails a run.
+
+### Run records
+
+```java
+RunRecord record = agent.runRecord(result.run());
+String json = record.toJson();                       // versioned, documented JSON
+String timeline = RunTimeline.render(record);        // readable text
+String mermaid = RunGraph.of(record).toMermaid();    // what led to each call
+```
+
+Records show what was sent to the model, which tools it could use, what each tool received and returned, who approved or rejected each call, and every retry and limit. Fields can be redacted on export without affecting resume.
+
+## Testing agents
+
+```java
+ScriptedModel model = ScriptedModel.of(
+        ScriptedReply.toolCalls(ScriptedReply.toolCall("1", "weather", "{\"city\":\"Leeds\"}")),
+        ScriptedReply.text("Sunny in Leeds"));
+```
+
+`langbraid-test` also provides:
+
+- `RecordingModel` and `ReplayModel`, to record a real run once and replay it offline;
+- `ChatModelContract`, shared tests for any model provider, which replay recorded HTTP traffic;
+- `RunStoreContract`, shared tests for any run store, including crash tests that stop a run around every journal write and then resume it.
+
+## Modules
+
+| Module | Contents |
+|---|---|
+| `langbraid-core` | Agents, tools, the agent loop, journal, approvals, events and run records. Depends only on SLF4J and Jackson. |
+| `langbraid-anthropic` | Claude, through the official Anthropic Java SDK |
+| `langbraid-ollama` | Local models through Ollama's HTTP API |
+| `langbraid-postgres` | A PostgreSQL run store, using plain JDBC |
+| `langbraid-otel` | OpenTelemetry traces and metrics |
+| `langbraid-test` | Scripted model, record and replay, and contract tests |
+| `examples` | Runnable examples, never published |
+
+OpenAI, Gemini and Hugging Face are planned for v0.1.0.
+
+## Examples
+
+[examples/README.md](examples/README.md) explains how to run:
+
+- the same streaming agent on Claude and Ollama;
+- Claude's streamed reasoning and Ollama's structured output;
+- an approval that survives `kill -9` and finishes in a new process;
+- telemetry sent over OTLP to an OpenTelemetry Collector.
+
+For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`. For Ollama, set `OLLAMA_URL` if it isn't at `http://localhost:11434`.
+
+## Formats for other languages
+
+`spec/` holds JSON Schemas for run records, run events and run graphs, so tools in Python, Go, Rust or other languages can read LangBraid runs without Java.
+
+## Design documents
+
+- [PLAN.md](docs/design/PLAN.md): goals, architecture and rules
+- [PLAN-v0.1.0.md](docs/design/PLAN-v0.1.0.md) and [PLAN-v0.2.0.md](docs/design/PLAN-v0.2.0.md): release plans and milestone status
+
+## Licence
+
+[GNU General Public License v3.0](LICENSE)
