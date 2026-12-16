@@ -1,12 +1,19 @@
 name: Release
 
-# Uploads a signed release to the Maven Central Portal when a version tag is pushed.
-# It is not published until a maintainer presses Publish in the Portal.
+# Uploads a signed release to the Maven Central Portal and creates the GitHub release.
+# It is not published on Maven Central until a maintainer presses Publish in the Portal.
+# Runs when a version tag is pushed, or from the Prepare release workflow.
 # See docs/guides/releasing.md for the secrets it needs.
 
 on:
   push:
-    tags: ['v*']
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_call:
+    inputs:
+      tag:
+        description: The version tag to release, for example 0.1.0
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,8 +22,14 @@ jobs:
   release:
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,9 +43,18 @@ jobs:
       - name: Check the tag matches the version
         run: |
           version=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+          test "$version" = "$TAG" || { echo "Tag $TAG does not match version $version"; exit 1; }
       - run: mvn -B -ntp -P release deploy
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+          else
+            gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
+          fi
