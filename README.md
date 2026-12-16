@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21%2B-orange" alt="Java 21 or later">
-  <img src="https://img.shields.io/badge/version-0.1.0--SNAPSHOT-yellow" alt="Version 0.1.0-SNAPSHOT">
+  <img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version 0.1.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
 </p>
 

@@ -7,7 +7,7 @@
 
     <groupId>uk.appsthatmatter.langbraid</groupId>
     <artifactId>langbraid</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>LangBraid</name>
@@ -70,7 +70,7 @@
             Fixes the timestamps in every jar so the same source builds the same bytes.
             Set it to the release time when the version changes; see docs/guides/releasing.md.
         -->
-        <project.build.outputTimestamp>2026-12-15T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-16T00:48:28Z</project.build.outputTimestamp>
         <archunit.version>1.5.1</archunit.version>
         <slf4j.version>2.0.20</slf4j.version>
         <anthropic.version>3.22.0</anthropic.version>

@@ -11,7 +11,7 @@
     -->
     <groupId>uk.appsthatmatter.langbraid</groupId>
     <artifactId>langbraid-bom</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>LangBraid BOM</name>
@@ -50,47 +50,47 @@
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-core</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-test</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-anthropic</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-openai</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-gemini</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-ollama</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-huggingface</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-postgres</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-otel</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
