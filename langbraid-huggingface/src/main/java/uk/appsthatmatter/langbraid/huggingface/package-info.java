@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 /**
  * Hugging Face Inference Providers through the router. Start with
  * {@link uk.appsthatmatter.langbraid.huggingface.HuggingFaceModel}.

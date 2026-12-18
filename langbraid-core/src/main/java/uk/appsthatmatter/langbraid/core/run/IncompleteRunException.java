@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.run;
 
 /** Thrown by {@code Agent.call} when a run stops without an answer. */

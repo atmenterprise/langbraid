@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 /**
  * Claude models. Start with
  * {@link uk.appsthatmatter.langbraid.anthropic.ClaudeModel}.

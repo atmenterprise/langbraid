@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21%2B-orange" alt="Java 21 or later">
   <img src="https://img.shields.io/badge/version-0.1.0--SNAPSHOT-yellow" alt="Version 0.1.0-SNAPSHOT">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
 </p>
 
 LangBraid is a Java framework for building LLM agents that are easy to write, safe to pause and resume, and testable without calling a model.
@@ -195,4 +195,4 @@ Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to bu
 
 ## Licence
 
-[GNU General Public License v3.0](LICENSE)
+[Apache License, Version 2.0](LICENSE)

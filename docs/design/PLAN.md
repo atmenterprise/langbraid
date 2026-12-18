@@ -2,7 +2,7 @@
 
 Status: draft, 2026-12-14. Nothing is built yet.
 
-This document covers the goals and architecture. Release scope is in [v0.1.0](PLAN-v0.1.0.md) and [v0.2.0](PLAN-v0.2.0.md).
+This document covers the goals and architecture. Release scope is in [v0.1.0](PLAN-v0.1.0.md) and [v0.2.0](PLAN-v0.1.1.md).
 
 ## 1. What we are building
 
@@ -362,7 +362,7 @@ Recordings are scrubbed of credentials before they are saved. Application develo
 | Polyglot | JSON formats in `spec/` | Server, Python client, tools in Python, Go and Rust | Go and Rust clients |
 
 - [v0.1.0 plan](PLAN-v0.1.0.md): one dependable agent that can be observed
-- [v0.2.0 plan](PLAN-v0.2.0.md): many agents, from any language
+- [v0.2.0 plan](PLAN-v0.1.1.md): many agents, from any language
 
 After v0.2.0: Go and Rust clients, the Claude Code runtime if section 7 is cleared, the Spring Boot starter, and conversation storage with context compaction.
 
