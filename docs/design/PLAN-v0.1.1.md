@@ -40,7 +40,7 @@ Graph<Review> graph = Graph.builder("review", Review.class)
 
 Nested approval comes first, because both graphs and agent-as-tool need it.
 
-**Status:** the graph API is built, in `langbraid-core` (see [PLAN.md](PLAN.md#48-agent-graph)). An agent run by a graph can pause for approval and resume. An agent used as a tool still can't. Decisions:
+**Status:** the graph API is built, in `langbraid-core` (see [PLAN.md](PLAN.md#48-agent-graph)). An agent run by a graph can pause for approval and resume, and so can agents and graphs used as tools (M1 and M2). Decisions:
 
 - A rejected step is skipped: the graph follows its edge or route with the state the step would have received. This also covers a `SIDE_EFFECT` step whose outcome is unknown after a crash.
 - A parallel branch ends when it reaches `END`. The join receives the branches' final states by their first node, in the declared order.
@@ -144,6 +144,14 @@ The HTTP API is described with OpenAPI. All clients must pass the shared example
 - Graph routes and nested approvals in the run record
 
 **Exit:** a graph with a loop and two parallel branches, one needing approval, survives a process kill at every journal write. Its definition and completed run can both be drawn. The Python test from v0.1.0 also finds the cause of a fallback and an unexpected route using only the run record.
+
+**Status:** done.
+
+- The graph API, validation, parallel branches, pausing, resuming, drawing and the crash test were built before M1; see the status under [Agent graph](#agent-graph).
+- **Routes in the run record.** A step whose route chose the next node has `route.targets`, next to `next` and the `output` state that chose it. The timeline says "routed to … from the output, of …", and run graph nodes carry `next` and `routeTargets`.
+- **Why a decision was asked for.** Tool calls and steps that wait have `decisionReason`: `approval_required`, or `outcome_unknown` after a crash.
+- **Graphs as tools.** `graph.asTool(...)` now works for graphs that pause, with nested decisions passed down as for agents.
+- **The Python test.** `RunRecordCasesTest` writes run records for a rejected tool, a reached limit, a failed tool, an interrupted tool, a tool running when the process died, a fallback and an unexpected route. `spec/tests/test_run_records.py` explains each one from the record alone, using only Python's standard library. CI runs it after the Java build.
 
 ### M3: Server and Python
 

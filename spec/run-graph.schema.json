@@ -75,6 +75,17 @@
               }
             },
             "description": "What a model call cost."
+          },
+          "next": {
+            "type": "string",
+            "description": "For a step, the node the graph went to next, or END."
+          },
+          "routeTargets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For a step whose route chose next, every target the route could have chosen."
           }
         }
       }

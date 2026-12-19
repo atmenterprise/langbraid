@@ -130,6 +130,15 @@ final class RunHistory {
         if (journal.isEmpty()) {
             return;
         }
+        if (JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.GraphStarted) {
+            // A graph used as a tool.
+            GraphHistory graph = GraphHistory.read(store, child);
+            modelCalls += graph.modelCalls();
+            inputTokens += graph.usage().inputTokens();
+            outputTokens += graph.usage().outputTokens();
+            cost += graph.cost();
+            return;
+        }
         RunHistory history = new RunHistory(child);
         journal.forEach(entry -> history.add(store, JournalCodec.decode(entry)));
         modelCalls += history.modelCalls;
@@ -245,9 +254,14 @@ final class RunHistory {
     /** The calls a run is waiting for, including those of the runs it called. */
     static List<PendingDecision> pendingIn(RunStore store, RunId id) {
         List<JournalEntry> journal = store.read(id);
-        // Only agents' runs can pause inside a tool call.
-        if (journal.isEmpty()
-                || !(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
+        if (journal.isEmpty()) {
+            return List.of();
+        }
+        JournalEvent first = JournalCodec.decode(journal.getFirst());
+        if (first instanceof JournalEvent.GraphStarted) {
+            return GraphRun.pendingIn(store, id);
+        }
+        if (!(first instanceof JournalEvent.RunStarted)) {
             return List.of();
         }
         RunHistory history = read(store, id);

@@ -84,11 +84,17 @@ final class RunScope implements RunContext {
     /** Continues a run that a call of this one started, from where its journal ends. */
     static RunScope nestedResumed(
             RunHistory history, String agentName, RunControl control, CallScope caller) {
+        return nestedResumed(history.id(), history.size(), history.lastCallNumber(), agentName,
+                control, caller);
+    }
+
+    /** Continues a run that a call of this one started, from where its journal ends. */
+    static RunScope nestedResumed(RunId id, long size, int lastCallNumber, String name,
+            RunControl control, CallScope caller) {
         RunScope parent = caller.run();
-        RunId id = history.id();
-        return new RunScope(id, agentName, caller, control,
-                new RunJournal(parent.journal.store(), id, history.size()), parent.events.sink(),
-                parent.observer, history.lastCallNumber());
+        return new RunScope(id, name, caller, control,
+                new RunJournal(parent.journal.store(), id, size), parent.events.sink(),
+                parent.observer, lastCallNumber);
     }
 
     /**

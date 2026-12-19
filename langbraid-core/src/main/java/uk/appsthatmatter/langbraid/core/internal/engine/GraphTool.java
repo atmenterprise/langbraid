@@ -3,18 +3,21 @@
 
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.util.List;
 import java.util.Locale;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
+import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
-import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Lets an agent run a graph as a tool. The tool takes the graph's state and returns its last. */
 public record GraphTool<S extends Record>(GraphDefinition<S> graph, ToolSpec spec)
-        implements Tool {
+        implements NestedRunTool {
 
     public static <S extends Record> GraphTool<S> of(
             GraphDefinition<S> graph, String description) {
@@ -27,8 +30,16 @@ public record GraphTool<S extends Record>(GraphDefinition<S> graph, ToolSpec spe
         if (!(context instanceof CallScope caller)) {
             throw new IllegalArgumentException("A graph tool can only be called by an agent");
         }
-        S input = graph.readState(argumentsJson);
-        RunResult<S> result = GraphRun.startNested(graph, input, caller);
+        RunScope run = caller.run();
+        String child = run.childRunOf(caller.callId());
+        RunResult<S> result;
+        if (child != null && !run.journal().store().read(new RunId(child)).isEmpty()) {
+            // An earlier segment started the graph, which may have paused or crashed since.
+            result = GraphRun.resumeNested(graph, new RunId(child),
+                    run.takeChildDecisions(child), run.allowsChangedAgent(), caller);
+        } else {
+            result = GraphRun.startNested(graph, graph.readState(argumentsJson), caller);
+        }
         // A stop that also applies to the calling run must not be reported as a tool error.
         caller.run().control().checkStopped();
         return switch (result) {
@@ -36,10 +47,14 @@ public record GraphTool<S extends Record>(GraphDefinition<S> graph, ToolSpec spe
             case RunResult.LimitReached<S> stopped -> stopped(
                     "it reached its limit of " + stopped.limit().name().toLowerCase(Locale.ROOT));
             case RunResult.Cancelled<S> cancelled -> stopped("it was cancelled");
-            // Graphs that ask for decisions can't be used as tools, so this doesn't happen.
             case RunResult.AwaitingDecision<S> waiting ->
-                    throw new IllegalStateException("A nested run can't wait for a decision");
+                    throw new NestedRunWaiting(waiting.pending());
         };
+    }
+
+    @Override
+    public void checkDecisions(RunStore store, RunId run, List<Decision> decisions) {
+        GraphRun.checkNestedDecisions(graph, store, run, decisions);
     }
 
     private ToolOutput stopped(String reason) {

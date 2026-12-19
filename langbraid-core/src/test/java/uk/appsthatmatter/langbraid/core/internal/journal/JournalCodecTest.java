@@ -77,7 +77,8 @@ class JournalCodecTest {
                 new JournalEvent.StepRequested("g/1", "0:write", "write", List.of(),
                         ToolEffect.SIDE_EFFECT, "{\"topic\":\"x\"}"),
                 new JournalEvent.StepStarted("g/1", "{\"topic\":\"y\"}"),
-                new JournalEvent.StepFinished("g/1", "{\"topic\":\"z\"}", "END", List.of("g/2")),
+                new JournalEvent.StepFinished("g/1", "{\"topic\":\"z\"}", "END", List.of("g/2"),
+                        List.of("write", "END")),
                 new JournalEvent.StepFailed("g/1", "broken"));
     }
 

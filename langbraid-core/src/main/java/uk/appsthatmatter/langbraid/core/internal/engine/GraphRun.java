@@ -25,6 +25,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.Prices;
 import uk.appsthatmatter.langbraid.core.observe.Segment;
@@ -120,14 +121,15 @@ public final class GraphRun<S extends Record> {
         }
         if (history.isPaused() && decisions.isEmpty()) {
             return new RunResult.AwaitingDecision<>(
-                    id, pending(graph, history), history.usage());
+                    id, pending(graph.store(), history), history.usage());
         }
         // Check everything before writing, so that a mistake doesn't end the run.
         String fingerprint = graph.fingerprint();
         if (!fingerprint.equals(history.fingerprint()) && !allowChangedAgent) {
             throw new ChangedAgentException(id);
         }
-        Map<String, List<Decision>> forChildren = checkDecisions(graph, history, decisions);
+        Map<String, List<Decision>> forChildren =
+                checkDecisions(graph, graph.store(), history, decisions);
         try (RunControl control = RunControl.resumed(graph.limits(), Prices.none(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(id, history.size(), history.lastCallNumber(),
@@ -154,22 +156,72 @@ public final class GraphRun<S extends Record> {
         };
     }
 
+    /**
+     * Continues a graph run that a call of another run started.
+     *
+     * @param decisions about the graph's own steps, or about the runs of the agents it runs
+     */
+    static <S extends Record> RunResult<S> resumeNested(
+            GraphDefinition<S> graph,
+            RunId id,
+            List<Decision> decisions,
+            boolean allowChangedAgent,
+            CallScope caller) {
+        RunStore store = caller.run().journal().store();
+        GraphHistory history = GraphHistory.read(store, id);
+        if (history.finished() != null) {
+            return ended(graph, id, history.finished());
+        }
+        if (history.isPaused() && decisions.isEmpty()) {
+            return new RunResult.AwaitingDecision<>(
+                    id, pending(store, history), history.usage());
+        }
+        String fingerprint = graph.fingerprint();
+        if (!fingerprint.equals(history.fingerprint()) && !allowChangedAgent) {
+            throw new ChangedAgentException(id);
+        }
+        Map<String, List<Decision>> forChildren =
+                checkDecisions(graph, store, history, decisions);
+        try (RunControl control = caller.run().control().childResumed(graph.limits(),
+                Prices.none(), history.modelCalls(), history.usage(), history.cost())) {
+            RunScope run = RunScope.nestedResumed(id, history.size(), history.lastCallNumber(),
+                    graph.name(), control, caller);
+            GraphRun<S> graphRun = new GraphRun<>(
+                    graph, run, history.steps(), forChildren, allowChangedAgent);
+            return graphRun.execute(history.traces(),
+                    () -> graphRun.reopen(history, fingerprint, decisions));
+        }
+    }
+
+    /** Checks decisions for a nested graph run, before the run that started it writes. */
+    static void checkNestedDecisions(
+            GraphDefinition<?> graph, RunStore store, RunId id, List<Decision> decisions) {
+        checkDecisions(graph, store, GraphHistory.read(store, id), decisions);
+    }
+
+    /** The calls a paused graph run waits for, including those of the runs it started. */
+    static List<PendingDecision> pendingIn(RunStore store, RunId id) {
+        GraphHistory history = GraphHistory.read(store, id);
+        return history.isPaused() ? pending(store, history) : List.of();
+    }
+
     /** The graph's own steps that wait for a decision, then those of the agents it runs. */
-    private static List<PendingDecision> pending(GraphDefinition<?> graph, GraphHistory history) {
+    private static List<PendingDecision> pending(RunStore store, GraphHistory history) {
+        String name = history.started().graphName();
         List<PendingDecision> pending = new ArrayList<>();
         for (StepState step : history.steps().values()) {
             if (step.isAwaiting()) {
-                pending.add(step.pending(graph.name()));
+                pending.add(step.pending(name));
             } else if (step.finished() == null && step.childRunId() != null) {
-                pending.addAll(AgentRun.pendingIn(graph.store(), new RunId(step.childRunId())));
+                pending.addAll(RunHistory.pendingIn(store, new RunId(step.childRunId())));
             }
         }
         return pending;
     }
 
     /** Returns the decisions for the agents' runs, by run. */
-    private static Map<String, List<Decision>> checkDecisions(
-            GraphDefinition<?> graph, GraphHistory history, List<Decision> decisions) {
+    private static Map<String, List<Decision>> checkDecisions(GraphDefinition<?> graph,
+            RunStore store, GraphHistory history, List<Decision> decisions) {
         Map<String, StepState> own = new HashMap<>();
         Map<String, StepState> nested = new HashMap<>();
         for (StepState step : history.steps().values()) {
@@ -177,7 +229,7 @@ public final class GraphRun<S extends Record> {
                 own.put(step.callId(), step);
             } else if (step.finished() == null && step.childRunId() != null) {
                 RunId child = new RunId(step.childRunId());
-                AgentRun.pendingIn(graph.store(), child)
+                RunHistory.pendingIn(store, child)
                         .forEach(call -> nested.put(call.callId(), step));
             }
         }
@@ -204,7 +256,7 @@ public final class GraphRun<S extends Record> {
                 throw new IllegalArgumentException("Node " + node.name() + " is not an agent");
             }
             AgentRun.checkNestedDecisions(
-                    call.agent(), graph.store(), new RunId(child), childDecisions);
+                    call.agent(), store, new RunId(child), childDecisions);
         });
         return forChildren;
     }
@@ -452,7 +504,7 @@ public final class GraphRun<S extends Record> {
         String child = step.childRunId();
         RunResult<O> result;
         try {
-            result = child != null && !graph.store().read(new RunId(child)).isEmpty()
+            result = child != null && !run.journal().store().read(new RunId(child)).isEmpty()
                     ? AgentRun.resumeNested(node.agent(), new RunId(child),
                             childDecisions.getOrDefault(child, List.of()), allowChangedAgent, call)
                     : AgentRun.startNested(node.agent(), node.input().apply(state), call);
@@ -554,12 +606,14 @@ public final class GraphRun<S extends Record> {
     /** Records the new state and chooses where to go next. */
     private Visit<S> finishStep(
             StepState step, GraphNode<S> node, S state, List<String> branchEnds) {
-        String next = switch (graph.exit(node.name())) {
+        GraphExit<S> exit = graph.exit(node.name());
+        String next = switch (exit) {
             case GraphExit.Edge<S> edge -> edge.to();
             case GraphExit.Route<S> route -> choose(step, node, route, state);
         };
         JournalEvent.StepFinished finished = new JournalEvent.StepFinished(
-                step.callId(), Json.write(state), next, branchEnds);
+                step.callId(), Json.write(state), next, branchEnds,
+                exit instanceof GraphExit.Route<S> route ? route.targets() : null);
         run.journal().append(finished);
         step.finished(finished);
         run.events().stepFinished(step.callId(), node.name(), next);

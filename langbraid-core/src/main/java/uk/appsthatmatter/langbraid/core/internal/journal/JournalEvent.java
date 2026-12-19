@@ -184,8 +184,15 @@ public sealed interface JournalEvent {
      * @param stateJson the state the step returned, which chose the route
      * @param next the node the graph goes to next, or {@code END}
      * @param branchEnds for a parallel step, the last step of each branch, otherwise null
+     * @param routeTargets if a route chose {@code next}, every target it could have chosen,
+     *     otherwise null
      */
-    record StepFinished(String callId, String stateJson, String next, List<String> branchEnds)
+    record StepFinished(
+            String callId,
+            String stateJson,
+            String next,
+            List<String> branchEnds,
+            List<String> routeTargets)
             implements JournalEvent {}
 
     /** The step failed, so the graph run fails too. */

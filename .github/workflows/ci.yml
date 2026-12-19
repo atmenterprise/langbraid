@@ -23,6 +23,10 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
       - run: mvn -B -ntp verify
+      - name: Find the causes of runs from their records, in Python
+        env:
+          LANGBRAID_RUN_RECORDS: required
+        run: python3 -m unittest discover -s spec/tests -v
       - name: Check that release artifacts build
         if: matrix.java == 21
         run: mvn -B -ntp -P release verify -DskipTests -Dgpg.skip

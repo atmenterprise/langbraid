@@ -32,6 +32,9 @@ public final class RunGraph {
      * @param fellBackFrom the models a model call left, as {@code provider/model}, in order
      * @param cost what a model call cost, or null if it has no price
      * @param currency the currency of the cost, or null
+     * @param next for a step, the node the graph went to next, or null
+     * @param routeTargets for a step whose route chose {@code next}, every target it could
+     *     have chosen, otherwise empty
      */
     public record Node(
             String id,
@@ -41,14 +44,17 @@ public final class RunGraph {
             String childRunId,
             List<String> fellBackFrom,
             BigDecimal cost,
-            String currency) {
+            String currency,
+            String next,
+            List<String> routeTargets) {
 
         public Node {
             fellBackFrom = List.copyOf(fellBackFrom);
+            routeTargets = List.copyOf(routeTargets);
         }
 
         public Node(String id, String type, String label, String status, String childRunId) {
-            this(id, type, label, status, childRunId, List.of(), null, null);
+            this(id, type, label, status, childRunId, List.of(), null, null, null, List.of());
         }
     }
 
@@ -84,10 +90,14 @@ public final class RunGraph {
                         + fallback.path("from").path("model").asText());
             }
             JsonNode cost = operation.path("cost");
+            List<String> routeTargets = new ArrayList<>();
+            operation.path("route").path("targets").forEach(t -> routeTargets.add(t.asText()));
+            JsonNode next = operation.path("next");
             nodes.add(new Node(id, type, label, operation.path("status").asText(),
                     child.isMissingNode() ? null : child.asText(), fellBackFrom,
                     cost.isMissingNode() ? null : cost.path("amount").decimalValue(),
-                    cost.isMissingNode() ? null : cost.path("currency").asText()));
+                    cost.isMissingNode() ? null : cost.path("currency").asText(),
+                    next.isMissingNode() ? null : next.asText(), routeTargets));
             for (JsonNode cause : operation.path("causedBy")) {
                 edges.add(new Edge(cause.asText(), id));
             }
@@ -126,6 +136,12 @@ public final class RunGraph {
             if (!node.fellBackFrom().isEmpty()) {
                 node.fellBackFrom().forEach(item.putArray("fellBackFrom")::add);
             }
+            if (node.next() != null) {
+                item.put("next", node.next());
+            }
+            if (!node.routeTargets().isEmpty()) {
+                node.routeTargets().forEach(item.putArray("routeTargets")::add);
+            }
             if (node.cost() != null) {
                 item.putObject("cost")
                         .put("amount", node.cost())
@@ -149,6 +165,9 @@ public final class RunGraph {
             if (!node.fellBackFrom().isEmpty()) {
                 label.append("\nafter ").append(String.join(", ", node.fellBackFrom()))
                         .append(" failed");
+            }
+            if (!node.routeTargets().isEmpty()) {
+                label.append("\nrouted to ").append(node.next());
             }
             if (node.cost() != null) {
                 label.append('\n').append(node.cost().toPlainString())

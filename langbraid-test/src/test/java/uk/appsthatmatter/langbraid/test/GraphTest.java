@@ -134,7 +134,7 @@ class GraphTest {
         String timeline = RunTimeline.render(graph.runRecord(result.run()));
         assertTrue(timeline.contains("by graph review: completed"), timeline);
         assertTrue(timeline.contains("step check: succeeded"), timeline);
-        assertTrue(timeline.contains("next       END"), timeline);
+        assertTrue(timeline.contains("routed     to END from the output, of write, END"), timeline);
         RunGraph runGraph = RunGraph.of(graph.runRecord(result.run()));
         assertEquals(List.of("write", "check", "write", "check"),
                 runGraph.nodes().stream().map(RunGraph.Node::label).toList());
@@ -318,7 +318,6 @@ class GraphTest {
                 .edge("check", Graph.END)
                 .store(store)
                 .build();
-        assertThrows(IllegalStateException.class, () -> graph.asTool("File things"));
 
         RunResult.AwaitingDecision<Review> waiting = paused(graph.run(new Review("x")));
 
@@ -341,6 +340,59 @@ class GraphTest {
         assertEquals("approved", save.at("/decision/outcome").asText());
         assertThrows(IllegalArgumentException.class, () -> filer().resume(child),
                 "the graph resumes its agents' runs");
+    }
+
+    @Test
+    void aGraphUsedAsAToolPausesItsCaller() {
+        Graph<Review> graph = publishing("publish").build();
+        ScriptedModel model = ScriptedModel.byTurn(toolCalls(toolCall("1", "publishing",
+                        "{\"topic\":\"x\",\"draft\":\"\",\"attempts\":0,\"notes\":[]}")),
+                text("Published"));
+        Agent<String> agent = Agent.builder("main").model(model)
+                .tools(graph.asTool("Publishes a review")).store(store).build();
+
+        RunResult.AwaitingDecision<String> waiting = paused(agent.run("Publish it"));
+
+        PendingDecision pending = waiting.pending().getFirst();
+        assertEquals("publish", pending.toolName());
+        assertEquals("publishing", pending.askedBy());
+        assertEquals(List.of("index x"), effects);
+        JsonNode call = Spec.record(agent, waiting.run()).at("/operations/1");
+        assertEquals("awaiting_decision", call.path("status").asText());
+
+        RunResult<String> done = agent.resume(waiting.run(), List.of(pending.approve("ana")));
+
+        assertEquals("Published", assertInstanceOf(RunResult.Completed.class, done).output());
+        assertEquals(List.of("index x", "publish x"), effects);
+        String result = model.requests().getLast().messages().getLast().parts().getFirst()
+                .toString();
+        assertTrue(result.contains("published") && result.contains("indexed"), result);
+    }
+
+    @Test
+    void anAgentCallsAGraphThatRunsAnAgentThatPauses() {
+        Graph<Review> graph = Graph.builder("filing", Review.class)
+                .agent("file", filer(), Review::prompt, Review::withDraft)
+                .start("file")
+                .edge("file", Graph.END)
+                .store(store)
+                .build();
+        Agent<String> agent = Agent.builder("main")
+                .model(ScriptedModel.byTurn(toolCalls(toolCall("1", "filing",
+                        "{\"topic\":\"x\",\"draft\":\"\",\"attempts\":0,\"notes\":[]}")),
+                        text("Done")))
+                .tools(graph.asTool("Files a review")).store(store).build();
+
+        RunResult.AwaitingDecision<String> waiting = paused(agent.run("File it"));
+        PendingDecision pending = waiting.pending().getFirst();
+        assertEquals("filer", pending.askedBy());
+
+        assertThrows(IllegalArgumentException.class, () -> agent.resume(waiting.run(),
+                List.of(pending.replaceArguments("ana", "{\"id\":1}"))));
+        RunResult<String> done = agent.resume(waiting.run(), List.of(pending.approve("ana")));
+
+        assertEquals("Done", assertInstanceOf(RunResult.Completed.class, done).output());
+        assertEquals(List.of("save 1"), effects);
     }
 
     private Agent<String> filer() {

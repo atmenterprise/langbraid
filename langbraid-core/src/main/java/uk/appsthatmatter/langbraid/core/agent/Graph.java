@@ -149,13 +149,10 @@ public final class Graph<S extends Record> {
      * Lets an agent run this graph. The tool has the graph's name, takes the state as its input
      * and returns the final state. The run is stored with the calling agent's runs.
      *
-     * @throws IllegalStateException if the graph can pause for approval
+     * <p>If the graph pauses for a decision, the calling run pauses too, and resuming it with
+     * decisions for the graph's steps or agents resumes the graph.
      */
     public Tool asTool(String description) {
-        if (definition.asksForDecisions()) {
-            throw new IllegalStateException("Graph " + name() + " requires approval, so it can't"
-                    + " be used as a tool");
-        }
         return GraphTool.of(definition, description);
     }
 

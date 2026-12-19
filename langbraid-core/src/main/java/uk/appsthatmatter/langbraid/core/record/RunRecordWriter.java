@@ -74,8 +74,9 @@ final class RunRecordWriter {
                     operation(e.callId()).put("childRunId", e.childRunId());
             case JournalEvent.ToolFinished e -> finishTool(at, e);
             case JournalEvent.RunFinished e -> finishRun(at, e);
-            case JournalEvent.DecisionRequested e ->
-                    operation(e.callId()).put(STATUS, AWAITING_DECISION);
+            case JournalEvent.DecisionRequested e -> operation(e.callId())
+                    .put(STATUS, AWAITING_DECISION)
+                    .put("decisionReason", ConversationWriter.lowerCase(e.reason()));
             case JournalEvent.RunPaused e -> pauseRun(e);
             case JournalEvent.RunResumed e -> resumeRun(at, e);
             case JournalEvent.DecisionMade e -> decide(at, e);
@@ -149,6 +150,10 @@ final class RunRecordWriter {
                 .put(ENDED_AT, at.toString())
                 .put("next", e.next());
         step.set("output", state(step, e.stateJson()));
+        if (e.routeTargets() != null) {
+            // The route chose the next node from the output state.
+            step.putObject("route").set("targets", Json.toNode(e.routeTargets()));
+        }
     }
 
     private void failStep(Instant at, JournalEvent.StepFailed e) {

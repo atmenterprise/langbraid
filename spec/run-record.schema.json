@@ -737,6 +737,13 @@
                     "$ref": "#/$defs/captured"
                   }
                 }
+              },
+              "decisionReason": {
+                "enum": [
+                  "approval_required",
+                  "outcome_unknown"
+                ],
+                "description": "Why a person's decision was asked for: the application requires approval, or the run stopped while this ran, so nobody knows whether its effect happened."
               }
             },
             "allOf": [
@@ -887,6 +894,29 @@
                     "description": "The state before a person replaced it."
                   }
                 }
+              },
+              "decisionReason": {
+                "enum": [
+                  "approval_required",
+                  "outcome_unknown"
+                ],
+                "description": "Why a person's decision was asked for: the application requires approval, or the run stopped while this ran, so nobody knows whether its effect happened."
+              },
+              "route": {
+                "type": "object",
+                "required": [
+                  "targets"
+                ],
+                "properties": {
+                  "targets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "description": "Present if a route chose next. It chose from these targets, using the step's output."
               }
             },
             "allOf": [

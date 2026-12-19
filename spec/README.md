@@ -16,5 +16,13 @@ Rules for readers:
 - A model call sent the instructions, the tools and the first `messageCount` messages. This works because a conversation is only ever appended to. If an attempt has `changedRequest`, it sent that instead.
 - `reasoning` is the model's own account, not verified evidence.
 - A graph's run has `run.graph`, and its operations are `step`s. It keeps `run.agent` with the graph's name and fingerprint, so readers of agent runs can still read it.
+- A step with `route` went to `next` because its route chose it from the step's `output`. Without `route`, `next` is the step's only edge.
 
 Files in `examples/` start with `valid-` or `invalid-`, and the build checks each against its schema.
+
+`tests/` reads run records with nothing but Python's standard library. [`run_record_causes.py`](tests/run_record_causes.py) explains why a run went the way it did, such as a rejected or interrupted tool, a reached limit, a model fallback or a route, and [`test_run_records.py`](tests/test_run_records.py) checks it against records that `RunRecordCasesTest` writes to `langbraid-test/target/run-records`:
+
+```sh
+mvn -pl langbraid-test -am test -Dtest=RunRecordCasesTest -Dsurefire.failIfNoSpecifiedTests=false
+python3 -m unittest discover -s spec/tests -v
+```

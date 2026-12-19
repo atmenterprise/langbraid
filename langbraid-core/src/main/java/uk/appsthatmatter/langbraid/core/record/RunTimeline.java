@@ -75,6 +75,7 @@ public final class RunTimeline {
             detail("asked", value(decision.path("originalInput")));
         }
         detail("input", value(step.path("input")));
+        writeDecisionReason(step);
         if (!decision.isMissingNode()) {
             writeDecision(decision);
         }
@@ -87,7 +88,12 @@ public final class RunTimeline {
         if (step.has("output")) {
             detail("output", value(step.path("output")));
         }
-        if (step.has("next")) {
+        if (step.has("route")) {
+            List<String> targets = new ArrayList<>();
+            step.path("route").path("targets").forEach(target -> targets.add(target.asText()));
+            detail("routed", "to " + text(step, "next") + " from the output, of "
+                    + String.join(", ", targets));
+        } else if (step.has("next")) {
             detail("next", text(step, "next"));
         }
         if (step.has("error")) {
@@ -144,6 +150,7 @@ public final class RunTimeline {
             detail("asked", value(decision.path("originalArguments")));
         }
         detail("arguments", value(call.path("arguments")));
+        writeDecisionReason(call);
         if (!decision.isMissingNode()) {
             writeDecision(decision);
         }
@@ -158,6 +165,13 @@ public final class RunTimeline {
         }
         for (JsonNode source : call.path("sources")) {
             detail("source", text(source, "title") + " " + text(source, "uri"));
+        }
+    }
+
+    /** Says why a call waits, or waited, for a person. */
+    private void writeDecisionReason(JsonNode operation) {
+        if (text(operation, "decisionReason").equals("outcome_unknown")) {
+            detail("unknown", "the run stopped while this ran, so its outcome is unknown");
         }
     }
 

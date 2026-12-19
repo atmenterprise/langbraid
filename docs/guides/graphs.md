@@ -131,4 +131,4 @@ A graph's run record has `run.graph` and `run.input`, and one `step` operation f
 
 ## A graph as a tool
 
-`graph.asTool(description)` lets an agent run the graph. The tool takes the state as its input and returns the final state as JSON. A graph that can pause for approval can't be used as a tool.
+`graph.asTool(description)` lets an agent run the graph. The tool takes the state as its input and returns the final state as JSON. If the graph pauses for approval, the calling agent's run pauses too. Its pending decisions name the graph, or the agent inside it, that asked, and resuming the caller with decisions for them resumes the graph.
