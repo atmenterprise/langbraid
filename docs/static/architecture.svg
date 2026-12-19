@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" role="img" aria-labelledby="title desc">
+<title id="title">How LangBraid connects</title>
+<desc id="desc">Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls five model providers through their own SDKs, calls tools and MCP servers, will retrieve from knowledge stores, writes its journal to PostgreSQL or memory, sends OpenTelemetry traces, and is tested with scripted and recorded models.</desc>
+<style>
+.bg{fill:#faf8f4}
+.bx{fill:#ffffff;stroke:#2b2a28;stroke-width:1.5}
+.pl{stroke-dasharray:6 5}
+.lb{fill:#fff0e2;stroke:#e8711a;stroke-width:2.5}
+.ch{fill:#ffffff;stroke:#2b2a28;stroke-width:1.2}
+.ar{stroke:#2b2a28;stroke-width:1.6;fill:none}
+.ah{fill:#2b2a28}
+text{font-family:"Red Hat Text",-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+.t{font-weight:700;font-size:15px;fill:#161514}
+.tl{font-weight:800;font-size:24px;fill:#161514}
+.s{font-size:13px;fill:#5b5853}
+.c{font-weight:600;font-size:13px;fill:#161514}
+.al{font-weight:600;font-size:12.5px;fill:#e8711a}
+@media (prefers-color-scheme:dark){
+.bg{fill:#111111}
+.bx,.ch{fill:#1c1c1c;stroke:#d6d1c7}
+.lb{fill:#2b1a0b}
+.ar{stroke:#d6d1c7}
+.ah{fill:#d6d1c7}
+.t,.tl,.c{fill:#f3f0ea}
+.s{fill:#aaa59c}
+}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="bg" width="1200" height="620" rx="12"/>
+
+<!-- callers -->
+<rect class="bx" x="30" y="20" width="260" height="96" rx="10"/>
+<text class="t" x="160" y="60" text-anchor="middle">Java applications</text>
+<text class="s" x="160" y="84" text-anchor="middle">Spring Boot, Quarkus, plain Java</text>
+<rect class="bx" x="320" y="20" width="260" height="96" rx="10"/>
+<text class="t" x="450" y="60" text-anchor="middle">Python and other languages</text>
+<text class="s" x="450" y="84" text-anchor="middle">through langbraid-server</text>
+<rect class="bx pl" x="610" y="20" width="260" height="96" rx="10"/>
+<text class="t" x="740" y="60" text-anchor="middle">MCP hosts</text>
+<text class="s" x="740" y="84" text-anchor="middle">Claude Desktop, IDEs, other agents</text>
+<rect class="bx" x="900" y="20" width="270" height="96" rx="10"/>
+<text class="t" x="1035" y="60" text-anchor="middle">People who decide</text>
+<text class="s" x="1035" y="84" text-anchor="middle">your inbox, chat or admin screen</text>
+
+<line class="ar" x1="160" y1="118" x2="378" y2="196" marker-end="url(#a)"/>
+<text class="al" x="248" y="178" text-anchor="end">embeds the library</text>
+<line class="ar" x1="450" y1="118" x2="450" y2="196" marker-end="url(#a)"/>
+<text class="al" x="460" y="162">HTTP</text>
+<line class="ar" x1="740" y1="118" x2="740" y2="196" marker-end="url(#a)"/>
+<text class="al" x="750" y="162">MCP</text>
+<line class="ar" x1="822" y1="198" x2="1030" y2="120" marker-end="url(#a)"/>
+<text class="al" x="948" y="178">asks for approval</text>
+
+<!-- langbraid -->
+<rect class="lb" x="330" y="200" width="540" height="210" rx="14"/>
+<text class="tl" x="600" y="238" text-anchor="middle">LangBraid</text>
+<text class="s" x="600" y="260" text-anchor="middle">durable agent engine, embedded in your JVM</text>
+<rect class="ch" x="350" y="280" width="160" height="40" rx="8"/><text class="c" x="430" y="305" text-anchor="middle">Agents and graphs</text>
+<rect class="ch" x="520" y="280" width="160" height="40" rx="8"/><text class="c" x="600" y="305" text-anchor="middle">Journal and resume</text>
+<rect class="ch" x="690" y="280" width="160" height="40" rx="8"/><text class="c" x="770" y="305" text-anchor="middle">Approvals</text>
+<rect class="ch" x="350" y="336" width="160" height="40" rx="8"/><text class="c" x="430" y="361" text-anchor="middle">Run records</text>
+<rect class="ch" x="520" y="336" width="160" height="40" rx="8"/><text class="c" x="600" y="361" text-anchor="middle">Limits and retries</text>
+<rect class="ch pl" x="690" y="336" width="160" height="40" rx="8"/><text class="c" x="770" y="361" text-anchor="middle">Context and skills</text>
+
+<!-- models -->
+<rect class="bx" x="30" y="200" width="200" height="210" rx="10"/>
+<text class="t" x="130" y="232" text-anchor="middle">Model providers</text>
+<text class="s" x="130" y="262" text-anchor="middle">Claude</text>
+<text class="s" x="130" y="288" text-anchor="middle">OpenAI</text>
+<text class="s" x="130" y="314" text-anchor="middle">Gemini</text>
+<text class="s" x="130" y="340" text-anchor="middle">Ollama</text>
+<text class="s" x="130" y="366" text-anchor="middle">Hugging Face</text>
+<line class="ar" x1="330" y1="305" x2="234" y2="305" marker-end="url(#a)"/>
+<text class="al" x="282" y="327" text-anchor="middle">own SDK</text>
+<text class="al" x="282" y="343" text-anchor="middle">or API</text>
+
+<!-- tools and knowledge -->
+<rect class="bx" x="970" y="200" width="200" height="105" rx="10"/>
+<text class="t" x="1070" y="228" text-anchor="middle">Tools</text>
+<text class="s" x="1070" y="252" text-anchor="middle">Java functions</text>
+<text class="s" x="1070" y="272" text-anchor="middle">other agents and graphs</text>
+<text class="s" x="1070" y="292" text-anchor="middle">MCP servers, any language</text>
+<rect class="bx pl" x="970" y="320" width="200" height="90" rx="10"/>
+<text class="t" x="1070" y="348" text-anchor="middle">Knowledge</text>
+<text class="s" x="1070" y="372" text-anchor="middle">retrievers, pgvector</text>
+<text class="s" x="1070" y="392" text-anchor="middle">long-term memory</text>
+<line class="ar" x1="870" y1="252" x2="966" y2="252" marker-end="url(#a)"/>
+<text class="al" x="918" y="242" text-anchor="middle">tool calls</text>
+<line class="ar" x1="870" y1="365" x2="966" y2="365" marker-end="url(#a)"/>
+<text class="al" x="918" y="355" text-anchor="middle">retrieve</text>
+
+<!-- below -->
+<rect class="bx" x="240" y="500" width="240" height="100" rx="10"/>
+<text class="t" x="360" y="532" text-anchor="middle">Run store</text>
+<text class="s" x="360" y="556" text-anchor="middle">PostgreSQL or in memory</text>
+<text class="s" x="360" y="576" text-anchor="middle">resume in any process</text>
+<rect class="bx" x="480" y="500" width="240" height="100" rx="10"/>
+<text class="t" x="600" y="532" text-anchor="middle">Observability</text>
+<text class="s" x="600" y="556" text-anchor="middle">OpenTelemetry to Jaeger,</text>
+<text class="s" x="600" y="576" text-anchor="middle">Tempo or any OTLP backend</text>
+<rect class="bx" x="720" y="500" width="240" height="100" rx="10"/>
+<text class="t" x="840" y="532" text-anchor="middle">Tests and CI</text>
+<text class="s" x="840" y="556" text-anchor="middle">scripted and recorded models</text>
+<text class="s" x="840" y="576" text-anchor="middle">no network, no API keys</text>
+<line class="ar" x1="360" y1="410" x2="360" y2="496" marker-end="url(#a)"/>
+<text class="al" x="370" y="458">journal</text>
+<line class="ar" x1="600" y1="410" x2="600" y2="496" marker-end="url(#a)"/>
+<text class="al" x="610" y="458">traces and metrics</text>
+<line class="ar" x1="840" y1="496" x2="840" y2="414" marker-end="url(#a)"/>
+<text class="al" x="850" y="458">replayed responses</text>
+</svg>

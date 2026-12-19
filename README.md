@@ -42,6 +42,16 @@ LangBraid is built for that layer:
 
 LangBraid is an agent framework. It is not a data pipeline, an ETL engine or a catalogue of integrations. Planned work on context budgets, compaction, skills, many MCP servers, retrieval and memory is described in [the v0.1.2 plan](docs/design/PLAN-v0.1.2.md).
 
+## Architecture
+
+LangBraid is a library you embed in your Java service, not a hosted platform. Your applications call it, directly or through the HTTP server. It calls the model providers and your tools, writes every step to a journal, and sends traces and metrics to OpenTelemetry.
+
+<p align="center">
+  <img src="docs/static/architecture.svg" alt="LangBraid architecture. Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls Claude, OpenAI, Gemini, Ollama and Hugging Face through their own SDKs or APIs, and calls Java tools, other agents and MCP servers. It writes its journal to PostgreSQL or memory, sends OpenTelemetry traces to Jaeger, Tempo or any OTLP backend, and is tested with scripted and recorded models." width="100%">
+</p>
+
+Solid boxes work today. Dashed boxes are planned in [the v0.1.2 plan](docs/design/PLAN-v0.1.2.md): serving LangBraid agents over MCP, retrieval and memory, and context budgets and skills.
+
 ## Requirements
 
 - Java 21 or later
