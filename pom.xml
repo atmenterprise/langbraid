@@ -230,6 +230,18 @@
     <build>
         <pluginManagement>
             <plugins>
+                <!-- Pinned so release workflows need no plugin metadata from Maven Central to resolve
+                     the versions: and help: prefixes, which fails when Central rate-limits CI. -->
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>versions-maven-plugin</artifactId>
+                    <version>2.26.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-help-plugin</artifactId>
+                    <version>3.6.0</version>
+                </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-clean-plugin</artifactId>
