@@ -104,4 +104,47 @@ public sealed interface JournalEvent {
 
     /** Identifies the trace of the current segment, so that the record can link to it. */
     record TraceRecorded(String traceId, String spanId) implements JournalEvent {}
+
+    /**
+     * A graph run started. Graph runs write this instead of {@link RunStarted}.
+     *
+     * @param parentRunId the calling run, or null. The same applies to {@code parentCallId}.
+     */
+    record GraphStarted(
+            String graphName,
+            String fingerprint,
+            String parentRunId,
+            String parentCallId,
+            String stateJson)
+            implements JournalEvent {}
+
+    /**
+     * A graph reached a step. Nothing has run yet.
+     *
+     * @param path identifies this visit to the step within the run, the same way on every resume
+     * @param causedBy the steps that led here
+     * @param stateJson the state the step will receive, unless a decision replaces it
+     */
+    record StepRequested(
+            String callId,
+            String path,
+            String node,
+            List<String> causedBy,
+            ToolEffect effect,
+            String stateJson)
+            implements JournalEvent {}
+
+    /** Written just before the step runs, with the state it is about to receive. */
+    record StepStarted(String callId, String stateJson) implements JournalEvent {}
+
+    /**
+     * @param stateJson the state the step returned, which chose the route
+     * @param next the node the graph goes to next, or {@code END}
+     * @param branchEnds for a parallel step, the last step of each branch, otherwise null
+     */
+    record StepFinished(String callId, String stateJson, String next, List<String> branchEnds)
+            implements JournalEvent {}
+
+    /** The step failed, so the graph run fails too. */
+    record StepFailed(String callId, String error) implements JournalEvent {}
 }

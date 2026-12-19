@@ -9,6 +9,7 @@ Each topic has its own package under `uk.appsthatmatter.langbraid.examples`:
 | `quickstart` | `QuickstartExample` |
 | `streaming` | `StreamingExample` |
 | `approval` | `ApprovalExample` |
+| `graph` | `GraphExample` |
 | `telemetry` | `TelemetryExample` |
 | `providers` | One example of a native feature for each provider |
 | `support` | `Models`, which picks the model from the command line for every example |
@@ -43,6 +44,14 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="openai gpt-5.2"
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="gemini gemini-3-flash-preview"
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.streaming.StreamingExample -Dexec.args="huggingface openai/gpt-oss-120b"
+```
+
+## A graph
+
+`GraphExample` is the graph in the [graphs guide](../docs/guides/graphs.md) at full length: two branches gather notes at the same time, an agent writes a draft until it is short enough, and publishing waits for approval. It prints the graph as Mermaid before it runs, and again with the run drawn on top.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.graph.GraphExample -Dexec.args="ollama"
 ```
 
 ## One feature of each provider

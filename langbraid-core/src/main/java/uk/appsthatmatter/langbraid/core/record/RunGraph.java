@@ -25,7 +25,10 @@ public final class RunGraph {
     static final String FORMAT = "langbraid.run-graph";
     static final String VERSION = "0.1-draft";
 
-    /** @param label the model for a model call, or the tool for a tool call */
+    /**
+     * @param label the model for a model call, the tool for a tool call, or the node for a
+     *     graph step
+     */
     public record Node(String id, String type, String label, String status, String childRunId) {}
 
     public record Edge(String from, String to) {}
@@ -50,6 +53,7 @@ public final class RunGraph {
             String label = switch (type) {
                 case "model_call" -> operation.path("model").asText();
                 case "tool_call" -> operation.path("tool").asText();
+                case "step" -> operation.path("node").asText();
                 default -> type;
             };
             JsonNode child = operation.path("childRunId");
@@ -104,9 +108,11 @@ public final class RunGraph {
             String name = "n" + (names.size() + 1);
             names.put(node.id(), name);
             String text = escape(node.label() + "\n" + node.status().replace('_', ' '));
-            String shape = node.type().equals("tool_call")
-                    ? "[[\"" + text + "\"]]"
-                    : "([\"" + text + "\"])";
+            String shape = switch (node.type()) {
+                case "tool_call" -> "[[\"" + text + "\"]]";
+                case "step" -> "[\"" + text + "\"]";
+                default -> "([\"" + text + "\"])";
+            };
             out.append("    ").append(name).append(shape).append('\n');
             if (!node.status().equals("succeeded")) {
                 out.append("    class ").append(name).append(' ')

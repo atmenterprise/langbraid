@@ -38,8 +38,14 @@ public final class RunTimeline {
 
     private void writeRun() {
         JsonNode run = record.path("run");
-        line("Run %s by %s: %s%s, %s", text(run, "id"), text(run.path("agent"), "name"),
+        String by = run.has("graph")
+                ? "graph " + text(run.path("graph"), "name")
+                : text(run.path("agent"), "name");
+        line("Run %s by %s: %s%s, %s", text(run, "id"), by,
                 text(run, "status"), duration(run), usage(run.path("usage")));
+        if (run.has("input")) {
+            detail("input", value(run.path("input")));
+        }
     }
 
     private void writeOperation(JsonNode operation) {
@@ -49,6 +55,7 @@ public final class RunTimeline {
             case "model_call" -> "model " + text(operation, "provider")
                     + "/" + text(operation, "model");
             case "tool_call" -> "tool " + text(operation, "tool");
+            case "step" -> "step " + text(operation, "node");
             default -> text(operation, "type");
         };
         line("%n#%d +%s %s: %s%s%s", number, seconds(start, text(operation, "startedAt")), title,
@@ -56,7 +63,31 @@ public final class RunTimeline {
         switch (text(operation, "type")) {
             case "model_call" -> writeModelCall(operation);
             case "tool_call" -> writeToolCall(operation);
+            case "step" -> writeStep(operation);
             default -> { }
+        }
+    }
+
+    private void writeStep(JsonNode step) {
+        JsonNode decision = step.path("decision");
+        if (decision.has("originalInput")) {
+            detail("asked", value(decision.path("originalInput")));
+        }
+        detail("input", value(step.path("input")));
+        if (!decision.isMissingNode()) {
+            writeDecision(decision);
+        }
+        if (step.has("childRunId")) {
+            detail("run", text(step, "childRunId"));
+        }
+        if (step.has("output")) {
+            detail("output", value(step.path("output")));
+        }
+        if (step.has("next")) {
+            detail("next", text(step, "next"));
+        }
+        if (step.has("error")) {
+            detail("error", value(step.path("error")));
         }
     }
 
@@ -96,10 +127,7 @@ public final class RunTimeline {
         }
         detail("arguments", value(call.path("arguments")));
         if (!decision.isMissingNode()) {
-            String reason = decision.has("reason") ? ": " + value(decision.path("reason")) : "";
-            detail("decision", text(decision, "outcome").replace('_', ' ') + " by "
-                    + text(decision, "decidedBy") + " at +"
-                    + seconds(start, text(decision, "decidedAt")) + reason);
+            writeDecision(decision);
         }
         if (call.has("childRunId")) {
             detail("run", text(call, "childRunId"));
@@ -112,12 +140,19 @@ public final class RunTimeline {
         }
     }
 
+    private void writeDecision(JsonNode decision) {
+        String reason = decision.has("reason") ? ": " + value(decision.path("reason")) : "";
+        detail("decision", text(decision, "outcome").replace('_', ' ') + " by "
+                + text(decision, "decidedBy") + " at +"
+                + seconds(start, text(decision, "decidedAt")) + reason);
+    }
+
     private void writeOutcome() {
         JsonNode run = record.path("run");
         JsonNode limit = run.path("limit");
         out.append(System.lineSeparator());
         if (run.has("output")) {
-            line("Answer: %s", value(run.path("output")));
+            line(run.has("graph") ? "Final state: %s" : "Answer: %s", value(run.path("output")));
         }
         if (run.has("error")) {
             line("Error: %s", value(run.path("error")));

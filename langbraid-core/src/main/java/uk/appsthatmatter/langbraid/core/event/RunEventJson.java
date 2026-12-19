@@ -48,6 +48,10 @@ public final class RunEventJson {
                     .put("reason", lowerCase(e.pending().reason()));
             case RunEvent.RunFinished e ->
                     json.put("type", "run_finished").put("status", lowerCase(e.status()));
+            case RunEvent.StepStarted e -> json.put("type", "step_started").put("node", e.node());
+            case RunEvent.StepFinished e -> json.put("type", "step_finished")
+                    .put("node", e.node())
+                    .put("next", e.next());
             default -> json.put("type", "custom");
         }
         return Json.write(json);

@@ -8,9 +8,11 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
@@ -30,6 +32,8 @@ final class RunRecordWriter {
     private static final String AWAITING_DECISION = "awaiting_decision";
     private static final String DECISION = "decision";
     private static final String ARGUMENTS = "arguments";
+    private static final String INPUT = "input";
+    private static final String STEP = "step";
 
     private final ValueCapture values;
     private final ConversationWriter conversations;
@@ -37,6 +41,8 @@ final class RunRecordWriter {
     private final Map<String, ObjectNode> operations = new LinkedHashMap<>();
     private final List<Message> messages = new ArrayList<>();
     private JournalEvent.RunStarted started;
+    /** Steps marked as waiting because an agent they ran is waiting. */
+    private final Set<String> waitingInside = new HashSet<>();
     /** The agent's definition after a resume that changed it, or null. */
     private JournalEvent.Definition changedTo;
     private Usage usage = Usage.NONE;
@@ -66,6 +72,12 @@ final class RunRecordWriter {
             case JournalEvent.RunPaused e -> pauseRun(e);
             case JournalEvent.RunResumed e -> resumeRun(at, e);
             case JournalEvent.DecisionMade e -> decide(at, e);
+            case JournalEvent.GraphStarted e -> startGraph(at, e);
+            case JournalEvent.StepRequested e -> requestStep(at, e);
+            case JournalEvent.StepStarted e -> operation(e.callId()).put(STATUS, RUNNING)
+                    .set(INPUT, state(operation(e.callId()), e.stateJson()));
+            case JournalEvent.StepFinished e -> finishStep(at, e);
+            case JournalEvent.StepFailed e -> failStep(at, e);
             case JournalEvent.TraceRecorded e -> {
                 if (!run.has("traceIds")) {
                     run.putArray("traceIds");
@@ -81,8 +93,10 @@ final class RunRecordWriter {
                 .put("format", RunRecord.FORMAT)
                 .put("version", RunRecord.VERSION);
         record.set("run", run);
-        record.set("conversation",
-                conversations.write(started.instructions(), started.tools(), messages));
+        record.set("conversation", started == null
+                // A graph has no conversation of its own. Its agents' runs have theirs.
+                ? conversations.write("", List.of(), List.of())
+                : conversations.write(started.instructions(), started.tools(), messages));
         record.putArray("operations").addAll(operations.values());
         return new RunRecord(record);
     }
@@ -95,6 +109,43 @@ final class RunRecordWriter {
         }
         run.putObject("agent").put("name", e.agentName()).put("fingerprint", e.fingerprint());
         run.put(STATUS, RUNNING).put("startedAt", at.toString());
+    }
+
+    private void startGraph(Instant at, JournalEvent.GraphStarted e) {
+        if (e.parentRunId() != null) {
+            run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
+        }
+        // Readers of agent runs find the graph's name and fingerprint where they expect them.
+        run.putObject("agent").put("name", e.graphName()).put("fingerprint", e.fingerprint());
+        run.putObject("graph").put("name", e.graphName());
+        run.set(INPUT, values.json(Redaction.Field.STATE, null, e.stateJson()));
+        run.put(STATUS, RUNNING).put("startedAt", at.toString());
+    }
+
+    private void requestStep(Instant at, JournalEvent.StepRequested e) {
+        ObjectNode step = startOperation(at, e.callId(), STEP, e.causedBy())
+                .put("node", e.node())
+                .put("path", e.path())
+                .put("effect", ConversationWriter.lowerCase(e.effect()));
+        step.set(INPUT, state(step, e.stateJson()));
+    }
+
+    private void finishStep(Instant at, JournalEvent.StepFinished e) {
+        ObjectNode step = operation(e.callId());
+        boolean rejected = step.path(DECISION).path("outcome").asText().equals("rejected");
+        step.put(STATUS, rejected ? "rejected" : "succeeded")
+                .put(ENDED_AT, at.toString())
+                .put("next", e.next());
+        step.set("output", state(step, e.stateJson()));
+    }
+
+    private void failStep(Instant at, JournalEvent.StepFailed e) {
+        ObjectNode step = operation(e.callId()).put(STATUS, FAILED).put(ENDED_AT, at.toString());
+        step.set("error", values.text(Redaction.Field.ERROR, null, e.error()));
+    }
+
+    private ObjectNode state(ObjectNode step, String stateJson) {
+        return values.json(Redaction.Field.STATE, step.path("node").asText(), stateJson);
     }
 
     private void startModelCall(Instant at, JournalEvent.ModelCallStarted e) {
@@ -175,10 +226,21 @@ final class RunRecordWriter {
     private void pauseRun(JournalEvent.RunPaused e) {
         run.put(STATUS, AWAITING_DECISION);
         usage = e.usage();
+        // A graph pauses only once every branch has finished or waits, so a step that is still
+        // running waits for a decision in an agent's run or in a parallel branch.
+        operations.values().stream()
+                .filter(operation -> operation.path("type").asText().equals(STEP))
+                .filter(RunRecordWriter::isRunningOperation)
+                .forEach(operation -> {
+                    operation.put(STATUS, AWAITING_DECISION);
+                    waitingInside.add(operation.path("id").asText());
+                });
     }
 
     private void resumeRun(Instant at, JournalEvent.RunResumed e) {
         run.put(STATUS, RUNNING);
+        waitingInside.forEach(id -> operation(id).put(STATUS, RUNNING));
+        waitingInside.clear();
         if (e.changedTo() != null) {
             changedTo = e.changedTo();
         }
@@ -194,6 +256,10 @@ final class RunRecordWriter {
 
     private void decide(Instant at, JournalEvent.DecisionMade e) {
         ObjectNode call = operation(e.callId());
+        if (call.path("type").asText().equals(STEP)) {
+            decideStep(at, call, e);
+            return;
+        }
         String tool = toolName(call);
         ObjectNode decision = Json.object()
                 .put("outcome", ConversationWriter.lowerCase(e.outcome()))
@@ -208,6 +274,23 @@ final class RunRecordWriter {
         }
         call.set(DECISION, decision);
         call.put(STATUS, RUNNING);
+    }
+
+    private void decideStep(Instant at, ObjectNode step, JournalEvent.DecisionMade e) {
+        ObjectNode decision = Json.object()
+                .put("outcome", ConversationWriter.lowerCase(e.outcome()))
+                .put("decidedBy", e.decidedBy())
+                .put("decidedAt", at.toString());
+        if (e.reason() != null) {
+            decision.set("reason", values.text(
+                    Redaction.Field.DECISION_REASON, step.path("node").asText(), e.reason()));
+        }
+        if (e.argumentsJson() != null) {
+            decision.set("originalInput", step.get(INPUT));
+            step.set(INPUT, state(step, e.argumentsJson()));
+        }
+        step.set(DECISION, decision);
+        step.put(STATUS, RUNNING);
     }
 
     private void finishTool(Instant at, JournalEvent.ToolFinished e) {
@@ -250,6 +333,8 @@ final class RunRecordWriter {
         if (operation.path("type").asText().equals("model_call")) {
             operation.put(STATUS, modelOutcome);
             endAttempts(operation, at, modelOutcome);
+        } else if (operation.path("type").asText().equals(STEP)) {
+            operation.put(STATUS, CANCELLED);
         } else if (operation.has("idempotencyKey")) {
             operation.put(STATUS, "interrupted");
             operation.set("result", ValueCapture.notRecorded(

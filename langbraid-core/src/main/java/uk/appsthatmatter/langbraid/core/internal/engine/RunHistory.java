@@ -44,11 +44,16 @@ final class RunHistory {
         this.id = id;
     }
 
-    /** @throws IllegalArgumentException if the store doesn't have the run */
+    /**
+     * @throws IllegalArgumentException if the store doesn't have the run, or it is not an agent's
+     */
     static RunHistory read(RunStore store, RunId id) {
         List<JournalEntry> journal = store.read(id);
         if (journal.isEmpty()) {
             throw new IllegalArgumentException("Unknown run " + id);
+        }
+        if (!(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
+            throw new IllegalArgumentException("Run " + id + " is not an agent's run");
         }
         RunHistory history = new RunHistory(id);
         for (JournalEntry entry : journal) {
@@ -99,6 +104,12 @@ final class RunHistory {
             case JournalEvent.ModelAttemptFailed e -> { }
             case JournalEvent.RunPaused e -> { }
             case JournalEvent.RunFinished e -> { }
+            // Graph runs have their own history.
+            case JournalEvent.GraphStarted e -> { }
+            case JournalEvent.StepRequested e -> { }
+            case JournalEvent.StepStarted e -> { }
+            case JournalEvent.StepFinished e -> { }
+            case JournalEvent.StepFailed e -> { }
         }
     }
 

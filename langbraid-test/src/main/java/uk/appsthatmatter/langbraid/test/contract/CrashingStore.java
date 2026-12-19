@@ -122,6 +122,16 @@ final class CrashingStore implements RunStore {
         return firstRun == null || inner.read(firstRun).isEmpty() ? null : firstRun;
     }
 
+    /** The entry being appended when the process crashed, or null if it hasn't. */
+    synchronized JournalEntry crashedEntry() {
+        return crashedEntry;
+    }
+
+    /** Whether the crash happened after saving its entry. */
+    synchronized boolean crashedAfterSaving() {
+        return crashed && when == When.AFTER_SAVING;
+    }
+
     /** Whether the crash happened after saving the start of a tool, but before it ran. */
     synchronized boolean crashedBeforeToolRan() {
         return crashed && when == When.AFTER_SAVING && crashedEntry.type().equals("tool_started");

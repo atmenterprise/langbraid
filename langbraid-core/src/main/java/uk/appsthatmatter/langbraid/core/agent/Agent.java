@@ -43,6 +43,10 @@ public final class Agent<T> {
         this.definition = definition;
     }
 
+    AgentDefinition<T> definition() {
+        return definition;
+    }
+
     /** Starts building an agent that answers with text. */
     public static AgentBuilder<String> builder(String name) {
         return new AgentBuilder<>(name);

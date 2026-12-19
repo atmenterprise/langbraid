@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
+import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
 /** Checks JSON against the published schemas. */
@@ -40,5 +41,10 @@ final class Spec {
     /** Exports a run and checks it. */
     static JsonNode record(Agent<?> agent, RunId run) {
         return check("run-record", agent.runRecord(run).toJson());
+    }
+
+    /** Exports a graph's run and checks it. */
+    static JsonNode record(Graph<?> graph, RunId run) {
+        return check("run-record", graph.runRecord(run).toJson());
     }
 }

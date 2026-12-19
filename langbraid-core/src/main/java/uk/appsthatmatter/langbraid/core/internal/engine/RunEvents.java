@@ -74,6 +74,14 @@ final class RunEvents {
                 header -> new RunEvent.DecisionRequested(header, pending));
     }
 
+    void stepStarted(String callId, String node) {
+        publish(callId, parentCallId, header -> new RunEvent.StepStarted(header, node));
+    }
+
+    void stepFinished(String callId, String node, String next) {
+        publish(callId, parentCallId, header -> new RunEvent.StepFinished(header, node, next));
+    }
+
     void runFinished(RunStatus status) {
         publish(null, parentCallId, header -> new RunEvent.RunFinished(header, status));
     }

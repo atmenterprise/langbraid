@@ -57,7 +57,8 @@
         ],
         "properties": {
           "agent": {
-            "type": "string"
+            "type": "string",
+            "description": "The agent's name, or the graph's for a graph's run."
           },
           "resumed": {
             "type": "boolean",
@@ -262,6 +263,58 @@
               "failed",
               "cancelled"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "step_started"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "node"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          }
+        },
+        "description": "A graph step is about to run."
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "step_finished"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "node",
+          "next"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string",
+            "description": "The node the graph goes to next, or END."
           }
         }
       }

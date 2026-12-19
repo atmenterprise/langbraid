@@ -66,6 +66,18 @@ final class RunControl implements AutoCloseable {
         return new RunControl(this, childLimits, null);
     }
 
+    /**
+     * Controls a resumed run called by this one. Its earlier usage already counts towards this
+     * run, so it is only added to the child's own counts.
+     */
+    RunControl childResumed(Limits childLimits, int earlierModelCalls, Usage earlierUsage) {
+        RunControl control = child(childLimits);
+        control.modelCalls.set(earlierModelCalls);
+        control.inputTokens.set(earlierUsage.inputTokens());
+        control.outputTokens.set(earlierUsage.outputTokens());
+        return control;
+    }
+
     Cancellation cancellation() {
         return cancellation;
     }
@@ -102,6 +114,11 @@ final class RunControl implements AutoCloseable {
             }
         }
         checkStopped();
+    }
+
+    /** Stops the run because it reached a limit that this class doesn't count itself. */
+    void reachLimit(Limit limit, long allowed, long used) {
+        stop(new Stop(limit, allowed, used));
     }
 
     void countModelCall() {

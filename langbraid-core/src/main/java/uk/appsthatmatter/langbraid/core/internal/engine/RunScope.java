@@ -59,10 +59,31 @@ final class RunScope implements RunContext {
     static RunScope resumed(
             RunHistory history, String agentName, RunControl control, RunStore store,
             EventSink sink, RunObserver observer) {
+        return resumed(history.id(), history.size(), history.lastCallNumber(), agentName,
+                control, store, sink, observer);
+    }
+
+    /**
+     * Continues a run from where its journal ends.
+     *
+     * @param size how many entries the journal has
+     * @param lastCallNumber the highest call number the journal uses
+     */
+    static RunScope resumed(
+            RunId id, long size, int lastCallNumber, String agentName, RunControl control,
+            RunStore store, EventSink sink, RunObserver observer) {
+        return new RunScope(id, agentName, null, control, new RunJournal(store, id, size), sink,
+                observer, lastCallNumber);
+    }
+
+    /** Continues a run that a call of this one started, from where its journal ends. */
+    static RunScope nestedResumed(
+            RunHistory history, String agentName, RunControl control, CallScope caller) {
+        RunScope parent = caller.run();
         RunId id = history.id();
-        return new RunScope(id, agentName, null, control,
-                new RunJournal(store, id, history.size()), sink, observer,
-                history.lastCallNumber());
+        return new RunScope(id, agentName, caller, control,
+                new RunJournal(parent.journal.store(), id, history.size()), parent.events.sink(),
+                parent.observer, history.lastCallNumber());
     }
 
     /**

@@ -12,5 +12,7 @@ public enum Limit {
     /** Elapsed time in milliseconds. */
     DURATION,
     /** Agents called by other agents. */
-    DEPTH
+    DEPTH,
+    /** Steps run by a graph, counting each visit to a step in a loop. */
+    STEPS
 }

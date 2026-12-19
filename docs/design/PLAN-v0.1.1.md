@@ -40,6 +40,13 @@ Graph<Review> graph = Graph.builder("review", Review.class)
 
 Nested approval comes first, because both graphs and agent-as-tool need it.
 
+**Status:** the graph API is built, in `langbraid-core` (see [PLAN.md](PLAN.md#48-agent-graph)). An agent run by a graph can pause for approval and resume. An agent used as a tool still can't. Decisions:
+
+- A rejected step is skipped: the graph follows its edge or route with the state the step would have received. This also covers a `SIDE_EFFECT` step whose outcome is unknown after a crash.
+- A parallel branch ends when it reaches `END`. The join receives the branches' final states by their first node, in the declared order.
+- Each visit to a node has a path, such as `2:research/web/0:fetch`, which is how a resumed run finds the steps that already finished.
+- The crash test in `RunStoreContract` runs a graph with a loop and two parallel branches, one needing approval, and crashes it at every journal write.
+
 ## Run records
 
 Run records gain the new kinds of evidence added in this release:

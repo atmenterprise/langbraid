@@ -67,7 +67,13 @@ class JournalCodecTest {
                         "Be briefer", List.of(tool), null, 9)),
                 new JournalEvent.DecisionMade(
                         "r/2", Decision.Outcome.ARGUMENTS_REPLACED, "ann", null, "{\"q\":1}"),
-                new JournalEvent.TraceRecorded("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"));
+                new JournalEvent.TraceRecorded("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"),
+                new JournalEvent.GraphStarted("g", "sha256:2", "p", "p/1", "{\"topic\":\"x\"}"),
+                new JournalEvent.StepRequested("g/1", "0:write", "write", List.of(),
+                        ToolEffect.SIDE_EFFECT, "{\"topic\":\"x\"}"),
+                new JournalEvent.StepStarted("g/1", "{\"topic\":\"y\"}"),
+                new JournalEvent.StepFinished("g/1", "{\"topic\":\"z\"}", "END", List.of("g/2")),
+                new JournalEvent.StepFailed("g/1", "broken"));
     }
 
     @ParameterizedTest

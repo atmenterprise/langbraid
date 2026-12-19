@@ -52,7 +52,24 @@
               "type": "string",
               "description": "Hash of the instructions, tools and output schema."
             }
-          }
+          },
+          "description": "The agent that ran. For a graph's run, the graph's name and fingerprint."
+        },
+        "graph": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "description": "Present when a graph ran instead of an agent. The run's operations are then its steps, and its conversation is empty."
+        },
+        "input": {
+          "$ref": "#/$defs/captured",
+          "description": "The state a graph's run started with."
         },
         "status": {
           "enum": [
@@ -399,7 +416,8 @@
           "description": "The operations that led directly to this one. Absent for the first model call. A model call that follows parallel tool calls lists all of them."
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "description": "model_call, tool_call or step. New types may be added."
         },
         "status": {
           "type": "string"
@@ -700,6 +718,160 @@
                 "then": {
                   "required": [
                     "decision"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "step"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "node",
+              "path",
+              "effect",
+              "input"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "description": "The graph node this step visited."
+              },
+              "path": {
+                "type": "string",
+                "description": "Identifies the visit within the run: the visit's position in its flow and its node, after the parallel step and branch it belongs to, such as 3:research/web/0:search."
+              },
+              "status": {
+                "enum": [
+                  "awaiting_decision",
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "rejected",
+                  "cancelled"
+                ]
+              },
+              "effect": {
+                "enum": [
+                  "read_only",
+                  "idempotent",
+                  "side_effect"
+                ]
+              },
+              "input": {
+                "$ref": "#/$defs/captured",
+                "description": "The state the step received, or would receive."
+              },
+              "output": {
+                "$ref": "#/$defs/captured",
+                "description": "The state the step returned, which chose the route. A rejected step returns the state it would have received."
+              },
+              "next": {
+                "type": "string",
+                "description": "The node the graph went to next, or END."
+              },
+              "childRunId": {
+                "type": "string",
+                "description": "The run of the agent this step ran."
+              },
+              "error": {
+                "$ref": "#/$defs/captured"
+              },
+              "decision": {
+                "type": "object",
+                "required": [
+                  "outcome",
+                  "decidedBy",
+                  "decidedAt"
+                ],
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "approved",
+                      "rejected",
+                      "arguments_replaced"
+                    ]
+                  },
+                  "decidedBy": {
+                    "type": "string"
+                  },
+                  "decidedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/captured"
+                  },
+                  "originalInput": {
+                    "$ref": "#/$defs/captured",
+                    "description": "The state before a person replaced it."
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "succeeded",
+                        "rejected"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "output",
+                    "next"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "rejected"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "decision"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "failed"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "error"
                   ]
                 }
               }

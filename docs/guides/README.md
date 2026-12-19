@@ -5,6 +5,7 @@
 | [Quickstart](quickstart.md) | Build a streaming agent with a tool, in about 15 minutes |
 | [Providers](providers.md) | Choose and configure Claude, OpenAI, Gemini, Ollama or Hugging Face |
 | [Streaming](streaming.md) | Show output as it arrives, and cancel a run |
+| [Graphs](graphs.md) | Combine agents and steps in a declared order, with loops, parallel branches and approval |
 | [Telemetry](telemetry.md) | Send traces and metrics to OpenTelemetry, and connect them to run records |
 | [Plugins](plugins.md) | Add tools, interceptors, model providers, run stores and observers |
 | [Releasing](releasing.md) | Publish LangBraid to Maven Central (maintainers only) |

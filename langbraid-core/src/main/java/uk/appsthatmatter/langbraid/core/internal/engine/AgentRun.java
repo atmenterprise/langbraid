@@ -21,6 +21,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
@@ -34,6 +35,7 @@ import uk.appsthatmatter.langbraid.core.run.AgentException;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.InvalidOutputException;
+import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
@@ -121,6 +123,79 @@ public final class AgentRun<T> {
             return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
                     toolbox, history, fingerprint, changed, decisions, pending));
         }
+    }
+
+    /**
+     * Continues a run that a call of another run started, such as a graph step. Shows what it is
+     * waiting for if there are no decisions, or returns its result if it has finished.
+     *
+     * @throws IllegalArgumentException if a decision doesn't match a pending call
+     * @throws ChangedAgentException if the agent has changed and that isn't allowed
+     */
+    static <T> RunResult<T> resumeNested(
+            AgentDefinition<T> agent,
+            RunId id,
+            List<Decision> decisions,
+            boolean allowChangedAgent,
+            CallScope caller) {
+        RunHistory history = RunHistory.read(caller.run().journal().store(), id);
+        if (history.finished() != null) {
+            return ended(agent, id, history.finished());
+        }
+        if (history.isPaused() && decisions.isEmpty()) {
+            return new RunResult.AwaitingDecision<>(id, history.pending(), history.usage());
+        }
+        try (RunControl control = caller.run().control().childResumed(
+                agent.limits(), history.modelCalls(), history.usage())) {
+            RunScope run = RunScope.nestedResumed(history, agent.name(), control, caller);
+            AgentRun<T> agentRun = new AgentRun<>(agent, run);
+            Toolbox tools = new Toolbox(agent, run);
+            String fingerprint = fingerprint(agent, tools);
+            boolean changed = !fingerprint.equals(history.fingerprint());
+            if (changed && !allowChangedAgent) {
+                throw new ChangedAgentException(id);
+            }
+            Map<String, ToolCallState> pending = checkDecisions(history, decisions, tools);
+            return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
+                    toolbox, history, fingerprint, changed, decisions, pending));
+        }
+    }
+
+    /**
+     * Checks decisions for a nested run without changing it, so that a mistake is found before
+     * the calling run writes anything.
+     *
+     * @throws IllegalArgumentException if a decision doesn't match a pending call
+     */
+    static void checkNestedDecisions(
+            AgentDefinition<?> agent, RunStore store, RunId id, List<Decision> decisions) {
+        RunHistory history = RunHistory.read(store, id);
+        RunContext context = new RunContext() {
+            @Override
+            public RunId runId() {
+                return id;
+            }
+
+            @Override
+            public String agentName() {
+                return agent.name();
+            }
+
+            @Override
+            public Cancellation cancellation() {
+                return new Cancellation();
+            }
+        };
+        checkDecisions(history, decisions, new Toolbox(agent, context));
+    }
+
+    /** The calls a nested run is waiting for, or none if it isn't paused. */
+    static List<PendingDecision> pendingIn(RunStore store, RunId id) {
+        if (store.read(id).isEmpty()) {
+            return List.of();
+        }
+        RunHistory history = RunHistory.read(store, id);
+        return history.isPaused() ? history.pending() : List.of();
     }
 
     /** Returns the result of a run that has already finished, as it was recorded. */
