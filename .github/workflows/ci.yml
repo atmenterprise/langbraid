@@ -23,6 +23,12 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
       - run: mvn -B -ntp verify
+        env:
+          # The server's tests run the Python client's exit scenario.
+          LANGBRAID_PYTHON: required
+      - name: Test the Python client
+        working-directory: clients/python
+        run: python3 -m unittest discover -s tests -v
       - name: Find the causes of runs from their records, in Python
         env:
           LANGBRAID_RUN_RECORDS: required

@@ -53,9 +53,8 @@ final class RunScope implements RunContext {
     }
 
     static RunScope root(
-            String agentName, RunControl control, RunStore store, EventSink sink,
+            RunId id, String agentName, RunControl control, RunStore store, EventSink sink,
             RunObserver observer) {
-        RunId id = RunId.random();
         return new RunScope(id, agentName, null, control, new RunJournal(store, id, 0), sink,
                 observer, 0);
     }

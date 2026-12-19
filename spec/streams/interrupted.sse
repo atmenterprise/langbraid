@@ -1,0 +1,7 @@
+id: 9
+event: tool_started
+data: {"version":"0.1-draft","id":"9","runId":"5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f","sequence":6,"at":"2026-12-19T10:00:00Z","operationId":"4","type":"tool_started","tool":"lookup"}
+
+id: 10
+event: tool_finished
+data: {"version":"0.1-dr

@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "langbraid"
+version = "0.2.0.dev0"
+description = "Client for the LangBraid server: start agent and graph runs, stream them, approve calls and read run records."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools]
+packages = ["langbraid"]

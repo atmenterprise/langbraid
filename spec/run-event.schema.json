@@ -37,6 +37,10 @@
     "parentId": {
       "type": "string",
       "description": "The operation that contains this one. It can belong to the run that called this one."
+    },
+    "id": {
+      "type": "string",
+      "description": "Set by langbraid-server: where the event is in the run's stream, to send back as Last-Event-ID. A kept event has an ID such as \"17\". A text or reasoning delta has one such as \"17.3\", because the server doesn't keep deltas once their message completes."
     }
   },
   "allOf": [
@@ -315,6 +319,54 @@
           "next": {
             "type": "string",
             "description": "The node the graph goes to next, or END."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "text"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Sent by langbraid-server when a message completes: the message's whole text. It replaces any text_delta events of the same run and operation that the client saw, so a client that reconnects gets the text once."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "reasoning"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Like text, for the message's reasoning."
           }
         }
       }

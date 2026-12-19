@@ -13,6 +13,7 @@ import uk.appsthatmatter.langbraid.core.internal.engine.GraphDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphDrawing;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphTool;
+import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
@@ -105,7 +106,8 @@ public final class Graph<S extends Record> {
     /** Runs the graph with extra settings. */
     public RunResult<S> run(S input, RunOptions options) {
         Objects.requireNonNull(input, "input");
-        return GraphRun.start(definition, input, options.onEvent(), options.cancellation());
+        return GraphRun.start(definition, input, options.runId(), options.onEvent(),
+                options.cancellation());
     }
 
     /** Shows what a run is waiting for, or continues it after a crash. */
@@ -163,6 +165,26 @@ public final class Graph<S extends Record> {
      */
     public RunRecord runRecord(RunId run) {
         return new RunRecordExporter(definition.store()).export(run);
+    }
+
+    /**
+     * Reads a state of this graph from JSON, as an application that takes the input from
+     * outside, such as a server, needs to.
+     *
+     * @throws IllegalArgumentException if it is not a valid state
+     */
+    public S readState(String json) {
+        Objects.requireNonNull(json, "json");
+        try {
+            return definition.readState(json);
+        } catch (InvalidJsonException e) {
+            throw new IllegalArgumentException("Not a valid state: " + e.getMessage(), e);
+        }
+    }
+
+    /** The JSON Schema of the graph's state. */
+    public String stateSchemaJson() {
+        return definition.stateSchemaJson();
     }
 
     /** The graph's nodes and edges, in the format of {@code spec/graph.schema.json}. */

@@ -67,10 +67,12 @@ public final class AgentRun<T> {
     public static <T> RunResult<T> start(
             AgentDefinition<T> agent,
             String input,
+            RunId id,
             Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
         try (RunControl control = RunControl.root(agent.limits(), agent.prices(), cancellation)) {
-            RunScope run = RunScope.root(agent.name(), control, agent.store(),
+            RunScope run = RunScope.root(id == null ? RunId.random() : id, agent.name(), control,
+                    agent.store(),
                     new EventSink(onEvent), agent.observer());
             AgentRun<T> agentRun = new AgentRun<>(agent, run);
             return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));

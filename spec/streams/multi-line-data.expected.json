@@ -1,0 +1,10 @@
+{
+  "description": "Plain server-sent events: data lines join with a newline, an event without a type is a message, and fields a client doesn't use, such as retry, are skipped.",
+  "events": [
+    {"id": "1", "type": "note", "data": "first line\nsecond line"},
+    {"id": null, "type": "message", "data": "no ID and no type"}
+  ],
+  "lastEventId": "1",
+  "texts": {},
+  "end": null
+}

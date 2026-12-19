@@ -8,6 +8,7 @@ Draft JSON Schemas (2020-12) from milestone M0. They become a public contract in
 | `run-event.schema.json` | One streamed event |
 | `run-graph.schema.json` | The calls in a run and what caused them |
 | `graph.schema.json` | A graph's definition: its nodes, edges, routes and parallel branches |
+| `server.openapi.json` | The HTTP API of `langbraid-server` (OpenAPI 3.1) |
 
 Rules for readers:
 
@@ -26,3 +27,5 @@ Files in `examples/` start with `valid-` or `invalid-`, and the build checks eac
 mvn -pl langbraid-test -am test -Dtest=RunRecordCasesTest -Dsurefire.failIfNoSpecifiedTests=false
 python3 -m unittest discover -s spec/tests -v
 ```
+
+[`streams/`](streams/README.md) has examples of event streams from the server, including interrupted ones and event types a client doesn't know. Every client must read them as their `.expected.json` files say.

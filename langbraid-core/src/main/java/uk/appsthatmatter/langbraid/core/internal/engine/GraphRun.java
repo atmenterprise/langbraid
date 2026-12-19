@@ -76,11 +76,12 @@ public final class GraphRun<S extends Record> {
 
     /** Runs the graph on the current thread. */
     public static <S extends Record> RunResult<S> start(
-            GraphDefinition<S> graph, S input, Consumer<RunEvent> onEvent,
+            GraphDefinition<S> graph, S input, RunId id, Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
         Objects.requireNonNull(input, "input");
         try (RunControl control = RunControl.root(graph.limits(), Prices.none(), cancellation)) {
-            RunScope run = RunScope.root(graph.name(), control, graph.store(),
+            RunScope run = RunScope.root(id == null ? RunId.random() : id, graph.name(), control,
+                    graph.store(),
                     new EventSink(onEvent), graph.observer());
             GraphRun<S> graphRun = new GraphRun<>(graph, run, Map.of(), Map.of(), false);
             return graphRun.execute(List.of(), () -> graphRun.begin(input));

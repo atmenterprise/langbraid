@@ -132,11 +132,11 @@ public final class GraphDefinition<S extends Record> {
         return readOnly ? ToolEffect.READ_ONLY : ToolEffect.SIDE_EFFECT;
     }
 
-    S readState(String json) {
+    public S readState(String json) {
         return stateType.cast(stateJson.read(Json.parse(json), ""));
     }
 
-    String stateSchemaJson() {
+    public String stateSchemaJson() {
         return Json.write(stateJson.schema());
     }
 

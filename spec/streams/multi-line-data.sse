@@ -1,0 +1,8 @@
+retry: 1000
+id: 1
+event: note
+data: first line
+data: second line
+
+data: no ID and no type
+

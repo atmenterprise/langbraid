@@ -159,6 +159,17 @@ The HTTP API is described with OpenAPI. All clients must pass the shared example
 
 **Exit:** a Python program starts a graph, streams it, loses its connection, reconnects, approves a step and reads the run record, without duplicating the run. Access tests show that one user can't read or approve another's run.
 
+**Status:** done.
+
+- **Server.** `langbraid-server` serves registered agents and graphs on the JDK's HTTP server, with a virtual thread per request. See the [server guide](../guides/server.md).
+- **Kept across restarts.** Owners, idempotency keys and events are kept in a run store under `langbraid-server/` IDs, so retries, reconnects and decisions work after a restart. A run that was running comes back as `interrupted`, and `POST /v1/runs/{id}/resume` continues it.
+- **Run IDs chosen by the caller.** Core gained `RunOptions.withRunId`, so the server records a run's owner before the run starts. It also gained `Graph.readState` and `Graph.stateSchemaJson`, to take a graph's input as JSON.
+- **Events.** Event IDs are kept events' positions in the server's log, so they are the same after a restart. Deltas are not kept. They get IDs such as `17.3`, and when their message completes, a kept `text` or `reasoning` event holds the whole text. `run-event.schema.json` gained `id`, `text` and `reasoning`.
+- **OpenAPI.** The API is in [`spec/server.openapi.json`](../../spec/server.openapi.json) and served at `/v1/openapi.json`. A test checks that it lists every route.
+- **Python client.** [`clients/python`](../../clients/python) has sync, async and streaming use, with only the standard library. It passes the shared stream examples in [`spec/streams`](../../spec/streams).
+- **Exit test.** `PythonClientTest` starts a server and runs `clients/python/tests/scenario.py`. It checks that the run and the approved step each ran once, and that bob gets 404 when reading, streaming or approving alice's run. `LangbraidServerTest` covers the other access rules, idempotency keys, reconnecting, restarts, interrupted runs and cancelling.
+- **Not done.** Server instances can't share a store. There is no rate limiting, and TLS is left to a reverse proxy. The security review is a release criterion, not part of M3.
+
 ### M4: Collectors and release
 
 - Collector configurations, setup helper, cross-language traces and guides

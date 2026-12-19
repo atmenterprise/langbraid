@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>uk.appsthatmatter.langbraid</groupId>
+        <artifactId>langbraid</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>langbraid-server</artifactId>
+    <name>LangBraid server</name>
+    <description>Serves an application's agents and graphs over HTTP, so that clients in any
+        language can start runs, stream their events, make decisions and read run records.
+        Described in spec/server.openapi.json.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.server</langbraid.module.name>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <resource>
+                <!-- The API description, served at /v1/openapi.json. -->
+                <directory>${project.basedir}/../spec</directory>
+                <includes>
+                    <include>server.openapi.json</include>
+                </includes>
+                <targetPath>uk/appsthatmatter/langbraid/server</targetPath>
+            </resource>
+        </resources>
+    </build>
+
+</project>

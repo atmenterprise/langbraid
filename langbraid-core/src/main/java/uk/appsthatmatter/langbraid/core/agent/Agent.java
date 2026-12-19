@@ -87,7 +87,8 @@ public final class Agent<T> {
     /** Runs the agent with extra settings. */
     public RunResult<T> run(String input, RunOptions options) {
         Objects.requireNonNull(input, "input");
-        return AgentRun.start(definition, input, options.onEvent(), options.cancellation());
+        return AgentRun.start(definition, input, options.runId(), options.onEvent(),
+                options.cancellation());
     }
 
     /**
