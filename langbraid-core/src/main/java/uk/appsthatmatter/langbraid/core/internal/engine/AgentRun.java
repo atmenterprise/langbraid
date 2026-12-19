@@ -1,9 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,6 +22,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
@@ -31,6 +36,7 @@ import uk.appsthatmatter.langbraid.core.run.AgentException;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.InvalidOutputException;
+import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
@@ -61,10 +67,12 @@ public final class AgentRun<T> {
     public static <T> RunResult<T> start(
             AgentDefinition<T> agent,
             String input,
+            RunId id,
             Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
-        try (RunControl control = RunControl.root(agent.limits(), cancellation)) {
-            RunScope run = RunScope.root(agent.name(), control, agent.store(),
+        try (RunControl control = RunControl.root(agent.limits(), agent.prices(), cancellation)) {
+            RunScope run = RunScope.root(id == null ? RunId.random() : id, agent.name(), control,
+                    agent.store(),
                     new EventSink(onEvent), agent.observer());
             AgentRun<T> agentRun = new AgentRun<>(agent, run);
             return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));
@@ -74,7 +82,7 @@ public final class AgentRun<T> {
     /** Runs the agent as part of another run's tool call. */
     static <T> RunResult<T> startNested(
             AgentDefinition<T> agent, String input, CallScope caller) {
-        try (RunControl control = caller.run().control().child(agent.limits())) {
+        try (RunControl control = caller.run().control().child(agent.limits(), agent.prices())) {
             RunScope run = RunScope.nested(agent.name(), control, caller);
             caller.run().journal().append(
                     new JournalEvent.AgentCalled(caller.callId(), run.runId().value()));
@@ -100,10 +108,11 @@ public final class AgentRun<T> {
             return ended(agent, id, history.finished());
         }
         if (history.isPaused() && decisions.isEmpty()) {
-            return new RunResult.AwaitingDecision<>(id, history.pending(), history.usage());
+            return new RunResult.AwaitingDecision<>(
+                    id, history.pending(agent.store()), history.usage());
         }
-        try (RunControl control = RunControl.resumed(
-                agent.limits(), cancellation, history.modelCalls(), history.usage())) {
+        try (RunControl control = RunControl.resumed(agent.limits(), agent.prices(),
+                cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(history, agent.name(), control, agent.store(),
                     new EventSink(onEvent), agent.observer());
             AgentRun<T> agentRun = new AgentRun<>(agent, run);
@@ -114,10 +123,85 @@ public final class AgentRun<T> {
             if (changed && !allowChangedAgent) {
                 throw new ChangedAgentException(id);
             }
-            Map<String, ToolCallState> pending = checkDecisions(history, decisions, tools);
+            Checked checked = checkDecisions(history, decisions, tools, agent.store());
             return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
-                    toolbox, history, fingerprint, changed, decisions, pending));
+                    toolbox, history, fingerprint, changed, decisions, checked,
+                    allowChangedAgent));
         }
+    }
+
+    /**
+     * Continues a run that a call of another run started, such as a graph step. Shows what it is
+     * waiting for if there are no decisions, or returns its result if it has finished.
+     *
+     * @throws IllegalArgumentException if a decision doesn't match a pending call
+     * @throws ChangedAgentException if the agent has changed and that isn't allowed
+     */
+    static <T> RunResult<T> resumeNested(
+            AgentDefinition<T> agent,
+            RunId id,
+            List<Decision> decisions,
+            boolean allowChangedAgent,
+            CallScope caller) {
+        RunStore store = caller.run().journal().store();
+        RunHistory history = RunHistory.read(store, id);
+        if (history.finished() != null) {
+            return ended(agent, id, history.finished());
+        }
+        if (history.isPaused() && decisions.isEmpty()) {
+            return new RunResult.AwaitingDecision<>(id, history.pending(store), history.usage());
+        }
+        try (RunControl control = caller.run().control().childResumed(agent.limits(),
+                agent.prices(), history.modelCalls(), history.usage(), history.cost())) {
+            RunScope run = RunScope.nestedResumed(history, agent.name(), control, caller);
+            AgentRun<T> agentRun = new AgentRun<>(agent, run);
+            Toolbox tools = new Toolbox(agent, run);
+            String fingerprint = fingerprint(agent, tools);
+            boolean changed = !fingerprint.equals(history.fingerprint());
+            if (changed && !allowChangedAgent) {
+                throw new ChangedAgentException(id);
+            }
+            Checked checked = checkDecisions(history, decisions, tools, store);
+            return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
+                    toolbox, history, fingerprint, changed, decisions, checked,
+                    allowChangedAgent));
+        }
+    }
+
+    /**
+     * Checks decisions for a nested run without changing it, so that a mistake is found before
+     * the calling run writes anything.
+     *
+     * @throws IllegalArgumentException if a decision doesn't match a pending call
+     */
+    static void checkNestedDecisions(
+            AgentDefinition<?> agent, RunStore store, RunId id, List<Decision> decisions) {
+        RunHistory history = RunHistory.read(store, id);
+        RunContext context = new RunContext() {
+            @Override
+            public RunId runId() {
+                return id;
+            }
+
+            @Override
+            public String agentName() {
+                return agent.name();
+            }
+
+            @Override
+            public Cancellation cancellation() {
+                return new Cancellation();
+            }
+        };
+        checkDecisions(history, decisions, new Toolbox(agent, context), store);
+    }
+
+    /**
+     * The calls a nested run is waiting for, including those of the runs it called, or none if
+     * it isn't paused.
+     */
+    static List<PendingDecision> pendingIn(RunStore store, RunId id) {
+        return RunHistory.pendingIn(store, id);
     }
 
     /** Returns the result of a run that has already finished, as it was recorded. */
@@ -139,21 +223,39 @@ public final class AgentRun<T> {
                 agent.instructions(), tools.specs(), agent.output().requestSchemaJson());
     }
 
-    /** Returns the pending calls by call ID. */
-    private static Map<String, ToolCallState> checkDecisions(
-            RunHistory history, List<Decision> decisions, Toolbox tools) {
-        Map<String, ToolCallState> pending = new HashMap<>();
+    /**
+     * Checks that each decision answers a call that waits, in this run or in a run that one of
+     * its calls started, such as an agent used as a tool.
+     */
+    private static Checked checkDecisions(
+            RunHistory history, List<Decision> decisions, Toolbox tools, RunStore store) {
+        Map<String, ToolCallState> own = new HashMap<>();
+        // The calls that wait in nested runs, with the call of this run that started each run.
+        Map<String, ToolCallState> nested = new HashMap<>();
         for (ToolCallState state : history.turn().values()) {
             if (state.isAwaiting()) {
-                pending.put(state.callId(), state);
+                own.put(state.callId(), state);
+            } else if (!decisions.isEmpty() && state.output() == null
+                    && state.childRunId() != null) {
+                RunHistory.pendingIn(store, new RunId(state.childRunId()))
+                        .forEach(pending -> nested.put(pending.callId(), state));
             }
         }
         Set<String> decided = new HashSet<>();
+        Map<String, List<Decision>> forChildren = new LinkedHashMap<>();
+        Map<String, ToolCallState> starters = new HashMap<>();
         for (Decision decision : decisions) {
-            ToolCallState state = pending.get(decision.callId());
-            if (state == null || !decided.add(decision.callId())) {
-                throw new IllegalArgumentException("Call " + decision.callId() + " of run "
+            String callId = decision.callId();
+            ToolCallState state = own.containsKey(callId) ? own.get(callId) : nested.get(callId);
+            if (state == null || !decided.add(callId)) {
+                throw new IllegalArgumentException("Call " + callId + " of run "
                         + history.id() + " is not waiting for a decision, or has two");
+            }
+            if (!own.containsKey(callId)) {
+                forChildren.computeIfAbsent(state.childRunId(), id -> new ArrayList<>())
+                        .add(decision);
+                starters.put(state.childRunId(), state);
+                continue;
             }
             if (decision.outcome() == Decision.Outcome.ARGUMENTS_REPLACED) {
                 try {
@@ -164,8 +266,25 @@ public final class AgentRun<T> {
                 }
             }
         }
-        return pending;
+        forChildren.forEach((child, childDecisions) -> {
+            String tool = starters.get(child).call().name();
+            if (!(tools.find(tool) instanceof NestedRunTool nestedTool)) {
+                throw new IllegalArgumentException("Tool " + tool + " of run " + history.id()
+                        + " can no longer resume run " + child);
+            }
+            nestedTool.checkDecisions(store, new RunId(child), childDecisions);
+        });
+        return new Checked(own, forChildren);
     }
+
+    /**
+     * Decisions that were checked against a run's journal.
+     *
+     * @param own the calls of the run itself that wait, by call ID
+     * @param forChildren the decisions for runs that the run's calls started, by run ID
+     */
+    private record Checked(
+            Map<String, ToolCallState> own, Map<String, List<Decision>> forChildren) {}
 
     /**
      * Runs the segment and records how it ended.
@@ -237,7 +356,8 @@ public final class AgentRun<T> {
             String fingerprint,
             boolean changed,
             List<Decision> decisions,
-            Map<String, ToolCallState> pending) {
+            Checked checked,
+            boolean allowChangedAgent) {
         JournalEvent.Definition changedTo = changed
                 ? new JournalEvent.Definition(agent.instructions(), tools.specs(),
                         output.requestSchemaJson(), agent.maxOutputTokens())
@@ -246,12 +366,24 @@ public final class AgentRun<T> {
         recordTrace();
         run.events().runStarted(agent.name(), true);
         for (Decision decision : decisions) {
+            ToolCallState state = checked.own().get(decision.callId());
+            if (state == null) {
+                // The run that waits for it records it when it resumes.
+                continue;
+            }
             JournalEvent.DecisionMade made = new JournalEvent.DecisionMade(decision.callId(),
                     decision.outcome(), decision.decidedBy(), decision.reason(),
                     decision.argumentsJson());
             run.journal().append(made);
-            pending.get(decision.callId()).decided(made);
+            state.decided(made);
         }
+        Map<String, String> childRuns = new HashMap<>();
+        for (ToolCallState state : history.turn().values()) {
+            if (state.output() == null && state.childRunId() != null) {
+                childRuns.put(state.callId(), state.childRunId());
+            }
+        }
+        run.resumeChildren(childRuns, checked.forChildren(), allowChangedAgent);
         history.messages().forEach(conversation::add);
         ChatResponse response = history.response();
         if (response == null) {
@@ -319,8 +451,10 @@ public final class AgentRun<T> {
                 tools.specs(),
                 output.requestSchemaJson(),
                 agent.maxOutputTokens());
-        ChatResponse response = modelCaller.call(request, call, stream);
-        run.journal().append(new JournalEvent.ModelCallFinished(call.callId(), response));
+        ModelCaller.Answer answer = modelCaller.call(request, call, stream);
+        ChatResponse response = answer.response();
+        run.journal().append(
+                new JournalEvent.ModelCallFinished(call.callId(), response, answer.cost()));
         if (response.stopReason() != StopReason.COMPLETE
                 && response.stopReason() != StopReason.TOOL_CALLS) {
             // The run fails below, so nothing streamed for this call is final.
@@ -399,13 +533,21 @@ public final class AgentRun<T> {
                 case Plan.Wait wait -> waiting.add(state);
             }
         }
-        Iterator<ToolOutput> outputs =
-                new ToolRunner(agent, run, tools.names()).run(runnable).iterator();
+        ToolRunner runner = new ToolRunner(agent, run, tools.names());
+        Iterator<ToolOutput> outputs = runner.run(runnable).iterator();
+        List<PendingDecision> nestedPending = new ArrayList<>();
         for (ToolRequest request : runnable) {
-            results.put(request.call().id(), outputs.next());
+            ToolOutput output = outputs.next();
+            if (output == null) {
+                nestedPending.addAll(runner.waiting().get(request.scope().callId()));
+            } else {
+                results.put(request.call().id(), output);
+            }
         }
-        if (!waiting.isEmpty()) {
-            return new ToolRound(List.of(), requestDecisions(turn, waiting));
+        if (!waiting.isEmpty() || !nestedPending.isEmpty()) {
+            List<PendingDecision> pending = new ArrayList<>(requestDecisions(turn, waiting));
+            pending.addAll(nestedPending);
+            return new ToolRound(List.of(), pending);
         }
         List<Part> parts = new ArrayList<>();
         for (Part.ToolCall call : turn.message().toolCalls()) {
@@ -437,6 +579,12 @@ public final class AgentRun<T> {
                 case ARGUMENTS_REPLACED ->
                         new Plan.Run(withArguments(call, decision.argumentsJson()));
             };
+        }
+        if (state.startedArgumentsJson() != null
+                && tools.find(call.name()) instanceof NestedRunTool) {
+            // The call started a run of its own, whose journal says what it has done. If the
+            // call's start was saved but the run's wasn't, nothing ran in between.
+            return new Plan.Run(withArguments(call, state.startedArgumentsJson()));
         }
         if (state.startedArgumentsJson() != null) {
             // The tool was running when the run stopped, so its outcome is unknown.
@@ -489,7 +637,7 @@ public final class AgentRun<T> {
                 run.journal().append(new JournalEvent.DecisionRequested(state.callId(), reason));
                 state.awaiting(reason);
             }
-            PendingDecision decision = state.pending();
+            PendingDecision decision = state.pending(agent.name());
             run.events().decisionRequested(turn.callId(), decision);
             pending.add(decision);
         }
@@ -498,7 +646,7 @@ public final class AgentRun<T> {
 
     private RunResult<T> pause(List<PendingDecision> pending) {
         Usage usage = run.control().usage();
-        run.journal().append(new JournalEvent.RunPaused(usage));
+        run.journal().append(new JournalEvent.RunPaused(usage, run.control().runCost()));
         run.events().runFinished(RunStatus.AWAITING_DECISION);
         run.observation().segmentEnded(RunStatus.AWAITING_DECISION, usage, null);
         return new RunResult.AwaitingDecision<>(run.runId(), pending, usage);
@@ -548,7 +696,8 @@ public final class AgentRun<T> {
             return;
         }
         Usage usage = run.control().usage();
-        run.journal().append(new JournalEvent.RunFinished(status, outputJson, error, limit, usage));
+        run.journal().append(new JournalEvent.RunFinished(
+                status, outputJson, error, limit, usage, run.control().runCost()));
         run.events().runFinished(status);
         if (status != RunStatus.FAILED) {
             run.observation().segmentEnded(status, usage, null);

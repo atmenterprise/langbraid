@@ -1,0 +1,21 @@
+{
+  "format": "langbraid.run-graph",
+  "version": "0.1-draft",
+  "runId": "run-3",
+  "nodes": [
+    {
+      "id": "op-1",
+      "type": "model_call",
+      "label": "example-backup",
+      "status": "succeeded",
+      "fellBackFrom": [
+        "anthropic/example-first"
+      ],
+      "cost": {
+        "amount": 0.0135,
+        "currency": "USD"
+      }
+    }
+  ],
+  "edges": []
+}

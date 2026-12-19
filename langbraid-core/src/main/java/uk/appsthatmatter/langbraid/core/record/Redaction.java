@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.record;
 
 import java.util.Optional;
@@ -13,13 +16,15 @@ public interface Redaction {
     enum Field {
         INSTRUCTIONS, MESSAGE_TEXT, REASONING, TOOL_ARGUMENTS, TOOL_RESULT, OUTPUT, ERROR,
         /** Why a person rejected a tool call. */
-        DECISION_REASON
+        DECISION_REASON,
+        /** A graph's state, which is passed to and returned by its steps. */
+        STATE
     }
 
     /**
      * Returns why a value must be left out, or nothing to keep it. The reason is exported.
      *
-     * @param toolName the tool the value belongs to, or null
+     * @param toolName the tool the value belongs to, the graph node for {@code STATE}, or null
      */
     Optional<String> reasonToRedact(Field field, String toolName);
 }

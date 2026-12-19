@@ -7,6 +7,8 @@ Draft JSON Schemas (2020-12) from milestone M0. They become a public contract in
 | `run-record.schema.json` | The complete export of a run |
 | `run-event.schema.json` | One streamed event |
 | `run-graph.schema.json` | The calls in a run and what caused them |
+| `graph.schema.json` | A graph's definition: its nodes, edges, routes and parallel branches |
+| `server.openapi.json` | The HTTP API of `langbraid-server` (OpenAPI 3.1) |
 
 Rules for readers:
 
@@ -14,5 +16,18 @@ Rules for readers:
 - A captured value is `recorded`, `redacted` or `not_recorded`. Never treat the last two as empty.
 - A model call sent the instructions, the tools and the first `messageCount` messages. This works because a conversation is only ever appended to. If an attempt has `changedRequest`, it sent that instead.
 - `reasoning` is the model's own account, not verified evidence.
+- A graph's run has `run.graph`, and its operations are `step`s. It keeps `run.agent` with the graph's name and fingerprint, so readers of agent runs can still read it.
+- A step with `route` went to `next` because its route chose it from the step's `output`. Without `route`, `next` is the step's only edge.
 
 Files in `examples/` start with `valid-` or `invalid-`, and the build checks each against its schema.
+
+`tests/` reads run records with nothing but Python's standard library. [`run_record_causes.py`](tests/run_record_causes.py) explains why a run went the way it did, such as a rejected or interrupted tool, a reached limit, a model fallback or a route, and [`test_run_records.py`](tests/test_run_records.py) checks it against records that `RunRecordCasesTest` writes to `langbraid-test/target/run-records`:
+
+```sh
+mvn -pl langbraid-test -am test -Dtest=RunRecordCasesTest -Dsurefire.failIfNoSpecifiedTests=false
+python3 -m unittest discover -s spec/tests -v
+```
+
+[`streams/`](streams/README.md) has examples of event streams from the server, including interrupted ones and event types a client doesn't know. Every client must read them as their `.expected.json` files say.
+
+[`compat/v0.1.0/`](compat/v0.1.0) holds the schemas that LangBraid 0.1.0 published. The tests check the run records and run graphs they export, and every valid example, against them too, so that readers written for 0.1.0 can read what this version writes.

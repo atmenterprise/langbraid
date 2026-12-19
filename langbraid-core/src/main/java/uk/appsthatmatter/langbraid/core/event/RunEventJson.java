@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.event;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -45,6 +48,10 @@ public final class RunEventJson {
                     .put("reason", lowerCase(e.pending().reason()));
             case RunEvent.RunFinished e ->
                     json.put("type", "run_finished").put("status", lowerCase(e.status()));
+            case RunEvent.StepStarted e -> json.put("type", "step_started").put("node", e.node());
+            case RunEvent.StepFinished e -> json.put("type", "step_finished")
+                    .put("node", e.node())
+                    .put("next", e.next());
             default -> json.put("type", "custom");
         }
         return Json.write(json);

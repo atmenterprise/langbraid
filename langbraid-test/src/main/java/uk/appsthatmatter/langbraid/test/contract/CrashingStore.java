@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.test.contract;
 
 import java.util.List;
@@ -117,6 +120,16 @@ final class CrashingStore implements RunStore {
     /** The first run written, or null if nothing was saved. */
     synchronized RunId firstRun() {
         return firstRun == null || inner.read(firstRun).isEmpty() ? null : firstRun;
+    }
+
+    /** The entry being appended when the process crashed, or null if it hasn't. */
+    synchronized JournalEntry crashedEntry() {
+        return crashedEntry;
+    }
+
+    /** Whether the crash happened after saving its entry. */
+    synchronized boolean crashedAfterSaving() {
+        return crashed && when == When.AFTER_SAVING;
     }
 
     /** Whether the crash happened after saving the start of a tool, but before it ran. */

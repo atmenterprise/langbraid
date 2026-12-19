@@ -13,6 +13,68 @@ Agent<String> agent = Agent.builder("writer")
 
 `AutoConfiguredOpenTelemetrySdk` reads the standard `OTEL_*` environment variables, for example `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME`. Any other way of building an `OpenTelemetry` works too.
 
+## Setting up the SDK
+
+`langbraid-otel-setup` is an optional helper that sets up the SDK to send OTLP over gRPC or HTTP:
+
+```java
+try (OtlpTelemetry telemetry = OtlpTelemetry.builder()
+        .serviceName("orders")
+        .endpoint("https://collector.internal:4318")
+        .protocol(OtlpTelemetry.Protocol.HTTP)
+        .header("Authorization", "Bearer " + token)
+        .trustedCertificates(Path.of("/etc/ssl/collector-ca.pem"))
+        .sampleRatio(0.25)
+        .build()) {
+    Agent<String> agent = Agent.builder("writer")
+            .model(model)
+            .observer(telemetry.observer())
+            .build();
+}
+```
+
+**Configuration wins over code.** What the builder sets are defaults. The standard `OTEL_*` environment variables, and the matching `otel.*` system properties, take precedence. So operators can move telemetry to another endpoint, or add a second exporter with `OTEL_TRACES_EXPORTER=otlp,console`, without changing the application. Any other SDK setting can be passed with `property(...)`.
+
+- `clientCertificate(key, certificate)` sets up mutual TLS.
+- `alsoExportSpansTo(exporter)` adds any other `SpanExporter`.
+- `sampleRatio` keeps a share of new traces, and follows the caller's choice for traces that come from another process.
+- Closing the helper sends what is left.
+
+## Collectors
+
+The usual setup sends OTLP to an [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), whose configuration decides where it goes. [telemetry/](../../telemetry) has setups that CI tests:
+
+- Jaeger
+- Grafana Tempo with Prometheus
+- Grafana Cloud
+- one that removes prompt and tool content and sends to two destinations
+
+Adding a backend that takes OTLP needs only Collector configuration. LangBraid has no exporter for any vendor.
+
+## Across languages
+
+One trace can follow a request through other processes:
+
+| Hop | How the trace is passed on |
+|---|---|
+| Python client to server | The client sends `traceparent` if OpenTelemetry is installed. The server's `runContext` makes it the run's parent. |
+| Agent to MCP tool | `McpServers.callMeta` adds the trace to each tool call's `_meta`, as the MCP specification describes. |
+
+Each tool records its own spans only if it is instrumented.
+
+```java
+LangbraidServer.builder()
+        .runContext((request, segment) ->
+                TraceContext.extract(telemetry.openTelemetry(), request.headers()).wrap(segment))
+
+McpServers.builder()
+        .callMeta(() -> TraceContext.inject(telemetry.openTelemetry()))
+```
+
+[examples/telemetry](../../examples/telemetry) has a Python client and an instrumented Python MCP tool. `CrossLanguageTraceTest` checks that Jaeger shows them in one trace with the Java agent, each span under its caller.
+
+A resumed run normally starts a new trace. When the request that resumes it, such as a client's decision, carries a trace, the resumed segment joins that trace instead, and is still linked to the earlier segments.
+
 ## Traces
 
 | Span | Name | Parent |
@@ -26,7 +88,7 @@ Attribute names follow the OpenTelemetry GenAI conventions, such as `gen_ai.requ
 
 The tool call's span is current while the tool runs, so spans your own code creates inside a tool, such as HTTP or database calls, become its children.
 
-**Paused runs.** A run that waits for approval ends its span. Resuming starts a new trace, linked to the previous one, so no span stays open for days.
+**Paused runs.** A run that waits for approval ends its span. Resuming starts a new trace, linked to the previous one, so no span stays open for days. If the resuming request comes with a trace from another process, the segment joins that trace instead.
 
 ## Metrics
 

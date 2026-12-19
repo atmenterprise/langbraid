@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.run;
 
 /** Tokens used. {@code inputTokens} includes tokens read from or written to a cache. */

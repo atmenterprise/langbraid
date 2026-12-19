@@ -1,8 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.RunObserver;
@@ -24,6 +29,9 @@ final class RunScope implements RunContext {
     private final AtomicInteger calls;
     private final Map<String, ToolCallObservation> toolObservations = new ConcurrentHashMap<>();
     private volatile RunObservation observation = RunObservation.NONE;
+    private Map<String, String> childRuns = Map.of();
+    private final Map<String, List<Decision>> childDecisions = new ConcurrentHashMap<>();
+    private boolean allowChangedAgent;
 
     private RunScope(
             RunId id,
@@ -45,9 +53,8 @@ final class RunScope implements RunContext {
     }
 
     static RunScope root(
-            String agentName, RunControl control, RunStore store, EventSink sink,
+            RunId id, String agentName, RunControl control, RunStore store, EventSink sink,
             RunObserver observer) {
-        RunId id = RunId.random();
         return new RunScope(id, agentName, null, control, new RunJournal(store, id, 0), sink,
                 observer, 0);
     }
@@ -56,10 +63,37 @@ final class RunScope implements RunContext {
     static RunScope resumed(
             RunHistory history, String agentName, RunControl control, RunStore store,
             EventSink sink, RunObserver observer) {
-        RunId id = history.id();
-        return new RunScope(id, agentName, null, control,
-                new RunJournal(store, id, history.size()), sink, observer,
-                history.lastCallNumber());
+        return resumed(history.id(), history.size(), history.lastCallNumber(), agentName,
+                control, store, sink, observer);
+    }
+
+    /**
+     * Continues a run from where its journal ends.
+     *
+     * @param size how many entries the journal has
+     * @param lastCallNumber the highest call number the journal uses
+     */
+    static RunScope resumed(
+            RunId id, long size, int lastCallNumber, String agentName, RunControl control,
+            RunStore store, EventSink sink, RunObserver observer) {
+        return new RunScope(id, agentName, null, control, new RunJournal(store, id, size), sink,
+                observer, lastCallNumber);
+    }
+
+    /** Continues a run that a call of this one started, from where its journal ends. */
+    static RunScope nestedResumed(
+            RunHistory history, String agentName, RunControl control, CallScope caller) {
+        return nestedResumed(history.id(), history.size(), history.lastCallNumber(), agentName,
+                control, caller);
+    }
+
+    /** Continues a run that a call of this one started, from where its journal ends. */
+    static RunScope nestedResumed(RunId id, long size, int lastCallNumber, String name,
+            RunControl control, CallScope caller) {
+        RunScope parent = caller.run();
+        return new RunScope(id, name, caller, control,
+                new RunJournal(parent.journal.store(), id, size), parent.events.sink(),
+                parent.observer, lastCallNumber);
     }
 
     /**
@@ -129,6 +163,36 @@ final class RunScope implements RunContext {
 
     ToolCallObservation toolObservation(String callId) {
         return toolObservations.getOrDefault(callId, ToolCallObservation.NONE);
+    }
+
+    /**
+     * Prepares a resumed segment to resume the runs its unfinished tool calls started.
+     *
+     * @param runs the run each call started, by call ID
+     * @param decisions the decisions for those runs and the runs below them, by run ID
+     * @param allowChanged whether those runs may resume with a changed agent
+     */
+    void resumeChildren(
+            Map<String, String> runs, Map<String, List<Decision>> decisions,
+            boolean allowChanged) {
+        childRuns = Map.copyOf(runs);
+        childDecisions.putAll(decisions);
+        allowChangedAgent = allowChanged;
+    }
+
+    /** The run that a call started in an earlier segment, or null. */
+    String childRunOf(String callId) {
+        return childRuns.get(callId);
+    }
+
+    /** Hands over the decisions for a run that a call started, once. */
+    List<Decision> takeChildDecisions(String runId) {
+        List<Decision> decisions = childDecisions.remove(runId);
+        return decisions == null ? List.of() : decisions;
+    }
+
+    boolean allowsChangedAgent() {
+        return allowChangedAgent;
     }
 
     CallScope newCall() {

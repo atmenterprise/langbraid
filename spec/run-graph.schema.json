@@ -38,11 +38,11 @@
           },
           "type": {
             "type": "string",
-            "description": "model_call or tool_call. New types may be added."
+            "description": "model_call, tool_call or step. New types may be added."
           },
           "label": {
             "type": "string",
-            "description": "The model for a model call, or the tool for a tool call."
+            "description": "The model for a model call, the tool for a tool call, or the node for a step."
           },
           "status": {
             "type": "string",
@@ -51,6 +51,41 @@
           "childRunId": {
             "type": "string",
             "description": "The run started by this call, if it called another agent."
+          },
+          "fellBackFrom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For a model call, the models it left, as provider/model, oldest first."
+          },
+          "cost": {
+            "type": "object",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "description": "What a model call cost."
+          },
+          "next": {
+            "type": "string",
+            "description": "For a step, the node the graph went to next, or END."
+          },
+          "routeTargets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For a step whose route chose next, every target the route could have chosen."
           }
         }
       }

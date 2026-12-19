@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.event;
 
 import java.time.Instant;
@@ -37,7 +40,11 @@ public interface RunEvent {
     record Header(
             RunId runId, long sequence, Instant at, String callId, String parentCallId) {}
 
-    /** The run started, or resumed after a pause or crash. */
+    /**
+     * The run started, or resumed after a pause or crash.
+     *
+     * @param agentName the agent's name, or the graph's for a graph run
+     */
     record RunStarted(Header header, String agentName, boolean resumed) implements RunEvent {}
 
     /** Provisional text. It is final once {@link MessageCompleted} arrives for the same call. */
@@ -61,6 +68,16 @@ public interface RunEvent {
     record DecisionRequested(Header header, PendingDecision pending) implements RunEvent {}
 
     record RunFinished(Header header, RunStatus status) implements RunEvent {}
+
+    /** A graph step is about to run. Not sent if a person rejects it. */
+    record StepStarted(Header header, String node) implements RunEvent {}
+
+    /**
+     * A graph step returned a new state.
+     *
+     * @param next the node the graph goes to next, or {@code Graph.END}
+     */
+    record StepFinished(Header header, String node, String next) implements RunEvent {}
 
     /** How a run, or one segment of it, ended. */
     enum RunStatus { COMPLETED, AWAITING_DECISION, LIMIT_REACHED, CANCELLED, FAILED }

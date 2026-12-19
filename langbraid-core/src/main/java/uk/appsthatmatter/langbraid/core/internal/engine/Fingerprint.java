@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.nio.charset.StandardCharsets;
@@ -15,7 +18,12 @@ final class Fingerprint {
     private Fingerprint() {}
 
     static String of(String instructions, List<ToolSpec> tools, String outputSchemaJson) {
-        String content = Json.write(Arrays.asList(instructions, tools, outputSchemaJson));
+        return of(Arrays.asList(instructions, tools, outputSchemaJson));
+    }
+
+    /** Identifies anything that can be written as JSON. */
+    static String of(Object definition) {
+        String content = Json.write(definition);
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(content.getBytes(StandardCharsets.UTF_8));

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
@@ -24,6 +27,7 @@ public final class JournalCodec {
             Map.entry("model_call_started", JournalEvent.ModelCallStarted.class),
             Map.entry("model_attempt_started", JournalEvent.ModelAttemptStarted.class),
             Map.entry("model_attempt_failed", JournalEvent.ModelAttemptFailed.class),
+            Map.entry("model_fallback", JournalEvent.ModelFallback.class),
             Map.entry("model_call_finished", JournalEvent.ModelCallFinished.class),
             Map.entry("tool_requested", JournalEvent.ToolRequested.class),
             Map.entry("tool_started", JournalEvent.ToolStarted.class),
@@ -34,7 +38,12 @@ public final class JournalCodec {
             Map.entry("run_paused", JournalEvent.RunPaused.class),
             Map.entry("run_resumed", JournalEvent.RunResumed.class),
             Map.entry("decision_made", JournalEvent.DecisionMade.class),
-            Map.entry("trace_recorded", JournalEvent.TraceRecorded.class));
+            Map.entry("trace_recorded", JournalEvent.TraceRecorded.class),
+            Map.entry("graph_started", JournalEvent.GraphStarted.class),
+            Map.entry("step_requested", JournalEvent.StepRequested.class),
+            Map.entry("step_started", JournalEvent.StepStarted.class),
+            Map.entry("step_finished", JournalEvent.StepFinished.class),
+            Map.entry("step_failed", JournalEvent.StepFailed.class));
 
     private static final Map<Class<?>, String> NAMES = TYPES.entrySet().stream()
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.model;
 
 /** Why the model stopped. Tool calls may only be run after {@link #TOOL_CALLS}. */

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.test;
 
 import java.util.List;
@@ -41,6 +44,8 @@ final class Events implements Consumer<RunEvent> {
                     };
             case RunEvent.DecisionRequested e -> "decide " + e.pending().toolName();
             case RunEvent.RunFinished e -> "finished " + e.status();
+            case RunEvent.StepStarted e -> "step " + e.node();
+            case RunEvent.StepFinished e -> "step " + e.node() + " -> " + e.next();
             default -> "unknown";
         };
     }

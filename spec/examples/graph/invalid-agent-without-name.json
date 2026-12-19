@@ -1,0 +1,82 @@
+{
+  "format": "langbraid.graph",
+  "version": "0.1-draft",
+  "name": "review",
+  "start": "research",
+  "maxSteps": 12,
+  "nodes": [
+    {
+      "name": "research",
+      "kind": "parallel",
+      "effect": "read_only",
+      "branches": [
+        "web",
+        "docs"
+      ]
+    },
+    {
+      "name": "web",
+      "kind": "step",
+      "effect": "read_only"
+    },
+    {
+      "name": "docs",
+      "kind": "agent",
+      "effect": "read_only"
+    },
+    {
+      "name": "write",
+      "kind": "agent",
+      "effect": "side_effect",
+      "agent": "writer"
+    },
+    {
+      "name": "publish",
+      "kind": "step",
+      "effect": "side_effect",
+      "approvalRequired": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "research",
+      "to": "web",
+      "kind": "branch"
+    },
+    {
+      "from": "research",
+      "to": "docs",
+      "kind": "branch"
+    },
+    {
+      "from": "research",
+      "to": "write",
+      "kind": "edge"
+    },
+    {
+      "from": "web",
+      "to": "END",
+      "kind": "edge"
+    },
+    {
+      "from": "docs",
+      "to": "END",
+      "kind": "edge"
+    },
+    {
+      "from": "write",
+      "to": "write",
+      "kind": "route"
+    },
+    {
+      "from": "write",
+      "to": "publish",
+      "kind": "route"
+    },
+    {
+      "from": "publish",
+      "to": "END",
+      "kind": "edge"
+    }
+  ]
+}

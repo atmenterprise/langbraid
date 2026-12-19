@@ -1,0 +1,11 @@
+{
+  "description": "Event types a client doesn't know are passed on, and change nothing. Comments are skipped. The end event carries the run and has no ID.",
+  "events": [
+    {"id": "7", "type": "hologram_projected"},
+    {"id": "8", "type": "step_finished"},
+    {"id": null, "type": "end"}
+  ],
+  "lastEventId": "8",
+  "texts": {},
+  "end": {"status": "awaiting_decision"}
+}

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.List;
@@ -6,6 +9,7 @@ import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.Prices;
 import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.Limits;
@@ -26,6 +30,7 @@ public record AgentDefinition<T>(
         boolean sequentialTools,
         boolean holdText,
         Limits limits,
+        Prices prices,
         RetryPolicy retryPolicy,
         Prompts prompts,
         List<ModelInterceptor> modelInterceptors,

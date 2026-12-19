@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>uk.appsthatmatter.langbraid</groupId>
+        <artifactId>langbraid</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>langbraid-otel-setup</artifactId>
+    <name>LangBraid OpenTelemetry setup</name>
+    <description>An optional helper that sets up the OpenTelemetry SDK to send traces and metrics
+        over OTLP, honouring the standard OTEL_* settings. langbraid-otel itself needs only the
+        OpenTelemetry API.</description>
+
+    <properties>
+        <langbraid.module.name>uk.appsthatmatter.langbraid.otel.setup</langbraid.module.name>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-otel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-server</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-mcp</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

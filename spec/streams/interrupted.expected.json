@@ -1,0 +1,9 @@
+{
+  "description": "The connection dropped in the middle of event 10. A client must drop the partial event and reconnect after 9.",
+  "events": [
+    {"id": "9", "type": "tool_started"}
+  ],
+  "lastEventId": "9",
+  "texts": {},
+  "end": null
+}

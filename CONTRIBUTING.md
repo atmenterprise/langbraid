@@ -83,4 +83,11 @@ Update the guides in `docs/guides` and the README when you change behaviour that
 
 ## Licence
 
-LangBraid is licensed under the [GNU General Public License v3.0](LICENSE). By contributing, you agree that your contribution is licensed under the same terms.
+LangBraid is licensed under the [Apache License, Version 2.0](LICENSE). By contributing, you agree that your contribution is licensed under the same terms.
+
+Start every new Java file with this header:
+
+```java
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+```

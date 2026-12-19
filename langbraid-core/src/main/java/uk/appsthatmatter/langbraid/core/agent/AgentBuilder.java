@@ -1,6 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.agent;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -14,7 +18,9 @@ import uk.appsthatmatter.langbraid.core.internal.engine.ToolNames;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.Prices;
 import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.Limits;
@@ -44,6 +50,7 @@ public final class AgentBuilder<T> {
     private boolean sequentialTools;
     private boolean holdText;
     private Limits limits = Limits.defaults();
+    private Prices prices = Prices.none();
     private RetryPolicy retryPolicy = RetryPolicy.defaults();
     private Prompts prompts = Prompts.DEFAULTS;
     private final Set<String> approvalRequired = new LinkedHashSet<>();
@@ -67,6 +74,12 @@ public final class AgentBuilder<T> {
     /** Adds tools to any already added. */
     public AgentBuilder<T> tools(Tool... values) {
         tools.addAll(List.of(values));
+        return this;
+    }
+
+    /** Adds tools, for example those of an MCP server. */
+    public AgentBuilder<T> tools(Collection<? extends Tool> values) {
+        tools.addAll(List.copyOf(values));
         return this;
     }
 
@@ -111,6 +124,16 @@ public final class AgentBuilder<T> {
 
     public AgentBuilder<T> limits(Limits value) {
         limits = Objects.requireNonNull(value, "limits");
+        return this;
+    }
+
+    /**
+     * The prices of the models this agent calls, so that run records show what each call cost
+     * and a cost limit can be applied. An agent called by this one uses these prices unless it
+     * has its own.
+     */
+    public AgentBuilder<T> prices(Prices value) {
+        prices = Objects.requireNonNull(value, "prices");
         return this;
     }
 
@@ -173,6 +196,7 @@ public final class AgentBuilder<T> {
         }
         OutputFormat<T> output = outputFormat();
         checkTools(output);
+        checkPrices();
         return new Agent<>(new AgentDefinition<>(
                 name,
                 model,
@@ -185,6 +209,7 @@ public final class AgentBuilder<T> {
                 sequentialTools,
                 holdText,
                 limits,
+                prices,
                 retryPolicy,
                 prompts,
                 modelInterceptors,
@@ -219,6 +244,22 @@ public final class AgentBuilder<T> {
         if (needsTools && !model.info().supports(ModelInfo.Capability.TOOLS)) {
             throw new IllegalStateException("Agent " + name + " needs tools, but "
                     + model.info().model() + " does not support them");
+        }
+    }
+
+    /** A cost limit needs a price for every model the agent may call, fallbacks included. */
+    private void checkPrices() {
+        if (limits.maxCost() == null) {
+            return;
+        }
+        List<ChatModel> models = model instanceof FallbackModel fallback
+                ? fallback.models()
+                : List.of(model);
+        for (ChatModel each : models) {
+            if (prices.find(each.info()).isEmpty()) {
+                throw new IllegalArgumentException("Agent " + name + " has a cost limit, but no"
+                        + " price for model " + each.info().provider() + "/" + each.info().model());
+            }
         }
     }
 }

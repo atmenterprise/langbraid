@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.time.Instant;
@@ -69,6 +72,14 @@ final class RunEvents {
     void decisionRequested(String modelCallId, PendingDecision pending) {
         publish(pending.callId(), modelCallId,
                 header -> new RunEvent.DecisionRequested(header, pending));
+    }
+
+    void stepStarted(String callId, String node) {
+        publish(callId, parentCallId, header -> new RunEvent.StepStarted(header, node));
+    }
+
+    void stepFinished(String callId, String node, String next) {
+        publish(callId, parentCallId, header -> new RunEvent.StepFinished(header, node, next));
     }
 
     void runFinished(RunStatus status) {

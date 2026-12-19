@@ -1,0 +1,241 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "a95d7313-094d-491b-ad47-5138c0c24cbe",
+    "agent": {
+      "name": "article",
+      "fingerprint": "sha256:ab42c92efda4a1da1b110ae7669374f5a2817004b1c3584cd006271f5097de8b"
+    },
+    "graph": {
+      "name": "article"
+    },
+    "input": {
+      "state": "recorded",
+      "value": {
+        "topic": "t",
+        "notes": [],
+        "draft": "",
+        "drafts": 0
+      }
+    },
+    "status": "awaiting_decision",
+    "startedAt": "2026-12-19T00:33:03.474728Z",
+    "usage": {
+      "inputTokens": 20,
+      "outputTokens": 10
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": ""
+    },
+    "tools": [],
+    "messages": []
+  },
+  "operations": [
+    {
+      "id": "a95d7313-094d-491b-ad47-5138c0c24cbe/1",
+      "type": "step",
+      "status": "succeeded",
+      "startedAt": "2026-12-19T00:33:03.493088Z",
+      "node": "research",
+      "path": "0:research",
+      "effect": "read_only",
+      "input": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [],
+          "draft": "",
+          "drafts": 0
+        }
+      },
+      "endedAt": "2026-12-19T00:33:03.517325Z",
+      "output": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p",
+            "h"
+          ],
+          "draft": "",
+          "drafts": 0
+        }
+      }
+    },
+    {
+      "id": "a95d7313-094d-491b-ad47-5138c0c24cbe/2",
+      "type": "step",
+      "causedBy": [
+        "a95d7313-094d-491b-ad47-5138c0c24cbe/1"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-19T00:33:03.508747Z",
+      "node": "history",
+      "path": "0:research/history/0:history",
+      "effect": "read_only",
+      "input": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [],
+          "draft": "",
+          "drafts": 0
+        }
+      },
+      "endedAt": "2026-12-19T00:33:03.511739Z",
+      "next": "END",
+      "output": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "h"
+          ],
+          "draft": "",
+          "drafts": 0
+        }
+      }
+    },
+    {
+      "id": "a95d7313-094d-491b-ad47-5138c0c24cbe/3",
+      "type": "step",
+      "causedBy": [
+        "a95d7313-094d-491b-ad47-5138c0c24cbe/1"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-19T00:33:03.510165Z",
+      "node": "policy",
+      "path": "0:research/policy/0:policy",
+      "effect": "read_only",
+      "input": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [],
+          "draft": "",
+          "drafts": 0
+        }
+      },
+      "endedAt": "2026-12-19T00:33:03.513313Z",
+      "next": "END",
+      "output": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p"
+          ],
+          "draft": "",
+          "drafts": 0
+        }
+      }
+    },
+    {
+      "id": "a95d7313-094d-491b-ad47-5138c0c24cbe/4",
+      "type": "step",
+      "causedBy": [
+        "a95d7313-094d-491b-ad47-5138c0c24cbe/3",
+        "a95d7313-094d-491b-ad47-5138c0c24cbe/2"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-19T00:33:03.517660Z",
+      "node": "write",
+      "path": "1:write",
+      "effect": "read_only",
+      "input": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p",
+            "h"
+          ],
+          "draft": "",
+          "drafts": 0
+        }
+      },
+      "childRunId": "e1491330-d66d-434b-b5d4-b5dd7bc2e5fd",
+      "endedAt": "2026-12-19T00:33:03.565909Z",
+      "next": "write",
+      "output": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p",
+            "h"
+          ],
+          "draft": "A draft that was too long.",
+          "drafts": 1
+        }
+      }
+    },
+    {
+      "id": "a95d7313-094d-491b-ad47-5138c0c24cbe/5",
+      "type": "step",
+      "causedBy": [
+        "a95d7313-094d-491b-ad47-5138c0c24cbe/4"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-19T00:33:03.566125Z",
+      "node": "write",
+      "path": "2:write",
+      "effect": "read_only",
+      "input": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p",
+            "h"
+          ],
+          "draft": "A draft that was too long.",
+          "drafts": 1
+        }
+      },
+      "childRunId": "8cd241e8-b1b0-4b18-825c-10307d87a38f",
+      "endedAt": "2026-12-19T00:33:03.567248Z",
+      "next": "publish",
+      "output": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p",
+            "h"
+          ],
+          "draft": "short",
+          "drafts": 2
+        }
+      }
+    },
+    {
+      "id": "a95d7313-094d-491b-ad47-5138c0c24cbe/6",
+      "type": "step",
+      "causedBy": [
+        "a95d7313-094d-491b-ad47-5138c0c24cbe/5"
+      ],
+      "status": "awaiting_decision",
+      "startedAt": "2026-12-19T00:33:03.567403Z",
+      "node": "publish",
+      "path": "3:publish",
+      "effect": "side_effect",
+      "input": {
+        "state": "recorded",
+        "value": {
+          "topic": "t",
+          "notes": [
+            "p",
+            "h"
+          ],
+          "draft": "short",
+          "drafts": 2
+        }
+      }
+    }
+  ]
+}

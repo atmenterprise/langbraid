@@ -2,7 +2,7 @@
 
 Status: draft, 2026-12-14. Nothing is built yet.
 
-This document covers the goals and architecture. Release scope is in [v0.1.0](PLAN-v0.1.0.md) and [v0.2.0](PLAN-v0.2.0.md).
+This document covers the goals and architecture. Release scope is in [v0.1.0](PLAN-v0.1.0.md) and [v0.2.0](PLAN-v0.1.1.md).
 
 ## 1. What we are building
 
@@ -27,7 +27,7 @@ A developer creates an agent from a model, instructions and tools. Tools, model 
 ### Not goals for v0.1.0
 
 - A public graph API or support for other languages (both start in v0.2.0)
-- Vector stores, document loaders or a retrieval pipeline (search is a tool the application supplies)
+- Vector stores, document loaders or a retrieval pipeline (search is a tool the application supplies). [PLAN-v0.1.2.md](PLAN-v0.1.2.md) later adds small `Retriever` and `EmbeddingModel` interfaces and one pgvector adapter. Document loaders and adapters for many vector databases remain non-goals.
 - Image, audio or video generation
 - A managed cloud service, scheduler or user interface
 - Explanation reports, run search or audit retention (see section 4.7)
@@ -177,7 +177,7 @@ Plugin rules:
 
 Messages contain typed parts: text, image input, tool call, tool result, reasoning, and an opaque provider part. Any part a model produces can also carry provider data, such as a reasoning signature. Both are stored and returned unchanged to the provider that created them, and left out when a run moves to another provider.
 
-**A conversation is append-only.** Instructions, tools and earlier messages never change during a run. [Newer Claude models](M0-FINDINGS.md) can reject reasoning if anything before it was edited. Repairs and reminders are therefore added as new messages. Any future compaction must start a new conversation or drop the old reasoning.
+**A conversation is append-only.** Instructions, tools and earlier messages never change during a run. [Newer Claude models](M0-FINDINGS.md) can reject reasoning if anything before it was edited. Repairs and reminders are therefore added as new messages. Compaction therefore starts a new segment: a new conversation that begins with a journalled summary and drops the old reasoning. See [PLAN-v0.1.2.md](PLAN-v0.1.2.md#compaction-in-segments).
 
 `ModelInfo` reports capabilities such as tools, structured output and image input. An agent that needs a missing capability fails with a clear error and is never silently downgraded.
 
@@ -247,6 +247,8 @@ There are two related features:
 
 The graph API is an optional layer over the same agents, journal and approvals. Simple agents never need it. Possible routes are declared up front, so a graph can be validated and drawn before it runs.
 
+The graph API lives in `langbraid-core`, next to `Agent`, not in a separate module. A graph starts, pauses and resumes its agents' runs inside its own run, which needs the engine's internal types. It adds no dependencies. See the [graphs guide](../guides/graphs.md).
+
 ### 4.9 Polyglot architecture
 
 The Java runtime is the only implementation of the agent loop, journal and resume rules. Other languages connect to it:
@@ -289,7 +291,7 @@ Maven group ID and base Java package: `uk.appsthatmatter.langbraid`.
 
 | Module | Contents | Release |
 |---|---|---|
-| `langbraid-core` | Agent, loop, contracts, schemas, events, run record, timeline, in-memory store | v0.1.0 |
+| `langbraid-core` | Agent, loop, contracts, schemas, events, run record, timeline, in-memory store. Graph API from v0.2.0. | v0.1.0 |
 | `langbraid-test` | Scripted model, record/replay, contract tests | v0.1.0 |
 | `langbraid-anthropic` | Claude through `com.anthropic:anthropic-java` | v0.1.0 |
 | `langbraid-openai` | OpenAI through `com.openai:openai-java` | v0.1.0 |
@@ -300,9 +302,10 @@ Maven group ID and base Java package: `uk.appsthatmatter.langbraid`.
 | `langbraid-otel` | OpenTelemetry traces and metrics | v0.1.0 |
 | `langbraid-bom` | Matching versions of all modules | v0.1.0 |
 | `langbraid-examples` | Runnable examples, in `examples/`; not published | v0.1.0 |
-| `langbraid-graph` | Graph API | v0.2.0 |
 | `langbraid-mcp` | MCP tools, using the official Java SDK | v0.2.0 |
 | `langbraid-server` | HTTP and streaming API for other languages | v0.2.0 |
+| `langbraid-pgvector` | pgvector `Retriever` and a simple text and Markdown indexer | v0.1.2 plan |
+| `langbraid-bench` | Benchmarks and load tests; not published | v0.1.2 plan |
 | `clients/python` | Python client | v0.2.0 |
 | `clients/go`, `clients/rust` | Go and Rust clients | After v0.2.0 |
 | `langbraid-claude-code` | Optional local Claude Code runtime | Experimental, after v0.2.0 |
@@ -362,9 +365,10 @@ Recordings are scrubbed of credentials before they are saved. Application develo
 | Polyglot | JSON formats in `spec/` | Server, Python client, tools in Python, Go and Rust | Go and Rust clients |
 
 - [v0.1.0 plan](PLAN-v0.1.0.md): one dependable agent that can be observed
-- [v0.2.0 plan](PLAN-v0.2.0.md): many agents, from any language
+- [v0.2.0 plan](PLAN-v0.1.1.md): many agents, from any language
+- [v0.1.2 plan](PLAN-v0.1.2.md): agent-native at scale: context, skills, MCP, retrieval and memory
 
-After v0.2.0: Go and Rust clients, the Claude Code runtime if section 7 is cleared, the Spring Boot starter, and conversation storage with context compaction.
+After v0.2.0: Go and Rust clients, the Claude Code runtime if section 7 is cleared and the Spring Boot starter. Context compaction is planned in [PLAN-v0.1.2.md](PLAN-v0.1.2.md).
 
 ## 11. Main risks
 
@@ -381,10 +385,10 @@ After v0.2.0: Go and Rust clients, the Claude Code runtime if section 7 is clear
 
 ## 12. Open decisions
 
-The M0 decisions on JSON and provider SDKs are recorded in [M0-FINDINGS.md](M0-FINDINGS.md).
+The M0 decisions on JSON and provider SDKs are recorded in [M0-FINDINGS.md](M0-FINDINGS.md). The v0.2.0 M0 decisions on the server protocol, MCP and telemetry are recorded in [M0-FINDINGS-v0.2.0.md](M0-FINDINGS-v0.2.0.md).
 
 | Decision | Recommendation | Due |
 |---|---|---|
 | OpenTelemetry names | Follow the current GenAI conventions inside `langbraid-otel` only, as they are still changing | v0.1.0 M4 |
-| MCP revision | Start with 2026-07-28. The Java SDK supports it, but that API may still change. Confirm which older servers we need. | v0.2.0 |
-| Server protocol | Test whether A2A covers run, stream, approve and resume before designing our own | v0.2.0 M0 |
+| MCP revision | Start with 2026-07-28, through the Java SDK's `modern` client, and fall back to 2025-11-25. The Python, Go and Rust SDKs support both. Check before release whether the `modern` API has settled. | v0.2.0 |
+| Server protocol | **Decided:** an HTTP API of our own. A2A was tried and could not resume a stream, deduplicate a retried start or return a run record. An A2A adapter may follow later. | Done in v0.2.0 M0 |

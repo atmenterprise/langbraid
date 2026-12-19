@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.otel;
 
 import io.opentelemetry.api.OpenTelemetry;
@@ -49,7 +52,10 @@ final class ToolCallSpan implements ToolCallObservation {
 
     @Override
     public void ended(ToolOutput output, Throwable failure) {
-        String status = failure != null || output == null || output.error() ? "failed" : "succeeded";
+        // No output and no failure: the call waits for a decision in a nested run or step.
+        String status = failure != null || (output != null && output.error())
+                ? "failed"
+                : output == null ? "awaiting_decision" : "succeeded";
         span.setAttribute(Names.STATUS, status);
         if (output != null && content) {
             span.setAttribute(Names.TOOL_RESULT, output.content());

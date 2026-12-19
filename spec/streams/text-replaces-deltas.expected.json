@@ -1,0 +1,13 @@
+{
+  "description": "A text event replaces the deltas of its message, so text is never doubled.",
+  "events": [
+    {"id": "3", "type": "step_started"},
+    {"id": "3.1", "type": "text_delta"},
+    {"id": "3.2", "type": "text_delta"},
+    {"id": "4", "type": "text"},
+    {"id": "5", "type": "message_completed"}
+  ],
+  "lastEventId": "5",
+  "texts": {"child/1": "Two pots of tea"},
+  "end": null
+}

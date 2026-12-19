@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -231,7 +234,6 @@ class ApprovalTest {
         AgentBuilder<String> unknownTool =
                 Agent.builder("a").model(ScriptedModel.of()).requireApproval("missing");
         assertThrows(IllegalArgumentException.class, unknownTool::build);
-        assertThrows(IllegalStateException.class, () -> writer().asTool("Writes notes"));
     }
 
     @Test

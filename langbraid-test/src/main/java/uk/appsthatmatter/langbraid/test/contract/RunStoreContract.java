@@ -1,12 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.test.contract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,6 +31,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
+import uk.appsthatmatter.langbraid.core.agent.Graph;
+import uk.appsthatmatter.langbraid.core.agent.GraphBuilder;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
@@ -52,6 +62,7 @@ import uk.appsthatmatter.langbraid.test.ScriptedReply;
 public abstract class RunStoreContract {
 
     private static final String ANSWER = "Done";
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     /** Returns the store to test. It may be shared between tests: each uses its own runs. */
     protected abstract RunStore store();
@@ -249,6 +260,150 @@ public abstract class RunStoreContract {
         assertEquals(1, effects.keys("upsert").size(), effects.keys("upsert")::toString);
     }
 
+    static List<Arguments> graphCrashPoints() {
+        List<Arguments> points = new ArrayList<>();
+        for (GraphScenario scenario : GraphScenario.values()) {
+            for (CrashingStore.When when : CrashingStore.When.values()) {
+                points.add(Arguments.of(scenario, when));
+            }
+        }
+        return points;
+    }
+
+    /**
+     * Runs a graph with a loop and two parallel branches, one of which needs approval, and
+     * crashes at every append in turn, until a run completes without crashing.
+     */
+    @ParameterizedTest(name = "{0}, crash {1}")
+    @MethodSource("graphCrashPoints")
+    @Timeout(180)
+    void neverRepeatsASideEffectSilentlyInAGraph(GraphScenario scenario, CrashingStore.When when)
+            throws Exception {
+        int crashes = 0;
+        for (int crashAt = 0; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            GraphOutcome outcome = driveGraph(scenario, store, effects);
+            String at = scenario + ", crash at append " + crashAt + " " + when;
+            assertEquals(new Job("1", ROUNDS), outcome.result().output(), at);
+            assertTrue(effects.count("send") <= 1, at + ": sent " + effects.count("send"));
+            if (effects.count("send") == 0) {
+                assertTrue(outcome.unknownOutcomes() > 0, at + ": never sent, and nobody asked");
+            }
+            assertEquals(1, effects.keys("upsert").size(), at + ": " + effects.keys("upsert"));
+            assertTrue(effects.count("lookup") >= 1, at);
+            RunRecord record = scenario.graph(store, effects).runRecord(outcome.result().run());
+            assertTrue(record.toJson().contains("\"status\":\"completed\""), at);
+            if (!store.crashed()) {
+                break;
+            }
+            crashes++;
+        }
+        assertTrue(crashes > 10, "Too few crash points: " + crashes);
+    }
+
+    private static final int ROUNDS = 2;
+
+    /** The state of the graph in the crash tests. */
+    record Job(String id, int rounds) {}
+
+    /** @param unknownOutcomes how often a person was asked whether a step had taken effect */
+    private record GraphOutcome(RunResult.Completed<Job> result, int unknownOutcomes) {}
+
+    /** Runs the graph to completion, restarting the "process" after a crash. */
+    private static GraphOutcome driveGraph(
+            GraphScenario scenario, CrashingStore store, Effects effects)
+            throws InterruptedException {
+        RunId run = null;
+        int unknown = 0;
+        for (int restarts = 0; restarts < 3; restarts++) {
+            try {
+                Graph<Job> graph = scenario.graph(store.process(), effects);
+                RunResult<Job> result = run == null
+                        ? graph.run(new Job("1", 0))
+                        : graph.resume(run);
+                while (result instanceof RunResult.AwaitingDecision<Job> waiting) {
+                    List<Decision> decisions = new ArrayList<>();
+                    for (PendingDecision pending : waiting.pending()) {
+                        if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
+                            unknown++;
+                            decisions.add(pending.reject("tester", "it may have been sent"));
+                        } else {
+                            decisions.add(pending.approve("tester"));
+                        }
+                    }
+                    result = graph.resume(waiting.run(), decisions);
+                }
+                return new GraphOutcome((RunResult.Completed<Job>) result, unknown);
+            } catch (CrashingStore.Crash crash) {
+                effects.awaitSteps(store, scenario.quietSteps());
+                store.restart();
+                run = store.firstRun();
+            }
+        }
+        throw new AssertionError("The run did not complete after a crash");
+    }
+
+    /** The graphs that the crash tests run. */
+    enum GraphScenario {
+        /** Sending is a step of the graph that needs approval. */
+        STEPS,
+        /** Sending is a tool of an agent that needs approval, so the agent's run pauses. */
+        AGENT;
+
+        /** Steps that have no effect themselves. */
+        Set<String> quietSteps() {
+            return this == STEPS
+                    ? Set.of("fanout", "check")
+                    : Set.of("fanout", "check", "send");
+        }
+
+        /**
+         * Prepares, then looks up and sends at the same time, then checks in a loop. Only the
+         * sending branch needs approval.
+         */
+        Graph<Job> graph(RunStore store, Effects effects) {
+            GraphBuilder<Job> builder = Graph.builder("crash-test", Job.class)
+                    .step("prepare", ToolEffect.IDEMPOTENT, (job, context) -> {
+                        effects.record("upsert", context.idempotencyKey());
+                        return job;
+                    })
+                    .parallel("fanout", (before, branches) -> before, "lookup", "send")
+                    .step("lookup", ToolEffect.READ_ONLY, (job, context) -> {
+                        effects.record("lookup", context.idempotencyKey());
+                        return job;
+                    })
+                    .step("check", ToolEffect.READ_ONLY,
+                            job -> new Job(job.id(), job.rounds() + 1))
+                    .start("prepare")
+                    .edge("prepare", "fanout")
+                    .edge("lookup", Graph.END)
+                    .edge("send", Graph.END)
+                    .edge("fanout", "check")
+                    .route("check", job -> job.rounds() < ROUNDS ? "check" : Graph.END,
+                            "check", Graph.END)
+                    .maxSteps(20)
+                    .store(store);
+            if (this == STEPS) {
+                builder.step("send", ToolEffect.SIDE_EFFECT, (job, context) -> {
+                    effects.record("send", context.idempotencyKey());
+                    return job;
+                }).requireApproval("send");
+            } else {
+                Agent<String> sender = Agent.builder("sender")
+                        .model(ScriptedModel.byTurn(
+                                ScriptedReply.toolCalls(
+                                        ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}")),
+                                ScriptedReply.text(ANSWER)))
+                        .tools(effects.tool("send", ToolEffect.SIDE_EFFECT))
+                        .requireApproval("send")
+                        .build();
+                builder.agent("send", sender, Job::id, (job, answer) -> job);
+            }
+            return builder.build();
+        }
+    }
+
     /** @param unknownOutcomes how often a person was asked whether a tool had taken effect */
     private record Outcome(RunResult.Completed<String> result, int unknownOutcomes) {}
 
@@ -286,19 +441,80 @@ public abstract class RunStoreContract {
     /** The agents that the crash tests run. */
     enum Scenario {
         /** Read-only, idempotent and side-effect tools run together. */
-        PARALLEL_TOOLS(false),
+        PARALLEL_TOOLS,
         /** As above, but sending needs approval, so the run pauses and resumes. */
-        WITH_APPROVAL(true);
-
-        private final boolean approval;
-
-        Scenario(boolean approval) {
-            this.approval = approval;
-        }
+        WITH_APPROVAL,
+        /**
+         * Another agent, used as a tool, upserts and sends, and sending needs approval. The
+         * nested run pauses, and the calling run pauses with it.
+         */
+        NESTED,
+        /**
+         * A graph, used as a tool, upserts and then sends, and sending needs approval. The
+         * graph's run pauses, and the calling run pauses with it.
+         */
+        NESTED_GRAPH;
 
         Agent<String> agent(RunStore store, Effects effects) {
-            return RunStoreContract.agent(store, effects, approval);
+            return switch (this) {
+                case NESTED -> nestedAgent(store, effects);
+                case NESTED_GRAPH -> nestedGraphAgent(store, effects);
+                default -> RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
+            };
         }
+    }
+
+    /** The name of the agent that the nested scenario uses as a tool. */
+    private static final String WORKER = "worker";
+
+    private static Agent<String> nestedAgent(RunStore store, Effects effects) {
+        Agent<String> worker = Agent.builder(WORKER)
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("c", "upsert", "{\"id\":\"1\"}"),
+                                ScriptedReply.toolCall("d", "send", "{\"id\":\"1\"}")),
+                        ScriptedReply.text("Worker done")))
+                .tools(effects.tool("upsert", ToolEffect.IDEMPOTENT),
+                        effects.tool("send", ToolEffect.SIDE_EFFECT))
+                .requireApproval("send")
+                .store(store)
+                .build();
+        return Agent.builder("crash-test")
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                                ScriptedReply.toolCall("b", WORKER, "{\"input\":\"Go\"}")),
+                        ScriptedReply.text(ANSWER)))
+                .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
+                .store(store)
+                .build();
+    }
+
+    private static Agent<String> nestedGraphAgent(RunStore store, Effects effects) {
+        Graph<Item> worker = Graph.builder(WORKER, Item.class)
+                .step("upsert", ToolEffect.IDEMPOTENT, (item, context) -> {
+                    effects.record("upsert", context.idempotencyKey());
+                    return item;
+                })
+                .step("send", ToolEffect.SIDE_EFFECT, (item, context) -> {
+                    effects.record("send", context.idempotencyKey());
+                    return item;
+                })
+                .start("upsert")
+                .edge("upsert", "send")
+                .edge("send", Graph.END)
+                .requireApproval("send")
+                .store(store)
+                .build();
+        return Agent.builder("crash-test")
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                                ScriptedReply.toolCall("b", WORKER, "{\"id\":\"1\"}")),
+                        ScriptedReply.text(ANSWER)))
+                .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
+                .store(store)
+                .build();
     }
 
     private static Agent<String> approvalAgent(RunStore store, Effects effects) {
@@ -347,8 +563,74 @@ public abstract class RunStoreContract {
             return Set.copyOf(calls.getOrDefault(tool, List.of()));
         }
 
+        void record(String name, String key) {
+            calls.computeIfAbsent(name, k -> new CopyOnWriteArrayList<>()).add(key);
+        }
+
         private int total() {
             return calls.values().stream().mapToInt(List::size).sum();
+        }
+
+        /**
+         * Waits for the graph's steps and its agents' tools that started before the crash, as a
+         * dying process would have run them.
+         */
+        void awaitSteps(CrashingStore store, Set<String> quiet) throws InterruptedException {
+            RunId run = store.firstRun();
+            long expected = run == null ? 0 : starts(store, run, quiet);
+            JournalEntry crashed = store.crashedEntry();
+            if (store.crashedAfterSaving() && crashed != null
+                    && hasEffect(store, run, crashed, quiet)) {
+                expected--;
+            }
+            long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (total() < expected && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+        }
+
+        /** Counts the starts of steps and tools that have an effect, in a run and its children. */
+        private static long starts(RunStore store, RunId run, Set<String> quiet) {
+            Map<String, String> nodes = new HashMap<>();
+            long count = 0;
+            for (JournalEntry entry : store.read(run)) {
+                JsonNode data = data(entry);
+                switch (entry.type()) {
+                    case "step_requested" -> nodes.put(
+                            data.path("callId").asText(), data.path("node").asText());
+                    case "step_started" -> count += quiet.contains(
+                            nodes.get(data.path("callId").asText())) ? 0 : 1;
+                    case "tool_started" -> count++;
+                    case "agent_called" -> count += starts(
+                            store, new RunId(data.path("childRunId").asText()), quiet);
+                    default -> { }
+                }
+            }
+            return count;
+        }
+
+        private static boolean hasEffect(
+                RunStore store, RunId run, JournalEntry crashed, Set<String> quiet) {
+            if (crashed.type().equals("tool_started")) {
+                return true;
+            }
+            if (!crashed.type().equals("step_started")) {
+                return false;
+            }
+            String callId = data(crashed).path("callId").asText();
+            return store.read(run).stream()
+                    .filter(entry -> entry.type().equals("step_requested"))
+                    .map(Effects::data)
+                    .filter(data -> data.path("callId").asText().equals(callId))
+                    .noneMatch(data -> quiet.contains(data.path("node").asText()));
+        }
+
+        private static JsonNode data(JournalEntry entry) {
+            try {
+                return JSON.readTree(entry.dataJson());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
 
         /**
@@ -357,15 +639,54 @@ public abstract class RunStoreContract {
          */
         void awaitTools(CrashingStore store) throws InterruptedException {
             RunId run = store.firstRun();
-            long starts = run == null ? 0 : store.read(run).stream()
-                    .filter(entry -> entry.type().equals("tool_started"))
-                    .count();
-            long expected = starts - (store.crashedBeforeToolRan() ? 1 : 0);
+            long starts = run == null ? 0 : toolStarts(store, run);
+            boolean savedButNotRun = store.crashedBeforeToolRan()
+                    && !WORKER.equals(toolName(store, store.crashedEntry()))
+                    // A step of a graph used as a tool.
+                    || store.crashedAfterSaving()
+                    && store.crashedEntry().type().equals("step_started");
+            long expected = starts - (savedButNotRun ? 1 : 0);
             long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
             while (total() < expected && System.nanoTime() < deadline) {
                 Thread.sleep(1);
             }
         }
+    }
+
+    /**
+     * Counts the starts of tools that count their calls, in a run and the runs its calls
+     * started. An agent used as a tool counts nothing itself.
+     */
+    private static long toolStarts(RunStore store, RunId run) {
+        Map<String, String> names = new HashMap<>();
+        long count = 0;
+        for (JournalEntry entry : store.read(run)) {
+            JsonNode data = Effects.data(entry);
+            String callId = data.path("callId").asText();
+            switch (entry.type()) {
+                case "tool_requested" -> names.put(callId, data.path("call").path("name").asText());
+                case "tool_started" -> count += WORKER.equals(names.get(callId)) ? 0 : 1;
+                // Every step of the graph used as a tool counts its calls.
+                case "step_started" -> count++;
+                case "agent_called" ->
+                        count += toolStarts(store, new RunId(data.path("childRunId").asText()));
+                default -> { }
+            }
+        }
+        return count;
+    }
+
+    /** The tool that a tool start belongs to, found in the run of its call. */
+    private static String toolName(RunStore store, JournalEntry started) {
+        String callId = Effects.data(started).path("callId").asText();
+        RunId run = new RunId(callId.substring(0, callId.lastIndexOf('/')));
+        return store.read(run).stream()
+                .filter(entry -> entry.type().equals("tool_requested"))
+                .map(Effects::data)
+                .filter(data -> data.path("callId").asText().equals(callId))
+                .map(data -> data.path("call").path("name").asText())
+                .findFirst()
+                .orElse(null);
     }
 
     private static JournalEntry entry(long sequence, String text) {

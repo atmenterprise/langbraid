@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.test;
 
 import java.util.ArrayList;
@@ -32,7 +35,11 @@ public final class ScriptedModel implements ChatModel {
 
     private ScriptedModel(
             Set<ModelInfo.Capability> capabilities, List<ScriptedReply> replies, boolean byTurn) {
-        this.info = new ModelInfo("test", MODEL_NAME, capabilities);
+        this(new ModelInfo("test", MODEL_NAME, capabilities), replies, byTurn);
+    }
+
+    private ScriptedModel(ModelInfo info, List<ScriptedReply> replies, boolean byTurn) {
+        this.info = info;
         this.replies = List.copyOf(replies);
         this.byTurn = byTurn;
     }
@@ -53,7 +60,17 @@ public final class ScriptedModel implements ChatModel {
 
     /** Creates a model with the same replies, limited to these capabilities. */
     public ScriptedModel withCapabilities(ModelInfo.Capability... capabilities) {
-        return new ScriptedModel(Set.of(capabilities), replies, byTurn);
+        return new ScriptedModel(
+                new ModelInfo(info.provider(), info.model(), Set.of(capabilities)), replies, byTurn);
+    }
+
+    /**
+     * Creates a model with the same replies under another name, for example to tell a fallback
+     * model from the first. Its responses carry the new model name.
+     */
+    public ScriptedModel withName(String provider, String model) {
+        return new ScriptedModel(
+                new ModelInfo(provider, model, info.capabilities()), replies, byTurn);
     }
 
     @Override
@@ -65,7 +82,11 @@ public final class ScriptedModel implements ChatModel {
     @Override
     public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
             throws ModelException {
-        return nextReply(request).respond(request, onDelta);
+        ChatResponse response = nextReply(request).respond(request, onDelta);
+        return response.model().equals(info.model())
+                ? response
+                : new ChatResponse(
+                        response.message(), response.stopReason(), response.usage(), info.model());
     }
 
     /** Every request so far, oldest first. */

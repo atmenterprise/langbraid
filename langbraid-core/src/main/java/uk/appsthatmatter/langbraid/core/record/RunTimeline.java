@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.core.record;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -35,8 +38,15 @@ public final class RunTimeline {
 
     private void writeRun() {
         JsonNode run = record.path("run");
-        line("Run %s by %s: %s%s, %s", text(run, "id"), text(run.path("agent"), "name"),
-                text(run, "status"), duration(run), usage(run.path("usage")));
+        String by = run.has("graph")
+                ? "graph " + text(run.path("graph"), "name")
+                : text(run.path("agent"), "name");
+        line("Run %s by %s: %s%s, %s%s", text(run, "id"), by,
+                text(run, "status"), duration(run), usage(run.path("usage")),
+                run.has("cost") ? ", " + cost(run.path("cost")) : "");
+        if (run.has("input")) {
+            detail("input", value(run.path("input")));
+        }
     }
 
     private void writeOperation(JsonNode operation) {
@@ -46,6 +56,7 @@ public final class RunTimeline {
             case "model_call" -> "model " + text(operation, "provider")
                     + "/" + text(operation, "model");
             case "tool_call" -> "tool " + text(operation, "tool");
+            case "step" -> "step " + text(operation, "node");
             default -> text(operation, "type");
         };
         line("%n#%d +%s %s: %s%s%s", number, seconds(start, text(operation, "startedAt")), title,
@@ -53,7 +64,40 @@ public final class RunTimeline {
         switch (text(operation, "type")) {
             case "model_call" -> writeModelCall(operation);
             case "tool_call" -> writeToolCall(operation);
+            case "step" -> writeStep(operation);
             default -> { }
+        }
+    }
+
+    private void writeStep(JsonNode step) {
+        JsonNode decision = step.path("decision");
+        if (decision.has("originalInput")) {
+            detail("asked", value(decision.path("originalInput")));
+        }
+        detail("input", value(step.path("input")));
+        writeDecisionReason(step);
+        if (!decision.isMissingNode()) {
+            writeDecision(decision);
+        }
+        if (step.has("childRunId")) {
+            detail("run", text(step, "childRunId")
+                    + (text(step, "status").equals("awaiting_decision")
+                            ? ", which waits for a decision"
+                            : ""));
+        }
+        if (step.has("output")) {
+            detail("output", value(step.path("output")));
+        }
+        if (step.has("route")) {
+            List<String> targets = new ArrayList<>();
+            step.path("route").path("targets").forEach(target -> targets.add(target.asText()));
+            detail("routed", "to " + text(step, "next") + " from the output, of "
+                    + String.join(", ", targets));
+        } else if (step.has("next")) {
+            detail("next", text(step, "next"));
+        }
+        if (step.has("error")) {
+            detail("error", value(step.path("error")));
         }
     }
 
@@ -62,6 +106,10 @@ public final class RunTimeline {
         int number = 0;
         for (JsonNode attempt : call.path("attempts")) {
             number++;
+            if (attempt.has("model")) {
+                detail("attempt " + number, "sent to fallback "
+                        + text(attempt, "provider") + "/" + text(attempt, "model"));
+            }
             if (attempt.has("changedRequest")) {
                 detail("attempt " + number, "an interceptor changed the request");
             }
@@ -69,10 +117,20 @@ public final class RunTimeline {
                 detail("attempt " + number, "failed: " + value(attempt.path("error")));
             }
         }
+        for (JsonNode fallback : call.path("fallbacks")) {
+            detail("fell back", "from " + model(fallback.path("from")) + " to "
+                    + model(fallback.path("to")) + ": " + value(fallback.path("reason")));
+        }
         if (!call.has("responseMessage")) {
             return;
         }
         detail("stopped", text(call, "stopReason") + ", " + usage(call.path("usage")));
+        if (call.has("cost")) {
+            JsonNode cost = call.path("cost");
+            detail("cost", cost(cost) + " at " + decimal(cost.path("inputPerMillionTokens"))
+                    + " in and " + decimal(cost.path("outputPerMillionTokens"))
+                    + " out per million tokens");
+        }
         JsonNode message = record.path("conversation").path("messages")
                 .path(call.path("responseMessage").asInt());
         for (JsonNode part : message.path("parts")) {
@@ -92,14 +150,15 @@ public final class RunTimeline {
             detail("asked", value(decision.path("originalArguments")));
         }
         detail("arguments", value(call.path("arguments")));
+        writeDecisionReason(call);
         if (!decision.isMissingNode()) {
-            String reason = decision.has("reason") ? ": " + value(decision.path("reason")) : "";
-            detail("decision", text(decision, "outcome").replace('_', ' ') + " by "
-                    + text(decision, "decidedBy") + " at +"
-                    + seconds(start, text(decision, "decidedAt")) + reason);
+            writeDecision(decision);
         }
         if (call.has("childRunId")) {
-            detail("run", text(call, "childRunId"));
+            detail("run", text(call, "childRunId")
+                    + (text(call, "status").equals("awaiting_decision")
+                            ? ", which waits for a decision"
+                            : ""));
         }
         if (call.has("result")) {
             detail("result", value(call.path("result")));
@@ -109,12 +168,26 @@ public final class RunTimeline {
         }
     }
 
+    /** Says why a call waits, or waited, for a person. */
+    private void writeDecisionReason(JsonNode operation) {
+        if (text(operation, "decisionReason").equals("outcome_unknown")) {
+            detail("unknown", "the run stopped while this ran, so its outcome is unknown");
+        }
+    }
+
+    private void writeDecision(JsonNode decision) {
+        String reason = decision.has("reason") ? ": " + value(decision.path("reason")) : "";
+        detail("decision", text(decision, "outcome").replace('_', ' ') + " by "
+                + text(decision, "decidedBy") + " at +"
+                + seconds(start, text(decision, "decidedAt")) + reason);
+    }
+
     private void writeOutcome() {
         JsonNode run = record.path("run");
         JsonNode limit = run.path("limit");
         out.append(System.lineSeparator());
         if (run.has("output")) {
-            line("Answer: %s", value(run.path("output")));
+            line(run.has("graph") ? "Final state: %s" : "Answer: %s", value(run.path("output")));
         }
         if (run.has("error")) {
             line("Error: %s", value(run.path("error")));
@@ -156,6 +229,18 @@ public final class RunTimeline {
         return shown.length() <= MAX_VALUE_LENGTH
                 ? shown
                 : shown.substring(0, MAX_VALUE_LENGTH) + "... (" + shown.length() + " characters)";
+    }
+
+    private static String model(JsonNode model) {
+        return text(model, "provider") + "/" + text(model, "model");
+    }
+
+    private static String cost(JsonNode cost) {
+        return decimal(cost.path("amount")) + " " + text(cost, "currency");
+    }
+
+    private static String decimal(JsonNode number) {
+        return number.decimalValue().toPlainString();
     }
 
     private static String usage(JsonNode usage) {

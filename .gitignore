@@ -1,2 +1,4 @@
 /.idea
 target/
+/examples/mcp-tools/go/bin/
+__pycache__/

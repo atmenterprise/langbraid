@@ -28,6 +28,8 @@ RunResult<String> result = agent.run("Write a note about archiving", event -> {
 | `ToolFinished` | A tool finished: `SUCCEEDED`, `FAILED` or `REJECTED` |
 | `DecisionRequested` | A tool call is waiting for a person. The run pauses once the other tools finish |
 | `RunFinished` | The run ended: `COMPLETED`, `AWAITING_DECISION`, `LIMIT_REACHED`, `CANCELLED` or `FAILED` |
+| `StepStarted` | A [graph](graphs.md) node is about to run |
+| `StepFinished` | A graph node returned a new state, and `next()` says where the graph goes |
 
 Every event has a header with the run ID, a sequence number, a time, the ID of the call it is about and the ID of the call that contains it. Use the call ID to keep the output of different model calls apart.
 

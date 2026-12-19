@@ -21,8 +21,8 @@
 
     <licenses>
         <license>
-            <name>GNU General Public License v3.0</name>
-            <url>https://www.gnu.org/licenses/gpl-3.0.txt</url>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
             <distribution>repo</distribution>
         </license>
     </licenses>
@@ -60,6 +60,9 @@
         <module>langbraid-huggingface</module>
         <module>langbraid-postgres</module>
         <module>langbraid-otel</module>
+        <module>langbraid-otel-setup</module>
+        <module>langbraid-mcp</module>
+        <module>langbraid-server</module>
         <module>examples</module>
     </modules>
 
@@ -83,6 +86,7 @@
         <postgresql.version>42.7.15</postgresql.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <opentelemetry.version>1.69.0</opentelemetry.version>
+        <mcp.version>2.2.1</mcp.version>
     </properties>
 
     <dependencyManagement>
@@ -159,6 +163,31 @@
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-otel</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-otel-setup</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-mcp</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-server</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.modelcontextprotocol.sdk</groupId>
+                <artifactId>mcp-core</artifactId>
+                <version>${mcp.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.modelcontextprotocol.sdk</groupId>
+                <artifactId>mcp-json-jackson2</artifactId>
+                <version>${mcp.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.postgresql</groupId>

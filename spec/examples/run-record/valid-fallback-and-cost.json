@@ -1,0 +1,121 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "run-3",
+    "agent": {
+      "name": "researcher",
+      "fingerprint": "sha256:7c21"
+    },
+    "status": "completed",
+    "startedAt": "2026-12-14T10:00:00Z",
+    "endedAt": "2026-12-14T10:00:04Z",
+    "output": {
+      "state": "recorded",
+      "value": "Three sources agree."
+    },
+    "usage": {
+      "inputTokens": 1200,
+      "outputTokens": 300
+    },
+    "cost": {
+      "currency": "USD",
+      "amount": 0.0135
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": "Answer briefly."
+    },
+    "tools": [],
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Do the sources agree?"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Three sources agree."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "op-1",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-14T10:00:00Z",
+      "endedAt": "2026-12-14T10:00:04Z",
+      "provider": "openai",
+      "model": "example-backup",
+      "request": {
+        "messageCount": 1,
+        "maxOutputTokens": 1000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-14T10:00:00Z",
+          "endedAt": "2026-12-14T10:00:01Z",
+          "outcome": "failed",
+          "error": {
+            "state": "recorded",
+            "value": "529 overloaded"
+          }
+        },
+        {
+          "startedAt": "2026-12-14T10:00:01Z",
+          "endedAt": "2026-12-14T10:00:04Z",
+          "outcome": "succeeded",
+          "provider": "openai",
+          "model": "example-backup"
+        }
+      ],
+      "fallbacks": [
+        {
+          "at": "2026-12-14T10:00:01Z",
+          "from": {
+            "provider": "anthropic",
+            "model": "example-first"
+          },
+          "to": {
+            "provider": "openai",
+            "model": "example-backup"
+          },
+          "reason": {
+            "state": "recorded",
+            "value": "529 overloaded"
+          }
+        }
+      ],
+      "cost": {
+        "currency": "USD",
+        "amount": 0.0135,
+        "inputPerMillionTokens": 7.5,
+        "outputPerMillionTokens": 15
+      },
+      "responseMessage": 1,
+      "stopReason": "complete",
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 300
+      }
+    }
+  ]
+}

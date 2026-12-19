@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
 package uk.appsthatmatter.langbraid.otel;
 
 import io.opentelemetry.api.OpenTelemetry;
@@ -81,7 +84,9 @@ public final class OpenTelemetryObserver implements RunObserver {
                 .setAttribute(Names.RESUMED, segment.isResumed());
         if (segment.parent() instanceof ToolCallSpan parent) {
             builder.setParent(Context.current().with(parent.span()));
-        } else if (segment.isResumed()) {
+        } else if (segment.isResumed() && !Span.current().getSpanContext().isRemote()) {
+            // A resumed run starts a new trace, unless another process, such as a client
+            // that sent a decision, made its own trace current.
             builder.setNoParent();
         }
         for (TraceRef earlier : segment.earlier()) {

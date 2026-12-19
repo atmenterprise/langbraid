@@ -1,0 +1,22 @@
+: A client saw two deltas, lost its connection and reconnected after 3.2. By then the message had
+: completed, so the server sent its whole text instead of the remaining deltas.
+id: 3
+event: step_started
+data: {"version":"0.1-draft","id":"3","runId":"5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f","sequence":1,"at":"2026-12-19T10:00:00Z","operationId":"1","type":"step_started","node":"draft"}
+
+id: 3.1
+event: text_delta
+data: {"version":"0.1-draft","id":"3.1","runId":"child","sequence":2,"at":"2026-12-19T10:00:01Z","operationId":"1","type":"text_delta","text":"Two "}
+
+id: 3.2
+event: text_delta
+data: {"version":"0.1-draft","id":"3.2","runId":"child","sequence":3,"at":"2026-12-19T10:00:01Z","operationId":"1","type":"text_delta","text":"pots "}
+
+id: 4
+event: text
+data: {"version":"0.1-draft","id":"4","runId":"child","sequence":5,"at":"2026-12-19T10:00:02Z","operationId":"1","type":"text","text":"Two pots of tea"}
+
+id: 5
+event: message_completed
+data: {"version":"0.1-draft","id":"5","runId":"child","sequence":5,"at":"2026-12-19T10:00:02Z","operationId":"1","type":"message_completed","messageIndex":1}
+
