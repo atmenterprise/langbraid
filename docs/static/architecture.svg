@@ -2,7 +2,7 @@
 <title id="title">How LangBraid connects</title>
 <desc id="desc">Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls five model providers through their own SDKs, calls tools and MCP servers, will retrieve from knowledge stores, writes its journal to PostgreSQL or memory, sends OpenTelemetry traces, and is tested with scripted and recorded models.</desc>
 <style>
-.bg{fill:#faf8f4}
+.bg{fill:#ffffff}
 .bx{fill:#ffffff;stroke:#2b2a28;stroke-width:1.5}
 .pl{stroke-dasharray:6 5}
 .lb{fill:#fff0e2;stroke:#e8711a;stroke-width:2.5}
@@ -15,15 +15,6 @@ text{font-family:"Red Hat Text",-apple-system,"Segoe UI",Helvetica,Arial,sans-se
 .s{font-size:13px;fill:#5b5853}
 .c{font-weight:600;font-size:13px;fill:#161514}
 .al{font-weight:600;font-size:12.5px;fill:#e8711a}
-@media (prefers-color-scheme:dark){
-.bg{fill:#111111}
-.bx,.ch{fill:#1c1c1c;stroke:#d6d1c7}
-.lb{fill:#2b1a0b}
-.ar{stroke:#d6d1c7}
-.ah{fill:#d6d1c7}
-.t,.tl,.c{fill:#f3f0ea}
-.s{fill:#aaa59c}
-}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
 <rect class="bg" width="1200" height="620" rx="12"/>
