@@ -5,9 +5,12 @@ package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
@@ -25,6 +28,7 @@ final class ToolRunner {
     private final AgentDefinition<?> agent;
     private final RunScope run;
     private final List<String> toolNames;
+    private final Map<String, List<PendingDecision>> waiting = new ConcurrentHashMap<>();
 
     ToolRunner(AgentDefinition<?> agent, RunScope run, List<String> toolNames) {
         this.agent = agent;
@@ -33,7 +37,15 @@ final class ToolRunner {
     }
 
     /**
-     * Returns the outputs in the order of the requests.
+     * The calls whose nested runs paused for a decision, by call ID, with what they wait for.
+     * Their outputs are null.
+     */
+    Map<String, List<PendingDecision>> waiting() {
+        return waiting;
+    }
+
+    /**
+     * Returns the outputs in the order of the requests, with null for a call that is waiting.
      *
      * <p>If the run is stopped, running tools are interrupted but not waited for. The journal
      * then shows that they started and not how they ended.
@@ -97,6 +109,10 @@ final class ToolRunner {
                     ? ToolOutput.error(
                             agent.prompts().unknownTool(request.call().name(), toolNames))
                     : callTool(request);
+        } catch (NestedRunWaiting e) {
+            // The call isn't finished: it continues when the run resumes.
+            waiting.put(callId, e.pending());
+            return null;
         } catch (FatalToolException e) {
             failure = e;
             finish(request, ToolOutput.error(String.valueOf(e.getMessage())));
@@ -106,6 +122,7 @@ final class ToolRunner {
             throw e;
         } finally {
             current.close();
+            // A call that waits ends this segment's span without an output.
             observed.ended(output, failure);
             run.toolCallEnded(callId);
         }
@@ -122,7 +139,7 @@ final class ToolRunner {
             return Objects.requireNonNull(output, "the tool returned nothing");
         } catch (InvalidJsonException e) {
             return ToolOutput.error(agent.prompts().invalidArguments(e.getMessage()));
-        } catch (FatalToolException | RunStopped e) {
+        } catch (FatalToolException | RunStopped | NestedRunWaiting e) {
             throw e;
         } catch (Exception e) {
             // An interrupted tool usually throws, which is not a failure of the tool.

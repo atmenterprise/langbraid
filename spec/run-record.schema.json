@@ -115,7 +115,8 @@
               "type": "string"
             },
             "allowed": {
-              "type": "number"
+              "type": "number",
+              "description": "For cost, in the currency of the prices. For duration, in milliseconds."
             },
             "used": {
               "type": "number"
@@ -124,6 +125,10 @@
         },
         "usage": {
           "$ref": "#/$defs/usage"
+        },
+        "cost": {
+          "$ref": "#/$defs/cost",
+          "description": "What the run's model calls cost, including those of the agents and graphs it called."
         }
       },
       "allOf": [
@@ -452,7 +457,8 @@
             ],
             "properties": {
               "provider": {
-                "type": "string"
+                "type": "string",
+                "description": "The provider of the model that answered, or of the first model if none did."
               },
               "model": {
                 "type": "string"
@@ -521,6 +527,14 @@
                     "changedRequest": {
                       "$ref": "#/$defs/conversation",
                       "description": "What was sent, if the application changed the request for this attempt."
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "Set when the attempt went to a fallback model."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "Set when the attempt went to a fallback model."
                     }
                   }
                 },
@@ -542,6 +556,62 @@
               },
               "usage": {
                 "$ref": "#/$defs/usage"
+              },
+              "fallbacks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "at",
+                    "from",
+                    "to",
+                    "reason"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "from": {
+                      "$ref": "#/$defs/modelName"
+                    },
+                    "to": {
+                      "$ref": "#/$defs/modelName"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/captured",
+                      "description": "Why the call left the model: the error it failed with, before sending any output."
+                    }
+                  }
+                },
+                "description": "Moves to another model, oldest first. A call only moves when a model fails with a temporary error before sending output."
+              },
+              "cost": {
+                "type": "object",
+                "required": [
+                  "currency",
+                  "amount",
+                  "inputPerMillionTokens",
+                  "outputPerMillionTokens"
+                ],
+                "properties": {
+                  "currency": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "inputPerMillionTokens": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "outputPerMillionTokens": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "description": "What the response cost, and the price of the model that answered."
               }
             },
             "if": {
@@ -946,6 +1016,42 @@
               }
             }
           }
+        }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": [
+        "currency",
+        "amount"
+      ],
+      "properties": {
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The currency of the application's prices, such as USD. Null if the run's own agent had no prices."
+        },
+        "amount": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "description": "What model calls cost, from prices the application supplied."
+    },
+    "modelName": {
+      "type": "object",
+      "required": [
+        "provider",
+        "model"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
         }
       }
     }

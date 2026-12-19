@@ -136,13 +136,11 @@ public final class Agent<T> {
      * Its run is stored with the calling agent's runs, and reported to the calling agent's
      * observer.
      *
-     * @throws IllegalStateException if this agent requires approval for any tool
+     * <p>If this agent's run pauses for a decision, the calling run pauses too. Its pending
+     * decisions include this agent's, and resuming it with decisions for them resumes this
+     * agent's run.
      */
     public Tool asTool(String description) {
-        if (!definition.approvalRequired().isEmpty()) {
-            throw new IllegalStateException("Agent " + name() + " requires approval, so it can't"
-                    + " be used as a tool. Nested runs can pause from version 0.2.0.");
-        }
         return AgentTool.of(definition, description);
     }
 

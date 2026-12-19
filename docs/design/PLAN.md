@@ -385,10 +385,10 @@ After v0.2.0: Go and Rust clients, the Claude Code runtime if section 7 is clear
 
 ## 12. Open decisions
 
-The M0 decisions on JSON and provider SDKs are recorded in [M0-FINDINGS.md](M0-FINDINGS.md).
+The M0 decisions on JSON and provider SDKs are recorded in [M0-FINDINGS.md](M0-FINDINGS.md). The v0.2.0 M0 decisions on the server protocol, MCP and telemetry are recorded in [M0-FINDINGS-v0.2.0.md](M0-FINDINGS-v0.2.0.md).
 
 | Decision | Recommendation | Due |
 |---|---|---|
 | OpenTelemetry names | Follow the current GenAI conventions inside `langbraid-otel` only, as they are still changing | v0.1.0 M4 |
-| MCP revision | Start with 2026-07-28. The Java SDK supports it, but that API may still change. Confirm which older servers we need. | v0.2.0 |
-| Server protocol | Test whether A2A covers run, stream, approve and resume before designing our own | v0.2.0 M0 |
+| MCP revision | Start with 2026-07-28, through the Java SDK's `modern` client, and fall back to 2025-11-25. The Python, Go and Rust SDKs support both. Check before release whether the `modern` API has settled. | v0.2.0 |
+| Server protocol | **Decided:** an HTTP API of our own. A2A was tried and could not resume a stream, deduplicate a retried start or return a run record. An A2A adapter may follow later. | Done in v0.2.0 M0 |

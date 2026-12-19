@@ -8,10 +8,14 @@ import java.util.Objects;
 /**
  * A tool call that is waiting for a person to decide what happens to it.
  *
+ * <p>The call may belong to a run that the run being resumed started, such as an agent used as a
+ * tool. Its decision is passed to that run when the run being resumed continues.
+ *
  * @param argumentsJson the arguments the tool would receive
+ * @param askedBy the name of the agent or graph whose run made the call, or null if not known
  */
 public record PendingDecision(
-        String callId, String toolName, String argumentsJson, Reason reason) {
+        String callId, String toolName, String argumentsJson, Reason reason, String askedBy) {
 
     /** Why a decision is needed. */
     public enum Reason {
@@ -29,6 +33,11 @@ public record PendingDecision(
         Objects.requireNonNull(toolName, "toolName");
         Objects.requireNonNull(argumentsJson, "argumentsJson");
         Objects.requireNonNull(reason, "reason");
+    }
+
+    /** A call made by an agent or graph that isn't known. */
+    public PendingDecision(String callId, String toolName, String argumentsJson, Reason reason) {
+        this(callId, toolName, argumentsJson, reason, null);
     }
 
     /** Lets the tool run with these arguments. */

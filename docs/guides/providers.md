@@ -20,6 +20,41 @@ Each provider is its own module, so an application only depends on the SDKs it u
 
 Every request is built only from what the agent was given. Nothing is added to the instructions or messages without your knowing: the texts LangBraid itself adds, such as a repair request, come from `Prompts`, which you can replace.
 
+## Fallback models
+
+`FallbackModel` tries models in order. It moves to the next one only when a model fails with a temporary error before sending any output, so an answer never mixes output from two models:
+
+```java
+ChatModel model = FallbackModel.of(
+        ClaudeModel.builder("claude-opus-5-5").build(),
+        OpenAiModel.builder("gpt-5.2").build());
+```
+
+A failure after output has started ends the attempt instead, and the agent's `RetryPolicy` starts again with the first model. A permanent error, such as a bad request, is never passed to the next model. The fallback offers only the capabilities that every model has.
+
+The run record shows each move: the model left, the model tried next, and the error that was the reason. Each attempt sent to a fallback names its model, and the call's `provider` and `model` are those of the model that answered.
+
+## Costs and cost limits
+
+LangBraid doesn't know what models cost, so the application supplies prices:
+
+```java
+Prices prices = Prices.builder("USD")
+        .price("anthropic", "claude-opus-5-5", Price.perMillionTokens("5", "25"))
+        .price("openai", "gpt-5.2", Price.perMillionTokens("1.75", "14"))
+        .build();
+
+Agent<String> agent = Agent.builder("researcher")
+        .model(model)
+        .prices(prices)
+        .limits(Limits.defaults().withMaxCost("2.50"))
+        .build();
+```
+
+Prices are matched by the provider and model names that `model.info()` gives. With prices, the run record shows each model call's cost and the price it was calculated with, and the run's total, which includes the agents and graphs it called. An agent called as a tool uses its caller's prices unless it has its own.
+
+A cost limit needs a price for every model the agent may call, fallbacks included: `build()` fails otherwise. Before each call, the run reserves what the call could cost: its input, estimated at four characters a token, and `maxOutputTokens` of output. The call isn't made if that could take the run, or any run that called it, past its limit, and the run ends with `Limit.COST`. The input estimate can be low, so a run can go slightly past its limit.
+
 ## Claude
 
 ```java

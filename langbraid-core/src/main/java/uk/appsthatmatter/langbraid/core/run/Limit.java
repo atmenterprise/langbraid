@@ -14,5 +14,10 @@ public enum Limit {
     /** Agents called by other agents. */
     DEPTH,
     /** Steps run by a graph, counting each visit to a step in a loop. */
-    STEPS
+    STEPS,
+    /**
+     * The cost of model calls, in millionths of the currency of the prices. What was used
+     * includes what was reserved for calls in progress and the call that would have started.
+     */
+    COST
 }

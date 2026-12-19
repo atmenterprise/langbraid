@@ -6,6 +6,7 @@ package uk.appsthatmatter.langbraid.core.record;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,8 +29,28 @@ public final class RunGraph {
     /**
      * @param label the model for a model call, the tool for a tool call, or the node for a
      *     graph step
+     * @param fellBackFrom the models a model call left, as {@code provider/model}, in order
+     * @param cost what a model call cost, or null if it has no price
+     * @param currency the currency of the cost, or null
      */
-    public record Node(String id, String type, String label, String status, String childRunId) {}
+    public record Node(
+            String id,
+            String type,
+            String label,
+            String status,
+            String childRunId,
+            List<String> fellBackFrom,
+            BigDecimal cost,
+            String currency) {
+
+        public Node {
+            fellBackFrom = List.copyOf(fellBackFrom);
+        }
+
+        public Node(String id, String type, String label, String status, String childRunId) {
+            this(id, type, label, status, childRunId, List.of(), null, null);
+        }
+    }
 
     public record Edge(String from, String to) {}
 
@@ -57,8 +78,16 @@ public final class RunGraph {
                 default -> type;
             };
             JsonNode child = operation.path("childRunId");
+            List<String> fellBackFrom = new ArrayList<>();
+            for (JsonNode fallback : operation.path("fallbacks")) {
+                fellBackFrom.add(fallback.path("from").path("provider").asText() + "/"
+                        + fallback.path("from").path("model").asText());
+            }
+            JsonNode cost = operation.path("cost");
             nodes.add(new Node(id, type, label, operation.path("status").asText(),
-                    child.isMissingNode() ? null : child.asText()));
+                    child.isMissingNode() ? null : child.asText(), fellBackFrom,
+                    cost.isMissingNode() ? null : cost.path("amount").decimalValue(),
+                    cost.isMissingNode() ? null : cost.path("currency").asText()));
             for (JsonNode cause : operation.path("causedBy")) {
                 edges.add(new Edge(cause.asText(), id));
             }
@@ -94,6 +123,14 @@ public final class RunGraph {
             if (node.childRunId() != null) {
                 item.put("childRunId", node.childRunId());
             }
+            if (!node.fellBackFrom().isEmpty()) {
+                node.fellBackFrom().forEach(item.putArray("fellBackFrom")::add);
+            }
+            if (node.cost() != null) {
+                item.putObject("cost")
+                        .put("amount", node.cost())
+                        .put("currency", node.currency());
+            }
         }
         ArrayNode edgeArray = json.putArray("edges");
         edges.forEach(edge -> edgeArray.addObject().put("from", edge.from()).put("to", edge.to()));
@@ -107,7 +144,17 @@ public final class RunGraph {
         for (Node node : nodes) {
             String name = "n" + (names.size() + 1);
             names.put(node.id(), name);
-            String text = escape(node.label() + "\n" + node.status().replace('_', ' '));
+            StringBuilder label = new StringBuilder(node.label())
+                    .append('\n').append(node.status().replace('_', ' '));
+            if (!node.fellBackFrom().isEmpty()) {
+                label.append("\nafter ").append(String.join(", ", node.fellBackFrom()))
+                        .append(" failed");
+            }
+            if (node.cost() != null) {
+                label.append('\n').append(node.cost().toPlainString())
+                        .append(' ').append(node.currency());
+            }
+            String text = escape(label.toString());
             String shape = switch (node.type()) {
                 case "tool_call" -> "[[\"" + text + "\"]]";
                 case "step" -> "[\"" + text + "\"]";

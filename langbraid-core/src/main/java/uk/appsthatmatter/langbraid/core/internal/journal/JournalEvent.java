@@ -3,6 +3,7 @@
 
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
+import java.math.BigDecimal;
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
@@ -46,8 +47,40 @@ public sealed interface JournalEvent {
 
     record ModelAttemptFailed(String callId, String error) implements JournalEvent {}
 
-    /** The response also joins the conversation. */
-    record ModelCallFinished(String callId, ChatResponse response) implements JournalEvent {}
+    /**
+     * A model failed before sending any output, so the next attempt goes to another model.
+     *
+     * @param reason why the model was left
+     */
+    record ModelFallback(
+            String callId,
+            String fromProvider,
+            String fromModel,
+            String toProvider,
+            String toModel,
+            String reason)
+            implements JournalEvent {}
+
+    /**
+     * The response also joins the conversation.
+     *
+     * @param cost what the response cost, or null if the agent has no price for the model
+     */
+    record ModelCallFinished(String callId, ChatResponse response, ModelCost cost)
+            implements JournalEvent {}
+
+    /**
+     * What a model call cost, and the price it was calculated with.
+     *
+     * @param provider the model that answered, which may be a fallback
+     */
+    record ModelCost(
+            String provider,
+            String model,
+            String currency,
+            BigDecimal inputPerMillionTokens,
+            BigDecimal outputPerMillionTokens,
+            BigDecimal amount) {}
 
     record ToolRequested(String callId, String modelCallId, Part.ToolCall call, ToolEffect effect)
             implements JournalEvent {}
@@ -64,10 +97,20 @@ public sealed interface JournalEvent {
      * @param outputJson the answer, or null
      * @param error why the run failed, or null
      * @param limit the limit reached, or null
+     * @param cost what the run's model calls cost, including the runs it called, or null if it
+     *     has no prices
      */
     record RunFinished(
-            RunStatus status, String outputJson, String error, LimitUse limit, Usage usage)
+            RunStatus status,
+            String outputJson,
+            String error,
+            LimitUse limit,
+            Usage usage,
+            RunCost cost)
             implements JournalEvent {}
+
+    /** A run's cost so far, rounded up to millionths. */
+    record RunCost(String currency, BigDecimal amount) {}
 
     record LimitUse(Limit name, long allowed, long used) {}
 
@@ -76,7 +119,7 @@ public sealed interface JournalEvent {
             implements JournalEvent {}
 
     /** The run is waiting for decisions. Nothing more is written until it resumes. */
-    record RunPaused(Usage usage) implements JournalEvent {}
+    record RunPaused(Usage usage, RunCost cost) implements JournalEvent {}
 
     /**
      * A new segment of the run started, after a pause or crash.

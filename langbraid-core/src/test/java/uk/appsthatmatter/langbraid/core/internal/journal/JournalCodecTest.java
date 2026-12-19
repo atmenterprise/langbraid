@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,18 +52,22 @@ class JournalCodecTest {
                 new JournalEvent.ModelAttemptStarted("r/1",
                         new ChatRequest("Be brief", List.of(input), List.of(tool), "{}", 9)),
                 new JournalEvent.ModelAttemptFailed("r/1", "busy"),
+                new JournalEvent.ModelFallback("r/1", "test", "m", "other", "n", "busy"),
                 new JournalEvent.ModelCallFinished("r/1",
-                        new ChatResponse(answer, StopReason.TOOL_CALLS, usage, "m")),
+                        new ChatResponse(answer, StopReason.TOOL_CALLS, usage, "m"),
+                        new JournalEvent.ModelCost("other", "n", "USD", new BigDecimal("3"),
+                                new BigDecimal("15.5"), new BigDecimal("0.0000345"))),
                 new JournalEvent.ToolRequested("r/2", "r/1", call, ToolEffect.READ_ONLY),
                 new JournalEvent.ToolStarted("r/2", "{}", "r/2"),
                 new JournalEvent.AgentCalled("r/2", "s"),
                 new JournalEvent.ToolFinished("r/2", ToolOutput.of("found")
                         .withSources(List.of(new ToolOutput.Source("Doc", "file:doc")))),
                 new JournalEvent.RunFinished(RunStatus.LIMIT_REACHED, null, null,
-                        new JournalEvent.LimitUse(Limit.TOKENS, 5, 6), usage),
+                        new JournalEvent.LimitUse(Limit.TOKENS, 5, 6), usage,
+                        new JournalEvent.RunCost("USD", new BigDecimal("0.000001"))),
                 new JournalEvent.DecisionRequested(
                         "r/2", PendingDecision.Reason.APPROVAL_REQUIRED),
-                new JournalEvent.RunPaused(usage),
+                new JournalEvent.RunPaused(usage, null),
                 new JournalEvent.RunResumed("sha256:1", new JournalEvent.Definition(
                         "Be briefer", List.of(tool), null, 9)),
                 new JournalEvent.DecisionMade(
@@ -94,6 +99,14 @@ class JournalCodecTest {
         Instant precise = Instant.parse("2026-12-15T10:00:00.123456789Z");
         JournalEntry entry = JournalCodec.encode(0, precise, events().getFirst());
         assertEquals(Instant.parse("2026-12-15T10:00:00.123456Z"), entry.at());
+    }
+
+    @Test
+    void readsEntriesWrittenBeforeCostsWereRecorded() {
+        JournalEntry paused = new JournalEntry(0, Instant.EPOCH, 1, "run_paused",
+                "{\"usage\":{\"inputTokens\":1,\"outputTokens\":2}}");
+        assertEquals(new JournalEvent.RunPaused(new Usage(1, 2), null),
+                JournalCodec.decode(paused));
     }
 
     @Test

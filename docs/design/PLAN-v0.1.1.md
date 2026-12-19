@@ -122,11 +122,21 @@ The HTTP API is described with OpenAPI. All clients must pass the shared example
 
 **Exit:** a written decision on the protocol, based on working prototypes.
 
+**Status:** done; see [M0-FINDINGS-v0.2.0.md](M0-FINDINGS-v0.2.0.md). The server uses an HTTP API of our own. A2A could not resume a stream, deduplicate a retried start or return a run record. MCP tools in all three languages work over stdio, with MCP `2025-11-25` and `2026-07-28`. The hosted telemetry backend is Grafana Cloud.
+
 ### M1: MCP and stronger agents
 
 - MCP tools, nested approval, model fallback and cost limits
 
 **Exit:** a nested agent pauses, its process is killed, and it resumes. Tools in all three languages run in CI. Fallback never mixes partial output from two models.
+
+**Status:** done.
+
+- **Nested approval.** `agent.asTool(...)` now works for agents that require approval. A paused nested run pauses its caller, `PendingDecision.askedBy` names the agent or graph that asked, and resuming the caller passes each decision down to the run that waits for it, at any depth. The run store contract gained a `NESTED` crash scenario: it kills the process at every journal write and resumes.
+- **Fallback.** `FallbackModel` moves to the next model only after a temporary failure with no output. The run record lists each fallback with its reason, and each attempt names its model.
+- **Cost.** `Prices`, `AgentBuilder.prices` and `Limits.withMaxCost`. Each model call reserves its estimated input and maximum output before it starts. Records show each call's cost with its price, and each run's total.
+- **MCP.** `langbraid-mcp` uses the MCP Java SDK 2.2.1. It speaks `2026-07-28` through the SDK's modern client, and falls back to the standard client. Tools are allow-listed and are side effects unless rated. A CI job builds the Python, Go and Rust tools in `examples/mcp-tools` and calls them from Java.
+- The timeline and run graph show fallbacks, costs and nested waits.
 
 ### M2: Agent graph
 

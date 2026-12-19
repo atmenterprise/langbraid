@@ -234,7 +234,6 @@ class ApprovalTest {
         AgentBuilder<String> unknownTool =
                 Agent.builder("a").model(ScriptedModel.of()).requireApproval("missing");
         assertThrows(IllegalArgumentException.class, unknownTool::build);
-        assertThrows(IllegalStateException.class, () -> writer().asTool("Writes notes"));
     }
 
     @Test

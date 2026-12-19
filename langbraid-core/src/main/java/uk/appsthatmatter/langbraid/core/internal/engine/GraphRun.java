@@ -19,13 +19,14 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
-import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
+import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.Prices;
 import uk.appsthatmatter.langbraid.core.observe.Segment;
 import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
@@ -77,7 +78,7 @@ public final class GraphRun<S extends Record> {
             GraphDefinition<S> graph, S input, Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
         Objects.requireNonNull(input, "input");
-        try (RunControl control = RunControl.root(graph.limits(), cancellation)) {
+        try (RunControl control = RunControl.root(graph.limits(), Prices.none(), cancellation)) {
             RunScope run = RunScope.root(graph.name(), control, graph.store(),
                     new EventSink(onEvent), graph.observer());
             GraphRun<S> graphRun = new GraphRun<>(graph, run, Map.of(), Map.of(), false);
@@ -88,7 +89,7 @@ public final class GraphRun<S extends Record> {
     /** Runs the graph as part of another run's tool call. */
     static <S extends Record> RunResult<S> startNested(
             GraphDefinition<S> graph, S input, CallScope caller) {
-        try (RunControl control = caller.run().control().child(graph.limits())) {
+        try (RunControl control = caller.run().control().child(graph.limits(), Prices.none())) {
             RunScope run = RunScope.nested(graph.name(), control, caller);
             caller.run().journal().append(
                     new JournalEvent.AgentCalled(caller.callId(), run.runId().value()));
@@ -127,8 +128,8 @@ public final class GraphRun<S extends Record> {
             throw new ChangedAgentException(id);
         }
         Map<String, List<Decision>> forChildren = checkDecisions(graph, history, decisions);
-        try (RunControl control = RunControl.resumed(
-                graph.limits(), cancellation, history.modelCalls(), history.usage())) {
+        try (RunControl control = RunControl.resumed(graph.limits(), Prices.none(),
+                cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(id, history.size(), history.lastCallNumber(),
                     graph.name(), control, graph.store(), new EventSink(onEvent),
                     graph.observer());
@@ -158,7 +159,7 @@ public final class GraphRun<S extends Record> {
         List<PendingDecision> pending = new ArrayList<>();
         for (StepState step : history.steps().values()) {
             if (step.isAwaiting()) {
-                pending.add(step.pending());
+                pending.add(step.pending(graph.name()));
             } else if (step.finished() == null && step.childRunId() != null) {
                 pending.addAll(AgentRun.pendingIn(graph.store(), new RunId(step.childRunId())));
             }
@@ -385,7 +386,7 @@ public final class GraphRun<S extends Record> {
             run.journal().append(new JournalEvent.DecisionRequested(step.callId(), reason));
             step.awaiting(reason);
         }
-        PendingDecision pending = step.pending();
+        PendingDecision pending = step.pending(graph.name());
         run.events().decisionRequested(null, pending);
         return new Visit.Waiting<>(List.of(pending));
     }
@@ -587,7 +588,7 @@ public final class GraphRun<S extends Record> {
 
     private RunResult<S> pause(List<PendingDecision> pending) {
         Usage usage = run.control().usage();
-        run.journal().append(new JournalEvent.RunPaused(usage));
+        run.journal().append(new JournalEvent.RunPaused(usage, run.control().runCost()));
         run.events().runFinished(RunStatus.AWAITING_DECISION);
         run.observation().segmentEnded(RunStatus.AWAITING_DECISION, usage, null);
         return new RunResult.AwaitingDecision<>(run.runId(), pending, usage);
@@ -628,7 +629,8 @@ public final class GraphRun<S extends Record> {
             return;
         }
         Usage usage = run.control().usage();
-        run.journal().append(new JournalEvent.RunFinished(status, outputJson, error, limit, usage));
+        run.journal().append(new JournalEvent.RunFinished(
+                status, outputJson, error, limit, usage, run.control().runCost()));
         run.events().runFinished(status);
         if (status != RunStatus.FAILED) {
             run.observation().segmentEnded(status, usage, null);

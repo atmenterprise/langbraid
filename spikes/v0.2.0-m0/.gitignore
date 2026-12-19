@@ -1,0 +1,3 @@
+target/
+mcp-tools/go/bin/
+mcp-tools/rust/target/

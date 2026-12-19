@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21%2B-orange" alt="Java 21 or later">
-  <img src="https://img.shields.io/badge/version-0.1.0--SNAPSHOT-yellow" alt="Version 0.1.0-SNAPSHOT">
+  <img src="https://img.shields.io/badge/version-0.1.0-green" alt="Version 0.1.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
 </p>
 
@@ -22,9 +22,22 @@ LangBraid is a Java framework for building LLM agents that are easy to write, sa
 - **Observable.** OpenTelemetry traces and metrics go to any standard exporter or collector. Each run can also be exported as a versioned JSON record, a readable timeline or a graph.
 - **Testable.** A scripted model, record and replay, and shared contract tests let you test agents and providers offline.
 
-> **Status:** early development, version 0.1.0-SNAPSHOT. Nothing is published to Maven Central yet, and the API may change. See [the v0.1.0 plan](docs/design/PLAN-v0.1.0.md) for progress.
+> **Status:** early development, version 0.1.0. Published to Maven Central.
 
 **New here?** Start with the [quickstart](docs/guides/quickstart.md), then the other [guides](docs/guides/README.md): providers, streaming, telemetry and plugins.
+
+## Why LangBraid
+
+Model output is getting cheap; trusting it is not. Once agents do real work, the hard problems are around them: knowing what an agent saw and why it acted, stopping it safely, resuming it without repeating a side effect, and noticing when a new model version behaves differently.
+
+LangBraid is built for that layer:
+
+- **Evidence, not just features.** Every model call, tool call, approval, retry and limit is recorded in the journal and can be explained from the run record alone. Planned work applies the same rule to context: each skill loaded, document retrieved, memory used and conversation compacted will be recorded too.
+- **Side effects you can reason about.** Tools declare their effect, and resume rules follow from it, so a crash or a second process never silently repeats a payment, an email or a write.
+- **No lock-in to one model platform.** Five providers, each through its own SDK or API, with their specific features kept. Runs can be tested offline against scripted and recorded models.
+- **Plain Java.** Records, virtual threads and JDBC, with a small core that has few dependencies.
+
+LangBraid is an agent framework. It is not a data pipeline, an ETL engine or a catalogue of integrations. Planned work on context budgets, compaction, skills, MCP, retrieval and memory is described in [the v0.1.2 plan](docs/design/PLAN-v0.1.2.md).
 
 ## Requirements
 

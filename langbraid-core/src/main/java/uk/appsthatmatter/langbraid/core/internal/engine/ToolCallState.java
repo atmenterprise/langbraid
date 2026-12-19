@@ -19,6 +19,7 @@ final class ToolCallState {
     private ToolOutput output;
     private PendingDecision.Reason awaiting;
     private JournalEvent.DecisionMade decision;
+    private String childRunId;
 
     ToolCallState(String callId, Part.ToolCall call, ToolEffect effect) {
         this.callId = callId;
@@ -31,6 +32,11 @@ final class ToolCallState {
         // A decision allows one start. If it starts again, it needs a new decision.
         awaiting = null;
         decision = null;
+    }
+
+    /** The call started another run, such as an agent used as a tool. */
+    void childStarted(String runId) {
+        childRunId = runId;
     }
 
     void finished(ToolOutput value) {
@@ -63,6 +69,11 @@ final class ToolCallState {
         return startedArgumentsJson;
     }
 
+    /** The run this call started most recently, or null. */
+    String childRunId() {
+        return childRunId;
+    }
+
     /** The result, or null if the call hasn't finished. */
     ToolOutput output() {
         return output;
@@ -82,10 +93,10 @@ final class ToolCallState {
         return output == null && awaiting != null && decision == null;
     }
 
-    PendingDecision pending() {
+    PendingDecision pending(String askedBy) {
         String arguments = startedArgumentsJson != null
                 ? startedArgumentsJson
                 : call.argumentsJson();
-        return new PendingDecision(callId, call.name(), arguments, awaiting);
+        return new PendingDecision(callId, call.name(), arguments, awaiting, askedBy);
     }
 }

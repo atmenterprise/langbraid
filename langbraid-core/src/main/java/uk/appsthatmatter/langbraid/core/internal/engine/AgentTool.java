@@ -4,17 +4,20 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.List;
 import java.util.Locale;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
-import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Lets one agent call another as a tool. */
-public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements Tool {
+public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements NestedRunTool {
 
     private static final String INPUT = "input";
 
@@ -42,8 +45,17 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements T
         if (!(context instanceof CallScope caller)) {
             throw new IllegalArgumentException("An agent tool can only be called by an agent");
         }
-        String input = Json.parse(argumentsJson).get(INPUT).asText();
-        RunResult<T> result = AgentRun.startNested(agent, input, caller);
+        RunScope run = caller.run();
+        String child = run.childRunOf(caller.callId());
+        RunResult<T> result;
+        if (child != null && !run.journal().store().read(new RunId(child)).isEmpty()) {
+            // An earlier segment started the agent, which may have paused or crashed since.
+            result = AgentRun.resumeNested(agent, new RunId(child),
+                    run.takeChildDecisions(child), run.allowsChangedAgent(), caller);
+        } else {
+            String input = Json.parse(argumentsJson).get(INPUT).asText();
+            result = AgentRun.startNested(agent, input, caller);
+        }
         // A stop that also applies to the calling run must not be reported as a tool error.
         caller.run().control().checkStopped();
         return switch (result) {
@@ -52,10 +64,14 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements T
             case RunResult.LimitReached<T> stopped -> stopped(
                     "it reached its limit of " + stopped.limit().name().toLowerCase(Locale.ROOT));
             case RunResult.Cancelled<T> cancelled -> stopped("it was cancelled");
-            // Agents that require approval can't be used as tools, so this doesn't happen yet.
-            case RunResult.AwaitingDecision<T> waiting ->
-                    throw new IllegalStateException("A nested run can't wait for a decision");
+            case RunResult.AwaitingDecision<T> waiting -> throw new NestedRunWaiting(
+                    waiting.pending());
         };
+    }
+
+    @Override
+    public void checkDecisions(RunStore store, RunId run, List<Decision> decisions) {
+        AgentRun.checkNestedDecisions(agent, store, run, decisions);
     }
 
     private ToolOutput stopped(String reason) {

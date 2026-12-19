@@ -98,8 +98,8 @@ final class StepState {
         return finished == null && awaiting != null && decision == null;
     }
 
-    PendingDecision pending() {
-        return new PendingDecision(callId, node, stateJson(), awaiting);
+    PendingDecision pending(String askedBy) {
+        return new PendingDecision(callId, node, stateJson(), awaiting, askedBy);
     }
 
     /** What leads to the step after this one. */

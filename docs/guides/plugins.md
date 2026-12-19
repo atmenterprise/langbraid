@@ -29,7 +29,9 @@ To write a tool by hand, implement `Tool`: `spec()` returns its name, descriptio
 
 **Errors.** An exception becomes an error result that the model sees, without a stack trace, so the model can try again. Say what to do next in the message: small models in particular recover much better. Throw `FatalToolException` to stop the run instead.
 
-**Another agent as a tool.** `agent.asTool("description")` turns an agent into a tool. It shares the caller's limits and its events stream into the caller's callback. In v0.1.0 it can't contain tools that need approval.
+**Another agent as a tool.** `agent.asTool("description")` turns an agent into a tool. It shares the caller's limits and its events stream into the caller's callback. If it pauses for approval, the caller's run pauses too: `pending()` lists the agent's calls, with `askedBy` naming the agent, and resuming the caller with decisions for them resumes the agent's run. This works however deep the agents are nested.
+
+**Tools from MCP servers.** `langbraid-mcp` offers the tools of MCP servers, written in any language. See [MCP](mcp.md).
 
 ### Tool providers
 

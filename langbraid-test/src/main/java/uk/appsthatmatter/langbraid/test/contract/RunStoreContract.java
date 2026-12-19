@@ -441,19 +441,46 @@ public abstract class RunStoreContract {
     /** The agents that the crash tests run. */
     enum Scenario {
         /** Read-only, idempotent and side-effect tools run together. */
-        PARALLEL_TOOLS(false),
+        PARALLEL_TOOLS,
         /** As above, but sending needs approval, so the run pauses and resumes. */
-        WITH_APPROVAL(true);
-
-        private final boolean approval;
-
-        Scenario(boolean approval) {
-            this.approval = approval;
-        }
+        WITH_APPROVAL,
+        /**
+         * Another agent, used as a tool, upserts and sends, and sending needs approval. The
+         * nested run pauses, and the calling run pauses with it.
+         */
+        NESTED;
 
         Agent<String> agent(RunStore store, Effects effects) {
-            return RunStoreContract.agent(store, effects, approval);
+            return this == NESTED
+                    ? nestedAgent(store, effects)
+                    : RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
         }
+    }
+
+    /** The name of the agent that the nested scenario uses as a tool. */
+    private static final String WORKER = "worker";
+
+    private static Agent<String> nestedAgent(RunStore store, Effects effects) {
+        Agent<String> worker = Agent.builder(WORKER)
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("c", "upsert", "{\"id\":\"1\"}"),
+                                ScriptedReply.toolCall("d", "send", "{\"id\":\"1\"}")),
+                        ScriptedReply.text("Worker done")))
+                .tools(effects.tool("upsert", ToolEffect.IDEMPOTENT),
+                        effects.tool("send", ToolEffect.SIDE_EFFECT))
+                .requireApproval("send")
+                .store(store)
+                .build();
+        return Agent.builder("crash-test")
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                                ScriptedReply.toolCall("b", WORKER, "{\"input\":\"Go\"}")),
+                        ScriptedReply.text(ANSWER)))
+                .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
+                .store(store)
+                .build();
     }
 
     private static Agent<String> approvalAgent(RunStore store, Effects effects) {
@@ -578,15 +605,49 @@ public abstract class RunStoreContract {
          */
         void awaitTools(CrashingStore store) throws InterruptedException {
             RunId run = store.firstRun();
-            long starts = run == null ? 0 : store.read(run).stream()
-                    .filter(entry -> entry.type().equals("tool_started"))
-                    .count();
-            long expected = starts - (store.crashedBeforeToolRan() ? 1 : 0);
+            long starts = run == null ? 0 : toolStarts(store, run);
+            boolean savedButNotRun = store.crashedBeforeToolRan()
+                    && !WORKER.equals(toolName(store, store.crashedEntry()));
+            long expected = starts - (savedButNotRun ? 1 : 0);
             long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
             while (total() < expected && System.nanoTime() < deadline) {
                 Thread.sleep(1);
             }
         }
+    }
+
+    /**
+     * Counts the starts of tools that count their calls, in a run and the runs its calls
+     * started. An agent used as a tool counts nothing itself.
+     */
+    private static long toolStarts(RunStore store, RunId run) {
+        Map<String, String> names = new HashMap<>();
+        long count = 0;
+        for (JournalEntry entry : store.read(run)) {
+            JsonNode data = Effects.data(entry);
+            String callId = data.path("callId").asText();
+            switch (entry.type()) {
+                case "tool_requested" -> names.put(callId, data.path("call").path("name").asText());
+                case "tool_started" -> count += WORKER.equals(names.get(callId)) ? 0 : 1;
+                case "agent_called" ->
+                        count += toolStarts(store, new RunId(data.path("childRunId").asText()));
+                default -> { }
+            }
+        }
+        return count;
+    }
+
+    /** The tool that a tool start belongs to, found in the run of its call. */
+    private static String toolName(RunStore store, JournalEntry started) {
+        String callId = Effects.data(started).path("callId").asText();
+        RunId run = new RunId(callId.substring(0, callId.lastIndexOf('/')));
+        return store.read(run).stream()
+                .filter(entry -> entry.type().equals("tool_requested"))
+                .map(Effects::data)
+                .filter(data -> data.path("callId").asText().equals(callId))
+                .map(data -> data.path("call").path("name").asText())
+                .findFirst()
+                .orElse(null);
     }
 
     private static JournalEntry entry(long sequence, String text) {

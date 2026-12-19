@@ -31,6 +31,7 @@ final class GraphHistory {
     private int modelCalls;
     private long inputTokens;
     private long outputTokens;
+    private long cost;
     private JournalEvent last;
 
     private GraphHistory(RunId id) {
@@ -94,6 +95,7 @@ final class GraphHistory {
         modelCalls += history.modelCalls();
         inputTokens += history.usage().inputTokens();
         outputTokens += history.usage().outputTokens();
+        cost += history.cost();
     }
 
     private void count(String callId) {
@@ -135,6 +137,11 @@ final class GraphHistory {
 
     Usage usage() {
         return new Usage(inputTokens, outputTokens);
+    }
+
+    /** Millionths of the prices' currency, including what the agents it called spent. */
+    long cost() {
+        return cost;
     }
 
     /** How the run ended, or null if it hasn't. */

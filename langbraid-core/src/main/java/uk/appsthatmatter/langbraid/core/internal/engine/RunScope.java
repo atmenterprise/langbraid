@@ -3,9 +3,11 @@
 
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.RunObserver;
@@ -27,6 +29,9 @@ final class RunScope implements RunContext {
     private final AtomicInteger calls;
     private final Map<String, ToolCallObservation> toolObservations = new ConcurrentHashMap<>();
     private volatile RunObservation observation = RunObservation.NONE;
+    private Map<String, String> childRuns = Map.of();
+    private final Map<String, List<Decision>> childDecisions = new ConcurrentHashMap<>();
+    private boolean allowChangedAgent;
 
     private RunScope(
             RunId id,
@@ -153,6 +158,36 @@ final class RunScope implements RunContext {
 
     ToolCallObservation toolObservation(String callId) {
         return toolObservations.getOrDefault(callId, ToolCallObservation.NONE);
+    }
+
+    /**
+     * Prepares a resumed segment to resume the runs its unfinished tool calls started.
+     *
+     * @param runs the run each call started, by call ID
+     * @param decisions the decisions for those runs and the runs below them, by run ID
+     * @param allowChanged whether those runs may resume with a changed agent
+     */
+    void resumeChildren(
+            Map<String, String> runs, Map<String, List<Decision>> decisions,
+            boolean allowChanged) {
+        childRuns = Map.copyOf(runs);
+        childDecisions.putAll(decisions);
+        allowChangedAgent = allowChanged;
+    }
+
+    /** The run that a call started in an earlier segment, or null. */
+    String childRunOf(String callId) {
+        return childRuns.get(callId);
+    }
+
+    /** Hands over the decisions for a run that a call started, once. */
+    List<Decision> takeChildDecisions(String runId) {
+        List<Decision> decisions = childDecisions.remove(runId);
+        return decisions == null ? List.of() : decisions;
+    }
+
+    boolean allowsChangedAgent() {
+        return allowChangedAgent;
     }
 
     CallScope newCall() {

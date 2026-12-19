@@ -41,8 +41,9 @@ public final class RunTimeline {
         String by = run.has("graph")
                 ? "graph " + text(run.path("graph"), "name")
                 : text(run.path("agent"), "name");
-        line("Run %s by %s: %s%s, %s", text(run, "id"), by,
-                text(run, "status"), duration(run), usage(run.path("usage")));
+        line("Run %s by %s: %s%s, %s%s", text(run, "id"), by,
+                text(run, "status"), duration(run), usage(run.path("usage")),
+                run.has("cost") ? ", " + cost(run.path("cost")) : "");
         if (run.has("input")) {
             detail("input", value(run.path("input")));
         }
@@ -78,7 +79,10 @@ public final class RunTimeline {
             writeDecision(decision);
         }
         if (step.has("childRunId")) {
-            detail("run", text(step, "childRunId"));
+            detail("run", text(step, "childRunId")
+                    + (text(step, "status").equals("awaiting_decision")
+                            ? ", which waits for a decision"
+                            : ""));
         }
         if (step.has("output")) {
             detail("output", value(step.path("output")));
@@ -96,6 +100,10 @@ public final class RunTimeline {
         int number = 0;
         for (JsonNode attempt : call.path("attempts")) {
             number++;
+            if (attempt.has("model")) {
+                detail("attempt " + number, "sent to fallback "
+                        + text(attempt, "provider") + "/" + text(attempt, "model"));
+            }
             if (attempt.has("changedRequest")) {
                 detail("attempt " + number, "an interceptor changed the request");
             }
@@ -103,10 +111,20 @@ public final class RunTimeline {
                 detail("attempt " + number, "failed: " + value(attempt.path("error")));
             }
         }
+        for (JsonNode fallback : call.path("fallbacks")) {
+            detail("fell back", "from " + model(fallback.path("from")) + " to "
+                    + model(fallback.path("to")) + ": " + value(fallback.path("reason")));
+        }
         if (!call.has("responseMessage")) {
             return;
         }
         detail("stopped", text(call, "stopReason") + ", " + usage(call.path("usage")));
+        if (call.has("cost")) {
+            JsonNode cost = call.path("cost");
+            detail("cost", cost(cost) + " at " + decimal(cost.path("inputPerMillionTokens"))
+                    + " in and " + decimal(cost.path("outputPerMillionTokens"))
+                    + " out per million tokens");
+        }
         JsonNode message = record.path("conversation").path("messages")
                 .path(call.path("responseMessage").asInt());
         for (JsonNode part : message.path("parts")) {
@@ -130,7 +148,10 @@ public final class RunTimeline {
             writeDecision(decision);
         }
         if (call.has("childRunId")) {
-            detail("run", text(call, "childRunId"));
+            detail("run", text(call, "childRunId")
+                    + (text(call, "status").equals("awaiting_decision")
+                            ? ", which waits for a decision"
+                            : ""));
         }
         if (call.has("result")) {
             detail("result", value(call.path("result")));
@@ -194,6 +215,18 @@ public final class RunTimeline {
         return shown.length() <= MAX_VALUE_LENGTH
                 ? shown
                 : shown.substring(0, MAX_VALUE_LENGTH) + "... (" + shown.length() + " characters)";
+    }
+
+    private static String model(JsonNode model) {
+        return text(model, "provider") + "/" + text(model, "model");
+    }
+
+    private static String cost(JsonNode cost) {
+        return decimal(cost.path("amount")) + " " + text(cost, "currency");
+    }
+
+    private static String decimal(JsonNode number) {
+        return number.decimalValue().toPlainString();
     }
 
     private static String usage(JsonNode usage) {

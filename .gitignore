@@ -1,2 +1,3 @@
 /.idea
 target/
+/examples/mcp-tools/go/bin/

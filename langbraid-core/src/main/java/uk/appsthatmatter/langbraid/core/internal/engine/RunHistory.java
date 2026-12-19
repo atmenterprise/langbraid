@@ -35,6 +35,7 @@ final class RunHistory {
     private int modelCalls;
     private long inputTokens;
     private long outputTokens;
+    private long cost;
     private List<String> causes = List.of();
     private String responseCallId;
     private ChatResponse response;
@@ -85,6 +86,9 @@ final class RunHistory {
                 messages.add(e.response().message());
                 inputTokens += e.response().usage().inputTokens();
                 outputTokens += e.response().usage().outputTokens();
+                if (e.cost() != null) {
+                    cost += RunControl.micros(e.cost().amount());
+                }
                 turn.clear();
                 responseCallId = e.callId();
                 response = e.response();
@@ -96,12 +100,19 @@ final class RunHistory {
                 byCallId.put(e.callId(), state);
             }
             case JournalEvent.ToolStarted e -> state(e.callId()).started(e.argumentsJson());
-            case JournalEvent.AgentCalled e -> addChild(store, new RunId(e.childRunId()));
+            case JournalEvent.AgentCalled e -> {
+                ToolCallState state = state(e.callId());
+                if (state != null) {
+                    state.childStarted(e.childRunId());
+                }
+                addChild(store, new RunId(e.childRunId()));
+            }
             case JournalEvent.ToolFinished e -> state(e.callId()).finished(e.output());
             case JournalEvent.DecisionRequested e -> state(e.callId()).awaiting(e.reason());
             case JournalEvent.DecisionMade e -> state(e.callId()).decided(e);
             case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
             case JournalEvent.ModelAttemptFailed e -> { }
+            case JournalEvent.ModelFallback e -> { }
             case JournalEvent.RunPaused e -> { }
             case JournalEvent.RunFinished e -> { }
             // Graph runs have their own history.
@@ -124,6 +135,7 @@ final class RunHistory {
         modelCalls += history.modelCalls;
         inputTokens += history.inputTokens;
         outputTokens += history.outputTokens;
+        cost += history.cost;
     }
 
     private void count(String callId) {
@@ -173,6 +185,11 @@ final class RunHistory {
         return new Usage(inputTokens, outputTokens);
     }
 
+    /** Millionths of the prices' currency, including what the runs it called spent. */
+    long cost() {
+        return cost;
+    }
+
     /** How the run ended, or null if it hasn't. */
     JournalEvent.RunFinished finished() {
         return last instanceof JournalEvent.RunFinished finished ? finished : null;
@@ -201,11 +218,39 @@ final class RunHistory {
         return Map.copyOf(turn);
     }
 
-    /** The calls waiting for a decision. */
+    /** The calls of this run waiting for a decision, without those of the runs it called. */
     List<PendingDecision> pending() {
         return turn.values().stream()
                 .filter(ToolCallState::isAwaiting)
-                .map(ToolCallState::pending)
+                .map(state -> state.pending(started.agentName()))
                 .toList();
+    }
+
+    /**
+     * The calls waiting for a decision, in this run and in the paused runs its unfinished tool
+     * calls started, such as agents used as tools.
+     */
+    List<PendingDecision> pending(RunStore store) {
+        List<PendingDecision> pending = new ArrayList<>();
+        for (ToolCallState state : turn.values()) {
+            if (state.isAwaiting()) {
+                pending.add(state.pending(started.agentName()));
+            } else if (state.output() == null && state.childRunId() != null) {
+                pending.addAll(pendingIn(store, new RunId(state.childRunId())));
+            }
+        }
+        return pending;
+    }
+
+    /** The calls a run is waiting for, including those of the runs it called. */
+    static List<PendingDecision> pendingIn(RunStore store, RunId id) {
+        List<JournalEntry> journal = store.read(id);
+        // Only agents' runs can pause inside a tool call.
+        if (journal.isEmpty()
+                || !(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
+            return List.of();
+        }
+        RunHistory history = read(store, id);
+        return history.isPaused() ? history.pending(store) : List.of();
     }
 }
