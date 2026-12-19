@@ -1,0 +1,50 @@
+# Removes prompt and tool content, and anything that looks like a key or a card number, then
+# sends traces to two destinations: Jaeger and Grafana Tempo. Adding or changing a destination
+# needs only this file to change; the application keeps sending to the Collector.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+  # Content that OpenTelemetryObserver.withContent() records.
+  attributes/content:
+    actions:
+      - {key: gen_ai.system_instructions, action: delete}
+      - {key: gen_ai.input.messages, action: delete}
+      - {key: gen_ai.output.messages, action: delete}
+      - {key: gen_ai.tool.call.arguments, action: delete}
+      - {key: gen_ai.tool.call.result, action: delete}
+  # Values that look secret, in any attribute that is left.
+  redaction/values:
+    allow_all_keys: true
+    blocked_values:
+      - "sk-[A-Za-z0-9_-]{16,}"
+      - "\\b(?:\\d[ -]?){13,16}\\b"
+    summary: info
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  otlp_grpc/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  debug: {}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [attributes/content, redaction/values, batch]
+      exporters: [otlp_grpc/jaeger, otlp_grpc/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

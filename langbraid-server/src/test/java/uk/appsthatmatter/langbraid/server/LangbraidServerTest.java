@@ -270,6 +270,64 @@ class LangbraidServerTest {
     }
 
     @Test
+    void refusesPostsThatAreNotJson() throws Exception {
+        LangbraidServer server = start(new Orders(store, 0), store, RunAccess.OWNER_ONLY);
+
+        // What a web page can send to any site without asking it first.
+        java.net.http.HttpResponse<String> form = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(server.uri().resolve("/v1/runs"))
+                        .header("Authorization", "Bearer alice-token")
+                        .header("Content-Type", "text/plain")
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(ORDER)).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(415, form.statusCode());
+    }
+
+    @Test
+    void withoutAnAuthenticatorOnlyServesRequestsThatNameTheLocalMachine() throws Exception {
+        Orders orders = new Orders(store, 0);
+        LangbraidServer server = LangbraidServer.builder().graph(orders.graph)
+                .bind("127.0.0.1", 0).start();
+        servers.add(server);
+
+        assertEquals(200, rawGet(server, "127.0.0.1:" + server.uri().getPort()));
+        assertEquals(200, rawGet(server, "localhost"));
+        assertEquals(401, rawGet(server, "attacker.example:" + server.uri().getPort()),
+                "a page whose name resolves to 127.0.0.1");
+    }
+
+    @Test
+    void refusesToRunMoreThanItMay() {
+        Agent<String> stuck = Agent.builder("stuck")
+                .model(ScriptedModel.byTurn(ScriptedReply.hang())).store(store).build();
+        LangbraidServer server = LangbraidServer.builder().agent(stuck).authenticator(USERS)
+                .maxRunningRuns(1).bind("127.0.0.1", 0).start();
+        servers.add(server);
+        Http alice = new Http(server.uri(), "alice-token");
+        String body = "{\"target\":\"stuck\",\"input\":\"Hello\"}";
+        String first = alice.post("/v1/runs", body).json().path("id").asText();
+
+        Http.Response second = alice.post("/v1/runs", body);
+
+        assertEquals(429, second.status(), second.body());
+        alice.post("/v1/runs/" + first + "/cancel", "");
+        awaitStatus(alice, first, "cancelled");
+        assertEquals(201, alice.post("/v1/runs", body).status());
+    }
+
+    /** Sends a GET with this Host header, which java.net.http doesn't allow setting. */
+    private static int rawGet(LangbraidServer server, String host) throws Exception {
+        try (java.net.Socket socket = new java.net.Socket("127.0.0.1", server.uri().getPort())) {
+            socket.getOutputStream().write(("GET /v1/targets HTTP/1.1\r\nHost: " + host
+                    + "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            String status = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    socket.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+            return Integer.parseInt(status.split(" ")[1]);
+        }
+    }
+
+    @Test
     void theOpenApiDescriptionCoversEveryRoute() throws Exception {
         LangbraidServer server = start(new Orders(store, 0), store, RunAccess.OWNER_ONLY);
         JsonNode api = new Http(server.uri(), null).get("/v1/openapi.json").json();

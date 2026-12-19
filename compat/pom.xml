@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-compat-0.1.0</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>LangBraid 0.1.0 compatibility</name>
+    <description>Compiles the examples of the 0.1.0 release, and runs its test suite, against the
+        current libraries. run-v0.1.0.sh takes them from the 0.1.0 tag; nothing here is
+        published.</description>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid</artifactId>
+                <version>0.1.0-SNAPSHOT</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+    <dependencies>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-core</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-test</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-anthropic</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-ollama</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-openai</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-gemini</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-huggingface</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-postgres</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-otel</artifactId></dependency>
+        <dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId></dependency>
+        <dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-exporter-otlp</artifactId></dependency>
+        <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>
+        <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+        <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-params</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-sdk-testing</artifactId><scope>test</scope></dependency>
+    </dependencies>
+    <build>
+        <sourceDirectory>target/v0.1.0/examples/src/main/java</sourceDirectory>
+        <testSourceDirectory>target/v0.1.0/langbraid-test/src/test/java</testSourceDirectory>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.7.0</version>
+                <configuration>
+                    <excludes>
+                        <!-- 0.1.0 refused to make an agent that needs approval a tool. Since
+                             v0.2.0 it can be one, and its run pauses its caller's. -->
+                        <exclude>ApprovalTest#checksApprovalSettings</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

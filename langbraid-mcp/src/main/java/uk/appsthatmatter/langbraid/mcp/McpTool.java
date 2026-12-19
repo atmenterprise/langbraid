@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.mcp;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import java.util.Map;
+import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
@@ -18,11 +19,14 @@ final class McpTool implements Tool {
     private final String server;
     private final McpConnection connection;
     private final ToolSpec spec;
+    private final Supplier<? extends Map<String, ?>> meta;
 
-    McpTool(String server, McpConnection connection, ToolSpec spec) {
+    McpTool(String server, McpConnection connection, ToolSpec spec,
+            Supplier<? extends Map<String, ?>> meta) {
         this.server = server;
         this.connection = connection;
         this.spec = spec;
+        this.meta = meta;
     }
 
     @Override
@@ -34,8 +38,14 @@ final class McpTool implements Tool {
     @Override
     public ToolOutput call(String argumentsJson, ToolContext context) throws Exception {
         Map<String, Object> arguments = McpServers.json().readValue(argumentsJson, ARGUMENTS);
-        McpConnection.CallResult result = connection.call(spec.name(), arguments);
+        McpConnection.CallResult result = connection.call(spec.name(), arguments, meta());
         return result.error() ? ToolOutput.error(result.text()) : ToolOutput.of(result.text());
+    }
+
+    /** Asked on the calling thread, where the tool call's span is current. */
+    private Map<String, Object> meta() {
+        Map<String, ?> fields = meta.get();
+        return fields == null ? Map.of() : Map.copyOf(fields);
     }
 
     @Override

@@ -448,12 +448,19 @@ public abstract class RunStoreContract {
          * Another agent, used as a tool, upserts and sends, and sending needs approval. The
          * nested run pauses, and the calling run pauses with it.
          */
-        NESTED;
+        NESTED,
+        /**
+         * A graph, used as a tool, upserts and then sends, and sending needs approval. The
+         * graph's run pauses, and the calling run pauses with it.
+         */
+        NESTED_GRAPH;
 
         Agent<String> agent(RunStore store, Effects effects) {
-            return this == NESTED
-                    ? nestedAgent(store, effects)
-                    : RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
+            return switch (this) {
+                case NESTED -> nestedAgent(store, effects);
+                case NESTED_GRAPH -> nestedGraphAgent(store, effects);
+                default -> RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
+            };
         }
     }
 
@@ -477,6 +484,33 @@ public abstract class RunStoreContract {
                         ScriptedReply.toolCalls(
                                 ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
                                 ScriptedReply.toolCall("b", WORKER, "{\"input\":\"Go\"}")),
+                        ScriptedReply.text(ANSWER)))
+                .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
+                .store(store)
+                .build();
+    }
+
+    private static Agent<String> nestedGraphAgent(RunStore store, Effects effects) {
+        Graph<Item> worker = Graph.builder(WORKER, Item.class)
+                .step("upsert", ToolEffect.IDEMPOTENT, (item, context) -> {
+                    effects.record("upsert", context.idempotencyKey());
+                    return item;
+                })
+                .step("send", ToolEffect.SIDE_EFFECT, (item, context) -> {
+                    effects.record("send", context.idempotencyKey());
+                    return item;
+                })
+                .start("upsert")
+                .edge("upsert", "send")
+                .edge("send", Graph.END)
+                .requireApproval("send")
+                .store(store)
+                .build();
+        return Agent.builder("crash-test")
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                                ScriptedReply.toolCall("b", WORKER, "{\"id\":\"1\"}")),
                         ScriptedReply.text(ANSWER)))
                 .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
                 .store(store)
@@ -607,7 +641,10 @@ public abstract class RunStoreContract {
             RunId run = store.firstRun();
             long starts = run == null ? 0 : toolStarts(store, run);
             boolean savedButNotRun = store.crashedBeforeToolRan()
-                    && !WORKER.equals(toolName(store, store.crashedEntry()));
+                    && !WORKER.equals(toolName(store, store.crashedEntry()))
+                    // A step of a graph used as a tool.
+                    || store.crashedAfterSaving()
+                    && store.crashedEntry().type().equals("step_started");
             long expected = starts - (savedButNotRun ? 1 : 0);
             long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
             while (total() < expected && System.nanoTime() < deadline) {
@@ -629,6 +666,8 @@ public abstract class RunStoreContract {
             switch (entry.type()) {
                 case "tool_requested" -> names.put(callId, data.path("call").path("name").asText());
                 case "tool_started" -> count += WORKER.equals(names.get(callId)) ? 0 : 1;
+                // Every step of the graph used as a tool counts its calls.
+                case "step_started" -> count++;
                 case "agent_called" ->
                         count += toolStarts(store, new RunId(data.path("childRunId").asText()));
                 default -> { }

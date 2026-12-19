@@ -36,6 +36,8 @@ final class Runs {
 
     private static final Logger LOG = LoggerFactory.getLogger(Runs.class);
     private static final long START_WAIT_SECONDS = 30;
+    private static final int CACHED_RUNS = 10_000;
+    private static final int LOCKS = 256;
 
     /** A run's status, and the record it came from, if the run has one yet. */
     private record State(String status, RunRecord record) {}
@@ -45,10 +47,26 @@ final class Runs {
     private final RunContext context;
     private final ServerLog log;
     private final Map<String, LiveRun> live = new ConcurrentHashMap<>();
-    private final Map<String, ServerLog.Accepted> accepted = new ConcurrentHashMap<>();
-    private final Map<String, Object> locks = new ConcurrentHashMap<>();
+    /** Recently used runs, so that reading one doesn't read its journal each time. */
+    private final Map<String, ServerLog.Accepted> accepted = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(256, 0.75f, true) {
+                private static final long serialVersionUID = 1L;
 
-    Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, ServerLog.Accepted> eldest) {
+                    return size() > CACHED_RUNS;
+                }
+            });
+    /** A fixed set of locks, shared by runs whose IDs hash alike, so memory doesn't grow. */
+    private final Object[] locks = new Object[LOCKS];
+    private final int maxRunning;
+
+    Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log,
+            int maxRunning) {
+        for (int i = 0; i < LOCKS; i++) {
+            locks[i] = new Object();
+        }
+        this.maxRunning = maxRunning;
         this.targets = Map.copyOf(targets);
         this.access = access;
         this.context = context;
@@ -323,6 +341,10 @@ final class Runs {
     private LiveRun launch(Request request, ServerLog.Accepted run,
             Function<RunOptions, RunResult<?>> segment) {
         String id = run.info().id().value();
+        if (live.size() >= maxRunning) {
+            throw new ApiException(429, "too_many_runs",
+                    "The server is running as many runs as it may; try again later");
+        }
         LiveRun running = new LiveRun(run.info(), log);
         live.put(id, running);
         RunOptions options = RunOptions.defaults()
@@ -375,6 +397,6 @@ final class Runs {
     }
 
     private Object lock(String id) {
-        return locks.computeIfAbsent(id, key -> new Object());
+        return locks[Math.floorMod(id.hashCode(), LOCKS)];
     }
 }

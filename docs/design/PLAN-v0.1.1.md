@@ -176,14 +176,39 @@ The HTTP API is described with OpenAPI. All clients must pass the shared example
 
 **Exit:** all release criteria pass.
 
+**Status:** done, apart from two release criteria that need outside action: a live Grafana Cloud test, and an independent security review. Details are below and under the release criteria.
+
+- **Setup helper.** `langbraid-otel-setup` has `OtlpTelemetry`, which sets up OTLP over gRPC or HTTP with endpoint, headers, TLS, mutual TLS and sampling. What it sets are defaults: the standard `OTEL_*` variables and `otel.*` system properties take precedence. `langbraid-otel` still needs only the OpenTelemetry API.
+- **Collector setups.** [telemetry/](../../telemetry) has four:
+  - Jaeger
+  - Tempo with Prometheus, using Prometheus's own OTLP receiver
+  - one that removes content and sends to two destinations
+  - Grafana Cloud
+
+  CI starts each of the first three with Docker, sends a run and reads it back: traces from Jaeger and Tempo, metrics from Prometheus. The Grafana Cloud configuration is only validated. No account was available, so M0's choice of Grafana Cloud is still untested live.
+- **Cross-language traces.**
+  - `TraceContext` reads and writes trace context with the application's propagators.
+  - `LangbraidServer.Builder.runContext` runs each segment in the trace of the request that started it.
+  - `McpServers.Builder.callMeta` sends the trace in each tool call's `_meta`.
+  - The Python client sends `traceparent` when OpenTelemetry is installed.
+  - A resumed segment joins a trace from another process instead of starting its own.
+  - `CrossLanguageTraceTest` checks in Jaeger that a Python client, the Java runtime and a Python MCP tool share one trace, each span under its caller.
+- **Compatibility with 0.1.0.**
+  - [compat/](../../compat) builds the 0.1.0 examples and runs the 0.1.0 tests, unchanged, against this version. All pass but one, which is left out because it checks a restriction that M1 lifted on purpose. The 0.1.0 store test inherits the current `RunStoreContract`, so it also runs the new crash tests.
+  - `StoredRunsFromV010Test` reads, exports and resumes journals that the 0.1.0 release wrote.
+  - The records that tests export, and the spec examples, are also checked against the 0.1.0 schemas.
+- **Crash tests.** The store contract gained a graph used as a tool, crashed at every journal write.
+- **Security review.** Six findings were fixed; see [SECURITY-REVIEW-v0.2.0.md](SECURITY-REVIEW-v0.2.0.md).
+- **Guides.** Updated: Telemetry, Server, MCP, the Python client and the spec README.
+
 ## Release criteria
 
-- [ ] Agents and stored runs from v0.1.0 work without changes, or a tested migration is provided.
-- [ ] The telemetry destination can be changed, or a second one added, through configuration only.
-- [ ] One trace covers a Python client, the Java runtime and an instrumented tool in another language.
-- [ ] All crash tests pass for nested agents and graphs.
-- [ ] v0.1.0 run record readers still work with v0.2.0 records.
-- [ ] The Python client passes the shared tests in `spec/`.
-- [ ] The server has had a security review.
+- [x] Agents and stored runs from v0.1.0 work without changes, or a tested migration is provided. No migration is needed: see [compat/](../../compat) and `StoredRunsFromV010Test`. One change is deliberate: an agent that needs approval can now be used as a tool, where 0.1.0 refused it.
+- [x] The telemetry destination can be changed, or a second one added, through configuration only. The `OTEL_*` settings override `OtlpTelemetry`, and the Collector setups route to one or two destinations.
+- [x] One trace covers a Python client, the Java runtime and an instrumented tool in another language: `CrossLanguageTraceTest`, in CI with Jaeger.
+- [x] All crash tests pass for nested agents and graphs, including a graph used as a tool.
+- [x] v0.1.0 run record readers still work with v0.2.0 records. Records are checked against the 0.1.0 schemas, in `spec/compat/v0.1.0`.
+- [x] The Python client passes the shared tests in `spec/`.
+- [ ] The server has had a security review. One was done while building it, and its six findings are fixed: [SECURITY-REVIEW-v0.2.0.md](SECURITY-REVIEW-v0.2.0.md). An independent review is still advised before release.
 
 **If the release is too large,** move the server and Python client to v0.3.0 and release graphs, MCP and collectors first. Tools in Python, Go and Rust would still work through MCP.

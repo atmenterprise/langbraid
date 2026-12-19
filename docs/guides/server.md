@@ -27,7 +27,9 @@ An agent's input is a string. A graph's input is its state, as a JSON object.
 
 **Authentication is the application's.** An `Authenticator` is given each request's method, path, headers and address, and returns the user who made it, or null. `Authenticator.bearer(...)` reads a bearer token and asks the application whose it is. `Authenticator.tokens(...)` accepts fixed tokens, for tests and small deployments.
 
-Without an authenticator, the server only starts when bound to the local machine, for development. Every request is then made by the user `local`.
+Without an authenticator, the server only starts when bound to the local machine, for development. A request is then made by the user `local` if its `Host` header names the local machine, and refused otherwise, so a web page can't reach the server through a name of its own that points at 127.0.0.1.
+
+**Requests with a body must be JSON.** POSTs need `Content-Type: application/json`, or they get 415. Browsers send that type to another site only after asking it first, which the server never allows, so other web pages can't act for a user whose browser can reach the server.
 
 **Access is the application's too.** A `RunAccess` decides who may start runs of each agent or graph, and who may read, decide on, resume and cancel each run. By default, only the user who started a run may do anything with it.
 
@@ -97,8 +99,20 @@ The server keeps who started each run, idempotency keys and events in its `store
 
 Without a store, the server keeps all this in memory.
 
+## Traces
+
+`runContext` runs each run segment in a context taken from the request that started it. With `langbraid-otel`, this puts a run in the trace of the client that started it, or of the client that decided on it:
+
+```java
+.runContext((request, segment) ->
+        TraceContext.extract(openTelemetry, request.headers()).wrap(segment))
+```
+
+The Python client sends its current trace when OpenTelemetry is installed. See [Telemetry](telemetry.md#across-languages).
+
 ## Limits
 
+- **Running runs.** At most 100 run segments run at once, unless `maxRunningRuns` says otherwise. Requests that would start another get 429.
 - **One server process per store.** A server only knows which runs it is running itself. Two servers on one store could both resume the same run; the store's journal check would stop the second at its first write.
 - **Requests.** Bodies over 1 MiB get 413. Put a reverse proxy in front for TLS, timeouts and rate limits.
 - **The HTTP server** is the JDK's, with a virtual thread for each request.

@@ -16,7 +16,8 @@ interface McpConnection extends AutoCloseable {
 
     List<ListedTool> listTools();
 
-    CallResult call(String tool, Map<String, Object> arguments);
+    /** @param meta the request's {@code _meta}, such as trace context; empty for none */
+    CallResult call(String tool, Map<String, Object> arguments, Map<String, Object> meta);
 
     @Override
     void close();

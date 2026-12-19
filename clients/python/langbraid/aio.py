@@ -21,8 +21,8 @@ class AsyncClient:
     """
 
     def __init__(self, base_url: str, token: Optional[str] = None, timeout: float = 30.0,
-                 stream_timeout: float = 60.0):
-        self.sync = Client(base_url, token, timeout, stream_timeout)
+                 stream_timeout: float = 60.0, allow_insecure: bool = False):
+        self.sync = Client(base_url, token, timeout, stream_timeout, allow_insecure)
 
     async def __aenter__(self) -> "AsyncClient":
         return self

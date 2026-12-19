@@ -14,9 +14,25 @@ import uuid
 from typing import Any, Iterator, Optional
 
 from .errors import LangbraidError, error_for
+
+try:  # Optional: with OpenTelemetry installed, runs join the caller's trace.
+    from opentelemetry import propagate as _propagate
+except ImportError:  # pragma: no cover - depends on what is installed
+    _propagate = None
 from .sse import Event, Texts, parse
 
 FINISHED = frozenset({"completed", "limit_reached", "failed", "cancelled"})
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib would send the token on to wherever a redirect points, so redirects are errors."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirects)
 
 
 class Client:
@@ -29,13 +45,21 @@ class Client:
     """
 
     def __init__(self, base_url: str, token: Optional[str] = None, timeout: float = 30.0,
-                 stream_timeout: float = 60.0):
+                 stream_timeout: float = 60.0, allow_insecure: bool = False):
         """
-        :param token: sent as a bearer token
+        :param token: sent as a bearer token. Only over HTTPS, or HTTP to the local machine,
+            unless ``allow_insecure`` is set.
         :param timeout: seconds to wait for an answer
         :param stream_timeout: seconds a stream may be quiet. The server sends a comment every
             15 seconds while a run runs, so this only ends streams whose connection is lost.
         """
+        parsed = urllib.parse.urlsplit(base_url)
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError(f"Not an HTTP URL: {base_url}")
+        if (token and parsed.scheme == "http" and parsed.hostname not in _LOCAL_HOSTS
+                and not allow_insecure):
+            raise ValueError("A token would be sent unencrypted; use https, "
+                             "or pass allow_insecure=True")
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
@@ -152,13 +176,19 @@ class Client:
             request.add_header("Content-Type", "application/json")
         if self.token:
             request.add_header("Authorization", f"Bearer {self.token}")
+        if _propagate is not None:
+            # The current span's traceparent, so the server's run joins this trace.
+            carrier: dict = {}
+            _propagate.inject(carrier)
+            for name, value in carrier.items():
+                request.add_header(name, value)
         for name, value in (headers or {}).items():
             request.add_header(name, value)
         return request
 
     def _open(self, request: urllib.request.Request, timeout: float):
         try:
-            return urllib.request.urlopen(request, timeout=timeout)
+            return _OPENER.open(request, timeout=timeout)
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")
             try:

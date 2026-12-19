@@ -76,6 +76,9 @@ final class HttpApi {
             send(exchange, 200, runs.targets(user));
             return;
         }
+        if (method.equals("POST")) {
+            requireJson(exchange);
+        }
         if (path.equals("/v1/runs")) {
             allow(method, "POST");
             String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
@@ -190,6 +193,20 @@ final class HttpApi {
                         event.path("type").asText(), ServerJson.write(event)))
                 .filter(event -> event.id().compareTo(after) > 0)
                 .toList();
+    }
+
+    /**
+     * Refuses a POST whose body isn't declared as JSON. A browser can send a form or plain text
+     * to any site without asking it first, but not JSON, so this stops other web pages from
+     * acting for a user whose browser can reach the server.
+     */
+    private static void requireJson(HttpExchange exchange) {
+        String type = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (type == null || !type.toLowerCase(java.util.Locale.ROOT).trim()
+                .startsWith("application/json")) {
+            throw new ApiException(415, "unsupported_media_type",
+                    "Send Content-Type: application/json");
+        }
     }
 
     private static void allow(String method, String allowed) {

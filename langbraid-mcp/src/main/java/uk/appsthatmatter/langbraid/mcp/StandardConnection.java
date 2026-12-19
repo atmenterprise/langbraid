@@ -82,9 +82,11 @@ final class StandardConnection implements McpConnection {
     }
 
     @Override
-    public CallResult call(String tool, Map<String, Object> arguments) {
+    public CallResult call(String tool, Map<String, Object> arguments, Map<String, Object> meta) {
+        McpSchema.CallToolRequest.Builder request =
+                McpSchema.CallToolRequest.builder(tool).arguments(arguments);
         McpSchema.CallToolResult result = client.callTool(
-                McpSchema.CallToolRequest.builder(tool).arguments(arguments).build());
+                (meta.isEmpty() ? request : request.meta(meta)).build());
         List<String> parts = new ArrayList<>();
         for (McpSchema.Content content : result.content()) {
             parts.add(content instanceof McpSchema.TextContent text

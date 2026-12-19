@@ -81,7 +81,7 @@ class PolyglotToolsTest {
             assertEquals(List.of("reverse"),
                     connection.listTools().stream().map(McpConnection.ListedTool::name).toList());
             assertEquals(new McpConnection.CallResult("cba", false),
-                    connection.call("reverse", Map.of("text", "abc")));
+                    connection.call("reverse", Map.of("text", "abc"), Map.of()));
         }
     }
 

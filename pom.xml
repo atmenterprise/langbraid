@@ -60,6 +60,7 @@
         <module>langbraid-huggingface</module>
         <module>langbraid-postgres</module>
         <module>langbraid-otel</module>
+        <module>langbraid-otel-setup</module>
         <module>langbraid-mcp</module>
         <module>langbraid-server</module>
         <module>examples</module>
@@ -161,6 +162,11 @@
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid-otel</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid-otel-setup</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

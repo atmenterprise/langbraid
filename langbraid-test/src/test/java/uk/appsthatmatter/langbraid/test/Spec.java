@@ -23,15 +23,27 @@ final class Spec {
 
     private Spec() {}
 
-    /** Returns the parsed JSON if it matches {@code spec/<name>.schema.json}. */
+    /**
+     * Returns the parsed JSON if it matches {@code spec/<name>.schema.json}, and the schema
+     * that LangBraid 0.1.0 published, if it had one, so that readers written for 0.1.0 can
+     * still read it.
+     */
     static JsonNode check(String name, String json) {
+        JsonNode value = validate(Path.of("..", "spec", name + ".schema.json"), json);
+        Path old = Path.of("..", "spec", "compat", "v0.1.0", name + ".schema.json");
+        if (old.toFile().exists()) {
+            validate(old, json);
+        }
+        return value;
+    }
+
+    private static JsonNode validate(Path schema, String json) {
         try {
             JsonNode value = JSON.readTree(json);
-            Path schema = Path.of("..", "spec", name + ".schema.json");
             var errors = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
                     .getSchema(JSON.readTree(schema.toFile()))
                     .validate(value);
-            assertTrue(errors.isEmpty(), () -> errors + "\n" + json);
+            assertTrue(errors.isEmpty(), () -> schema + ": " + errors + "\n" + json);
             return value;
         } catch (IOException e) {
             throw new UncheckedIOException(e);

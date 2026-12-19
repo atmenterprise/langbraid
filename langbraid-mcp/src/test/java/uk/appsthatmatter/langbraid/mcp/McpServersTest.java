@@ -36,6 +36,7 @@ class McpServersTest {
 
         final List<ListedTool> tools = new CopyOnWriteArrayList<>();
         final List<String> calls = new ArrayList<>();
+        final List<Map<String, Object>> metas = new ArrayList<>();
         boolean closed;
 
         @Override
@@ -49,8 +50,10 @@ class McpServersTest {
         }
 
         @Override
-        public synchronized CallResult call(String tool, Map<String, Object> arguments) {
+        public synchronized CallResult call(
+                String tool, Map<String, Object> arguments, Map<String, Object> meta) {
             calls.add(tool + " " + arguments);
+            metas.add(meta);
             return tool.equals("broken")
                     ? new CallResult("it broke", true)
                     : new CallResult("done " + arguments.get("id"), false);
@@ -95,6 +98,25 @@ class McpServersTest {
             assertEquals("2026-07-28", mcp.protocolVersion("tickets"));
         }
         assertTrue(server.closed);
+    }
+
+    @Test
+    void sendsCallMetaWithEachCall() throws Exception {
+        String[] trace = {"00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01"};
+        try (McpServers mcp = builder()
+                .allow("tickets", "search")
+                .callMeta(() -> Map.of("traceparent", trace[0]))
+                .build()) {
+            Tool search = mcp.tools("tickets").getFirst();
+            search.call("{\"id\":\"1\"}", null);
+            trace[0] = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+            search.call("{\"id\":\"2\"}", null);
+        }
+
+        assertEquals(List.of(
+                Map.of("traceparent", "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01"),
+                Map.of("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")),
+                server.metas, "asked for at each call");
     }
 
     @Test

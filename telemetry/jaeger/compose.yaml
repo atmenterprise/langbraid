@@ -1,0 +1,16 @@
+# docker compose -f telemetry/jaeger/compose.yaml up
+# Send OTLP to localhost:4317 (gRPC) or localhost:4318 (HTTP). Jaeger: http://localhost:16686
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ./collector.yaml:/etc/otelcol/collector.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on: [jaeger]
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "16686:16686"

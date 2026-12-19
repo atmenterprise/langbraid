@@ -1,0 +1,13 @@
+# GRAFANA_OTLP_ENDPOINT=... GRAFANA_OTLP_AUTH=... docker compose -f telemetry/grafana-cloud/compose.yaml up
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    environment:
+      - GRAFANA_OTLP_ENDPOINT
+      - GRAFANA_OTLP_AUTH
+    volumes:
+      - ./collector.yaml:/etc/otelcol/collector.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"

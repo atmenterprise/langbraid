@@ -33,6 +33,14 @@ A server added with `stdio` is started as a child process, and stopped when `Mcp
 - **Side effects unless rated.** Every MCP tool is a `SIDE_EFFECT`, so a run that crashed while it was running asks a person before running it again. `rate(server, tool, effect)` gives a tool the application's rating. What a server says about its own tools, such as a read-only hint, changes nothing.
 - **The server's description and schema.** The model sees the description and input schema the server gives. They are part of the agent's definition, so if either changes while a run is paused, the run resumes only with `RunOptions.defaults().allowingChangedAgent()`.
 
+`callMeta(supplier)` adds fields to the `_meta` of every tool call, asked for on the thread that calls the tool. To put a tool's own spans in the agent's trace, pass the trace as the MCP specification describes:
+
+```java
+.callMeta(() -> TraceContext.inject(openTelemetry))
+```
+
+[examples/telemetry/word_tool.py](../../examples/telemetry/word_tool.py) is a Python tool that reads it.
+
 `mcp.tools(server)` lists the tools once. Use `toolProvider(server)` with `AgentBuilder.toolProvider` to list them again when each run starts.
 
 A result that the server marks as an error is reported to the model as one. Text content is passed on; other content is described by its type, such as `[image content]`.

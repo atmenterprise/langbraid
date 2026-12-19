@@ -80,6 +80,7 @@ public final class LangbraidServer implements AutoCloseable {
         private RunStore store;
         private String host = "127.0.0.1";
         private int port = 8080;
+        private int maxRunning = 100;
 
         private Builder() {}
 
@@ -95,7 +96,8 @@ public final class LangbraidServer implements AutoCloseable {
 
         /**
          * Says who makes each request. Required unless the server is bound to the local
-         * machine, where every request is made by the user {@code "local"}.
+         * machine. There, without one, a request that names the local machine in its Host
+         * header is made by the user {@code "local"}, and any other is refused.
          */
         public Builder authenticator(Authenticator value) {
             this.authenticator = Objects.requireNonNull(value, "authenticator");
@@ -127,6 +129,18 @@ public final class LangbraidServer implements AutoCloseable {
             return this;
         }
 
+        /**
+         * How many run segments may run at once. Requests that would start another get 429.
+         * 100 unless set.
+         */
+        public Builder maxRunningRuns(int value) {
+            if (value < 1) {
+                throw new IllegalArgumentException("At least one run must be allowed");
+            }
+            maxRunning = value;
+            return this;
+        }
+
         /** The address to listen on. {@code 127.0.0.1:8080} by default; port 0 picks one. */
         public Builder bind(String host, int port) {
             this.host = Objects.requireNonNull(host, "host");
@@ -155,10 +169,10 @@ public final class LangbraidServer implements AutoCloseable {
                             + " needs an authenticator; without one it can only be bound to"
                             + " the local machine, for development");
                 }
-                users = request -> "local";
+                users = Builder::localUser;
             }
             ServerLog log = new ServerLog(store == null ? new InMemoryRunStore() : store);
-            HttpApi api = new HttpApi(new Runs(targets, access, context, log), users);
+            HttpApi api = new HttpApi(new Runs(targets, access, context, log, maxRunning), users);
             ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
             try {
                 HttpServer server = HttpServer.create(address, 0);
@@ -178,6 +192,25 @@ public final class LangbraidServer implements AutoCloseable {
                         "Two agents or graphs are called " + target.name());
             }
             return this;
+        }
+
+        /**
+         * Without an authenticator, requests are the local user's, but only if they name the
+         * local machine. A web page can make a browser send requests to a name it controls that
+         * resolves to 127.0.0.1; their Host header gives them away.
+         */
+        private static String localUser(Request request) {
+            String host = request.header("Host");
+            if (host == null) {
+                return null;
+            }
+            String name = host.startsWith("[")
+                    ? host.substring(0, host.indexOf(']') + 1)
+                    : host.replaceFirst(":\\d+$", "");
+            return switch (name.toLowerCase(java.util.Locale.ROOT)) {
+                case "localhost", "127.0.0.1", "[::1]" -> "local";
+                default -> null;
+            };
         }
 
         private static <S extends Record> Target graphTarget(Graph<S> graph) {

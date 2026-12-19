@@ -9,7 +9,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from langbraid import AsyncClient, Client, Conflict, NotFound
+from langbraid import AsyncClient, Client, Conflict, LangbraidError, NotFound
 
 STREAMS = pathlib.Path(__file__).resolve().parents[3] / "spec" / "streams"
 RUN = "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
@@ -30,6 +30,12 @@ class FakeServer(BaseHTTPRequestHandler):
     def do_GET(self):
         FakeServer.seen.append((self.path, self.headers.get("Last-Event-ID"),
                                 self.headers.get("Authorization")))
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "http://elsewhere.example/steal")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == f"/v1/runs/{RUN}/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -115,6 +121,19 @@ class ClientTest(unittest.TestCase):
         with self.assertRaises(Conflict) as raised:
             client.approve(RUN, "3")
         self.assertEqual("conflict", raised.exception.code)
+
+    def test_never_follows_a_redirect_with_the_token(self):
+        client = Client(self.url, token="secret")
+        with self.assertRaises(LangbraidError) as raised:
+            client._json("GET", "/redirect")
+        self.assertEqual(302, raised.exception.status)
+
+    def test_refuses_to_send_a_token_unencrypted(self):
+        with self.assertRaises(ValueError):
+            Client("http://agents.example.com", token="secret")
+        Client("http://agents.example.com", token="secret", allow_insecure=True)
+        Client("https://agents.example.com", token="secret")
+        Client("http://agents.example.com")
 
     def test_async_client(self):
         async def follow():

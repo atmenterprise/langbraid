@@ -29,6 +29,8 @@ record = client.record(run["id"])
 - **Starting** makes an idempotency key if you give none, and retries a start whose answer was lost with the same key, so the run starts once.
 - **Streams** reconnect from the last event received when a connection drops, and end when the run stops running. `stream.run` is then the run's status. Event types the client doesn't know are passed on; ignore those you don't need.
 - **Text** adds up in `stream.texts`. A `text` event replaces the deltas of its message, so text isn't doubled after a reconnect.
+- **Traces.** If OpenTelemetry is installed, each request carries the current span's `traceparent`, so the server's run joins your trace.
+- **Safety.** The client follows no redirects, because it would send the token on with them. It refuses to send a token over plain HTTP, except to the local machine, unless you pass `allow_insecure=True`.
 - **Errors** are exceptions: `NotFound` (no such run, or not yours to see), `Forbidden`, `Conflict` (such as a decision made twice) and `Unauthenticated`, all `LangbraidError`s.
 
 For asyncio, `AsyncClient` has the same methods as coroutines, and `async for` over its streams:

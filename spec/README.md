@@ -29,3 +29,5 @@ python3 -m unittest discover -s spec/tests -v
 ```
 
 [`streams/`](streams/README.md) has examples of event streams from the server, including interrupted ones and event types a client doesn't know. Every client must read them as their `.expected.json` files say.
+
+[`compat/v0.1.0/`](compat/v0.1.0) holds the schemas that LangBraid 0.1.0 published. The tests check the run records and run graphs they export, and every valid example, against them too, so that readers written for 0.1.0 can read what this version writes.

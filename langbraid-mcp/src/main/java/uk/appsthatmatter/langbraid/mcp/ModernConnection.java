@@ -96,9 +96,9 @@ final class ModernConnection implements McpConnection {
     }
 
     @Override
-    public CallResult call(String tool, Map<String, Object> arguments) {
-        McpSchema.CallToolResult result =
-                client.tool(tool).arguments(arguments).callTimeout(timeout).call();
+    public CallResult call(String tool, Map<String, Object> arguments, Map<String, Object> meta) {
+        McpSyncClient.ToolSpec call = client.tool(tool).arguments(arguments).callTimeout(timeout);
+        McpSchema.CallToolResult result = (meta.isEmpty() ? call : call.meta(meta)).call();
         List<String> parts = new ArrayList<>();
         for (McpSchema.Content content : result.content()) {
             parts.add(content instanceof McpSchema.TextContent text

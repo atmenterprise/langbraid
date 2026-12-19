@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.networknt.schema.Schema;
@@ -40,5 +41,20 @@ class SpecExamplesTest {
         var errors = schema.validate(JSON.readTree(example.toFile()));
         boolean shouldBeValid = example.getFileName().toString().startsWith("valid-");
         assertEquals(shouldBeValid, errors.isEmpty(), () -> example + ": " + errors);
+    }
+
+    /** Readers written for LangBraid 0.1.0 can read everything valid now. */
+    @ParameterizedTest
+    @MethodSource("examples")
+    void aValidExampleIsValidForReadersOfVersion010(Path example) throws IOException {
+        String kind = example.getParent().getFileName().toString();
+        Path old = SPEC.resolve("compat/v0.1.0/" + kind + ".schema.json");
+        if (!example.getFileName().toString().startsWith("valid-") || !Files.exists(old)) {
+            return;
+        }
+        var errors = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema(JSON.readTree(old.toFile()))
+                .validate(JSON.readTree(example.toFile()));
+        assertTrue(errors.isEmpty(), () -> example + ": " + errors);
     }
 }

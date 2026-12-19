@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.Objects;
 import java.util.function.Function;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
@@ -53,6 +54,7 @@ public final class McpServers implements AutoCloseable {
     private final Map<String, McpConnection.Address> addresses;
     private final Map<String, Map<String, ToolEffect>> allowed;
     private final Function<McpConnection.Address, McpConnection> connector;
+    private final Supplier<? extends Map<String, ?>> callMeta;
     private final Map<String, McpConnection> connections = new LinkedHashMap<>();
     private boolean closed;
 
@@ -63,6 +65,7 @@ public final class McpServers implements AutoCloseable {
                 copy.put(server, java.util.Collections.unmodifiableMap(
                         new LinkedHashMap<>(tools))));
         this.allowed = Map.copyOf(copy);
+        this.callMeta = builder.callMeta;
         this.connector = builder.connector != null
                 ? builder.connector
                 : address -> connect(address, builder.timeout);
@@ -99,7 +102,7 @@ public final class McpServers implements AutoCloseable {
                         "MCP server " + server + " has no tool named " + name);
             }
             result.add(new McpTool(server, connection, new ToolSpec(tool.name(),
-                    tool.description(), write(tool.inputSchema()), effect)));
+                    tool.description(), write(tool.inputSchema()), effect), callMeta));
         });
         return List.copyOf(result);
     }
@@ -170,6 +173,7 @@ public final class McpServers implements AutoCloseable {
         private final Map<String, McpConnection.Address> addresses = new LinkedHashMap<>();
         private final Map<String, Map<String, ToolEffect>> allowed = new LinkedHashMap<>();
         private Duration timeout = Duration.ofSeconds(60);
+        private Supplier<? extends Map<String, ?>> callMeta = Map::of;
         private Function<McpConnection.Address, McpConnection> connector;
 
         private Builder() {}
@@ -223,6 +227,22 @@ public final class McpServers implements AutoCloseable {
                 throw new IllegalArgumentException("The timeout must be positive");
             }
             timeout = value;
+            return this;
+        }
+
+        /**
+         * Adds fields to the {@code _meta} of every tool call, asked for on the thread that
+         * calls the tool. To pass the agent's trace to tools, with {@code langbraid-otel}:
+         *
+         * <pre>{@code
+         * .callMeta(() -> TraceContext.inject(openTelemetry))
+         * }</pre>
+         *
+         * <p>A tool that reads {@code traceparent} from {@code _meta} can then put its own spans
+         * in the agent's trace, as the MCP specification describes.
+         */
+        public Builder callMeta(Supplier<? extends Map<String, ?>> value) {
+            callMeta = Objects.requireNonNull(value, "callMeta");
             return this;
         }
 
