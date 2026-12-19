@@ -1,6 +1,6 @@
 # v0.2.0 M0 findings
 
-Date: 2026-12-19. Milestone: [v0.2.0 M0](PLAN-v0.1.1.md#m0-decide-the-protocol). The prototypes are in [spikes/v0.2.0-m0](../../spikes/v0.2.0-m0/README.md).
+Date: 2026-12-19. Milestone: [v0.2.0 M0](PLAN-v0.1.1.md#m0-decide-the-protocol). The prototypes were removed once M3 had its own server; they are in the history at commit `063de15`, under `spikes/v0.2.0-m0`. The MCP tools live on in [examples/mcp-tools](../../examples/mcp-tools/README.md).
 
 ## Status
 
