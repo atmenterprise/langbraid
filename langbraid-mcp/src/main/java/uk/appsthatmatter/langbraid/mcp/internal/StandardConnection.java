@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.mcp;
+package uk.appsthatmatter.langbraid.mcp.internal;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Speaks the revision that the SDK's standard client negotiates, such as 2025-11-25. */
-final class StandardConnection implements McpConnection {
+public final class StandardConnection implements McpConnection {
 
     private final McpSyncClient client;
     private final String protocolVersion;
@@ -27,7 +27,7 @@ final class StandardConnection implements McpConnection {
         this.protocolVersion = protocolVersion;
     }
 
-    static StandardConnection connect(
+    public static StandardConnection connect(
             Address address, McpJsonMapper json, Duration timeout, String clientVersion) {
         McpClientTransport transport = switch (address) {
             case Address.Stdio stdio -> {

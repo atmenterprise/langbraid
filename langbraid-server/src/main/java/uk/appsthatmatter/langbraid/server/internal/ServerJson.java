@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,14 +10,14 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** The server's JSON. */
-final class ServerJson {
+public final class ServerJson {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private ServerJson() {}
 
     /** @throws ApiException if it is not JSON */
-    static JsonNode read(String json) {
+    public static JsonNode read(String json) {
         try {
             return MAPPER.readTree(json);
         } catch (JsonProcessingException e) {
@@ -25,7 +25,7 @@ final class ServerJson {
         }
     }
 
-    static String write(JsonNode json) {
+    public static String write(JsonNode json) {
         try {
             return MAPPER.writeValueAsString(json);
         } catch (JsonProcessingException e) {
@@ -33,11 +33,11 @@ final class ServerJson {
         }
     }
 
-    static ObjectNode object() {
+    public static ObjectNode object() {
         return MAPPER.createObjectNode();
     }
 
-    static ArrayNode array() {
+    public static ArrayNode array() {
         return MAPPER.createArrayNode();
     }
 }

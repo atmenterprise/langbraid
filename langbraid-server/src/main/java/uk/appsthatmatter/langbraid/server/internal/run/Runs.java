@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal.run;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -25,6 +25,12 @@ import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.server.access.Request;
+import uk.appsthatmatter.langbraid.server.access.RunAccess;
+import uk.appsthatmatter.langbraid.server.access.RunContext;
+import uk.appsthatmatter.langbraid.server.access.RunInfo;
+import uk.appsthatmatter.langbraid.server.internal.ApiException;
+import uk.appsthatmatter.langbraid.server.internal.ServerJson;
 
 /**
  * Starts, describes and continues the server's runs, and checks who may.
@@ -32,7 +38,7 @@ import uk.appsthatmatter.langbraid.core.run.RunResult;
  * <p>Only one segment of a run runs at a time in this process. Everything that starts a segment,
  * or asks a paused run what it waits for, holds the run's lock.
  */
-final class Runs {
+public final class Runs {
 
     private static final Logger LOG = LoggerFactory.getLogger(Runs.class);
     private static final long START_WAIT_SECONDS = 30;
@@ -61,7 +67,7 @@ final class Runs {
     private final Object[] locks = new Object[LOCKS];
     private final int maxRunning;
 
-    Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log,
+    public Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log,
             int maxRunning) {
         for (int i = 0; i < LOCKS; i++) {
             locks[i] = new Object();
@@ -73,7 +79,7 @@ final class Runs {
         this.log = log;
     }
 
-    ArrayNode targets(String user) {
+    public ArrayNode targets(String user) {
         ArrayNode list = ServerJson.array();
         targets.values().stream()
                 .filter(target -> access.canStart(user, target.name()))
@@ -85,14 +91,14 @@ final class Runs {
     }
 
     /** What {@link #start} did. {@code created} is false when the key had started a run. */
-    record Started(boolean created, ObjectNode run) {}
+    public record Started(boolean created, ObjectNode run) {}
 
     /**
      * Starts a run, or returns the run that the user's idempotency key already started.
      *
      * @param key the idempotency key, or null if the client sent none
      */
-    Started start(Request request, String user, String key, JsonNode body) {
+    public Started start(Request request, String user, String key, JsonNode body) {
         String name = body.path("target").asText(null);
         Target target = name == null ? null : targets.get(name);
         if (target == null || !access.canStart(user, name)) {
@@ -141,7 +147,7 @@ final class Runs {
      *
      * @throws ApiException 404 if there is no such run or the user may not see it
      */
-    ServerLog.Accepted visible(String user, String id) {
+    public ServerLog.Accepted visible(String user, String id) {
         ServerLog.Accepted run = accepted.get(id);
         if (run == null) {
             run = log.accepted(id);
@@ -157,7 +163,7 @@ final class Runs {
     }
 
     /** The run's status, with what it waits for, its output or why it stopped. */
-    ObjectNode describe(ServerLog.Accepted run) {
+    public ObjectNode describe(ServerLog.Accepted run) {
         String id = run.info().id().value();
         ObjectNode json = ServerJson.object()
                 .put("id", id)
@@ -179,7 +185,7 @@ final class Runs {
     }
 
     /** The calls the run waits for. Empty unless it is awaiting a decision. */
-    ArrayNode pendingJson(ServerLog.Accepted run) {
+    public ArrayNode pendingJson(ServerLog.Accepted run) {
         ArrayNode list = ServerJson.array();
         for (PendingDecision pending : pending(run).values()) {
             ObjectNode item = list.addObject()
@@ -198,7 +204,7 @@ final class Runs {
      * Resumes a paused run with the user's decisions. The user is recorded as having made them,
      * whatever the body says.
      */
-    ObjectNode decide(Request request, String user, String id, JsonNode body) {
+    public ObjectNode decide(Request request, String user, String id, JsonNode body) {
         ServerLog.Accepted run = visible(user, id);
         if (!access.canDecide(user, run.info())) {
             throw ApiException.forbidden();
@@ -233,7 +239,7 @@ final class Runs {
     }
 
     /** Continues a run that was running when the server stopped. */
-    ObjectNode resume(Request request, String user, String id) {
+    public ObjectNode resume(Request request, String user, String id) {
         ServerLog.Accepted run = visible(user, id);
         if (!access.canResume(user, run.info())) {
             throw ApiException.forbidden();
@@ -257,7 +263,7 @@ final class Runs {
     }
 
     /** Asks a running run to stop. It ends as cancelled at its next safe point. */
-    ObjectNode cancel(String user, String id) {
+    public ObjectNode cancel(String user, String id) {
         ServerLog.Accepted run = visible(user, id);
         if (!access.canCancel(user, run.info())) {
             throw ApiException.forbidden();
@@ -271,7 +277,7 @@ final class Runs {
     }
 
     /** The run's record. A run that hasn't written anything yet has none. */
-    RunRecord record(ServerLog.Accepted run) {
+    public RunRecord record(ServerLog.Accepted run) {
         RunRecord record = targetOf(run).record(run.info().id());
         if (record == null) {
             throw ApiException.conflict("Run " + run.info().id() + " has not started yet");
@@ -280,11 +286,11 @@ final class Runs {
     }
 
     /** The segment that is running now, or null. */
-    LiveRun live(String id) {
+    public LiveRun live(String id) {
         return live.get(id);
     }
 
-    ServerLog log() {
+    public ServerLog log() {
         return log;
     }
 

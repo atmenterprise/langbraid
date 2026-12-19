@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.access;
 
 /**
  * Decides what each user may do. By default, any authenticated user may start a run, and only

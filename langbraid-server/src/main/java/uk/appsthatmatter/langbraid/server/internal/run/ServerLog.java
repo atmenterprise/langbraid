@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal.run;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -17,6 +17,8 @@ import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.server.access.RunInfo;
+import uk.appsthatmatter.langbraid.server.internal.ServerJson;
 
 /**
  * What the server keeps about its runs, in a run store so that it survives a restart. It writes
@@ -29,7 +31,7 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  *       store's check that a journal is written only once makes the key's first use win.
  * </ul>
  */
-final class ServerLog {
+public final class ServerLog {
 
     static final String PREFIX = "langbraid-server/";
     private static final int FORMAT_VERSION = 1;
@@ -38,11 +40,11 @@ final class ServerLog {
     private static final String KEY = "server_idempotency_key";
 
     /** A run the server accepted. {@code requestHash} identifies the request that started it. */
-    record Accepted(RunInfo info, String inputJson, String requestHash) {}
+    public record Accepted(RunInfo info, String inputJson, String requestHash) {}
 
     private final RunStore store;
 
-    ServerLog(RunStore store) {
+    public ServerLog(RunStore store) {
         this.store = store;
     }
 
@@ -95,7 +97,7 @@ final class ServerLog {
     }
 
     /** The events a client can be sent again, oldest first. */
-    List<ObjectNode> events(String runId) {
+    public List<ObjectNode> events(String runId) {
         List<JournalEntry> journal = store.read(runLog(runId));
         List<ObjectNode> events = new ArrayList<>();
         for (JournalEntry entry : journal) {

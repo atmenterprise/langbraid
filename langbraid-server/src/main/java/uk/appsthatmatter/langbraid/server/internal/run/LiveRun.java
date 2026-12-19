@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal.run;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.event.RunEventJson;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
+import uk.appsthatmatter.langbraid.server.access.RunInfo;
+import uk.appsthatmatter.langbraid.server.internal.ServerJson;
 
 /**
  * A run segment that this server process is running: its events so far, kept and not, and the
@@ -26,12 +28,12 @@ import uk.appsthatmatter.langbraid.core.run.Cancellation;
  * are dropped. A client that reconnects later gets the text once, and a client that saw some of
  * the deltas replaces them with it.
  */
-final class LiveRun {
+public final class LiveRun {
 
     private static final Logger LOG = LoggerFactory.getLogger(LiveRun.class);
 
     /** One event, with its ID, as a client is sent it. */
-    record Event(EventId id, String type, String json) {}
+    public record Event(EventId id, String type, String json) {}
 
     private final RunInfo info;
     private final ServerLog log;
@@ -65,7 +67,7 @@ final class LiveRun {
         return cancellation;
     }
 
-    synchronized boolean isRunning() {
+    public synchronized boolean isRunning() {
         return running;
     }
 
@@ -130,7 +132,7 @@ final class LiveRun {
      * The events after {@code after}. If there are none, waits up to {@code millis} for more
      * while the run runs.
      */
-    synchronized List<Event> after(EventId after, long millis) throws InterruptedException {
+    public synchronized List<Event> after(EventId after, long millis) throws InterruptedException {
         long until = System.currentTimeMillis() + millis;
         while (true) {
             List<Event> found = new ArrayList<>();

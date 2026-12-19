@@ -12,13 +12,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+import uk.appsthatmatter.langbraid.mcp.internal.McpConnection;
+import uk.appsthatmatter.langbraid.mcp.internal.McpTool;
+import uk.appsthatmatter.langbraid.mcp.internal.ModernConnection;
+import uk.appsthatmatter.langbraid.mcp.internal.StandardConnection;
 
 /**
  * The MCP servers an application uses, and which of their tools agents may call. The tools can
@@ -162,10 +166,6 @@ public final class McpServers implements AutoCloseable {
         } catch (Exception e) {
             throw new IllegalStateException("Can't write a tool's input schema", e);
         }
-    }
-
-    static ObjectMapper json() {
-        return JSON;
     }
 
     public static final class Builder {

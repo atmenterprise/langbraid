@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.server.access.Authenticator;
 
 /**
  * The M3 exit scenario: {@code clients/python/tests/scenario.py} starts a graph, streams it,

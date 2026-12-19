@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal.run;
+
+import uk.appsthatmatter.langbraid.server.internal.ApiException;
 
 /**
  * Where an event is in a run's stream. A kept event has ID {@code "17"}. A text or reasoning
  * delta is not kept, and gets an ID such as {@code "17.3"}: the third since event 17. Once its
  * message completes, a kept {@code text} or {@code reasoning} event holds the whole text.
  */
-record EventId(long kept, int delta) implements Comparable<EventId> {
+public record EventId(long kept, int delta) implements Comparable<EventId> {
 
     static final EventId START = new EventId(0, 0);
 
     /** @throws ApiException if it is not an event ID */
-    static EventId parse(String value) {
+    public static EventId parse(String value) {
         if (value == null || value.isBlank()) {
             return START;
         }

@@ -25,6 +25,9 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.mcp.internal.McpConnection;
+import uk.appsthatmatter.langbraid.mcp.internal.ModernConnection;
+import uk.appsthatmatter.langbraid.mcp.internal.StandardConnection;
 import uk.appsthatmatter.langbraid.test.ScriptedModel;
 
 /**

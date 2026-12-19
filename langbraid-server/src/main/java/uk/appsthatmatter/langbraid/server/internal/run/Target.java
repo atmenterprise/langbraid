@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal.run;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
@@ -12,9 +12,11 @@ import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.server.internal.ApiException;
+import uk.appsthatmatter.langbraid.server.internal.ServerJson;
 
 /** An agent or graph that the server runs. */
-sealed interface Target {
+public sealed interface Target {
 
     String name();
 

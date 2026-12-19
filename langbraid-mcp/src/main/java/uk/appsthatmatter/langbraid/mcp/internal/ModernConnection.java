@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.mcp;
+package uk.appsthatmatter.langbraid.mcp.internal;
 
 import io.modelcontextprotocol.client.transport.ServerParameters;
 import io.modelcontextprotocol.json.McpJsonMapper;
@@ -17,9 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 /** Speaks MCP 2026-07-28, through the SDK's {@code modern} client. */
-final class ModernConnection implements McpConnection {
+public final class ModernConnection implements McpConnection {
 
-    static final String REVISION = "2026-07-28";
+    public static final String REVISION = "2026-07-28";
 
     private final McpSyncClient client;
     private final AutoCloseable transport;
@@ -36,7 +36,7 @@ final class ModernConnection implements McpConnection {
      *
      * @return the connection, or null if the server doesn't support the revision
      */
-    static ModernConnection connect(
+    public static ModernConnection connect(
             Address address, McpJsonMapper json, Duration timeout, String clientVersion) {
         McpClientTransport transport = switch (address) {
             case Address.Stdio stdio -> StdioMcpClientTransport.builder(parameters(stdio))

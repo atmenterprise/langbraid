@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.server;
+package uk.appsthatmatter.langbraid.server.internal.http;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -19,26 +19,34 @@ import org.slf4j.LoggerFactory;
 import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
+import uk.appsthatmatter.langbraid.server.access.Authenticator;
+import uk.appsthatmatter.langbraid.server.access.Request;
+import uk.appsthatmatter.langbraid.server.internal.ApiException;
+import uk.appsthatmatter.langbraid.server.internal.ServerJson;
+import uk.appsthatmatter.langbraid.server.internal.run.EventId;
+import uk.appsthatmatter.langbraid.server.internal.run.LiveRun;
+import uk.appsthatmatter.langbraid.server.internal.run.Runs;
+import uk.appsthatmatter.langbraid.server.internal.run.ServerLog;
 
 /** The routes of {@code spec/server.openapi.json}. */
-final class HttpApi {
+public final class HttpApi {
 
     private static final Logger LOG = LoggerFactory.getLogger(HttpApi.class);
     private static final Pattern RUN = Pattern.compile(
             "^/v1/runs/([^/]+)(/events|/decisions|/resume|/cancel|/record|/timeline|/graph)?$");
     private static final int MAX_BODY = 1 << 20;
     private static final long KEEP_ALIVE_MILLIS = 15_000;
-    private static final String OPENAPI = "server.openapi.json";
+    private static final String OPENAPI = "/uk/appsthatmatter/langbraid/server/server.openapi.json";
 
     private final Runs runs;
     private final Authenticator authenticator;
 
-    HttpApi(Runs runs, Authenticator authenticator) {
+    public HttpApi(Runs runs, Authenticator authenticator) {
         this.runs = runs;
         this.authenticator = authenticator;
     }
 
-    void handle(HttpExchange exchange) {
+    public void handle(HttpExchange exchange) {
         // Not try-with-resources: an error is sent before the exchange closes.
         try {
             exchange.getResponseHeaders().set("Cache-Control", "no-store");

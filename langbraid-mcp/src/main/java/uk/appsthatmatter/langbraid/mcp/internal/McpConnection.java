@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-package uk.appsthatmatter.langbraid.mcp;
+package uk.appsthatmatter.langbraid.mcp.internal;
 
 import java.net.URI;
 import java.util.List;
@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /** A connection to one MCP server, through whichever SDK client it supports. */
-interface McpConnection extends AutoCloseable {
+public interface McpConnection extends AutoCloseable {
 
     /** The MCP revision the client and server agreed on. */
     String protocolVersion();

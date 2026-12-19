@@ -27,6 +27,7 @@ import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
+import uk.appsthatmatter.langbraid.mcp.internal.McpConnection;
 import uk.appsthatmatter.langbraid.test.ScriptedModel;
 
 class McpServersTest {
