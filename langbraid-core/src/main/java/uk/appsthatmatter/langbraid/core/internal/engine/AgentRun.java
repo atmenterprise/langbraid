@@ -55,6 +55,8 @@ public final class AgentRun<T> {
     private final ModelCaller modelCaller;
     private final OutputFormat<T> output;
     private final Conversation conversation = new Conversation();
+    /** A message that is saved with the entry that follows it, or null. */
+    private JournalEvent.MessageAdded unsaved;
 
     private AgentRun(AgentDefinition<T> agent, RunScope run) {
         this.agent = agent;
@@ -333,7 +335,7 @@ public final class AgentRun<T> {
         CallScope caller = run.caller();
         String outputSchema = output.requestSchemaJson();
         Message message = Message.user(input);
-        run.journal().append(new JournalEvent.RunStarted(
+        run.journal().append(run.opening(new JournalEvent.RunStarted(
                 agent.name(),
                 fingerprint(agent, tools),
                 caller == null ? null : caller.runId().value(),
@@ -342,8 +344,7 @@ public final class AgentRun<T> {
                 tools.specs(),
                 outputSchema,
                 agent.maxOutputTokens(),
-                message));
-        recordTrace();
+                message)));
         run.events().runStarted(agent.name(), false);
         conversation.add(message);
         return Turn.callModel(List.of());
@@ -362,9 +363,8 @@ public final class AgentRun<T> {
                 ? new JournalEvent.Definition(agent.instructions(), tools.specs(),
                         output.requestSchemaJson(), agent.maxOutputTokens())
                 : null;
-        run.journal().append(new JournalEvent.RunResumed(fingerprint, changedTo));
-        recordTrace();
-        run.events().runStarted(agent.name(), true);
+        List<JournalEvent> opening =
+                run.opening(new JournalEvent.RunResumed(fingerprint, changedTo));
         for (Decision decision : decisions) {
             ToolCallState state = checked.own().get(decision.callId());
             if (state == null) {
@@ -374,9 +374,11 @@ public final class AgentRun<T> {
             JournalEvent.DecisionMade made = new JournalEvent.DecisionMade(decision.callId(),
                     decision.outcome(), decision.decidedBy(), decision.reason(),
                     decision.argumentsJson());
-            run.journal().append(made);
+            opening.add(made);
             state.decided(made);
         }
+        run.journal().append(opening);
+        run.events().runStarted(agent.name(), true);
         Map<String, String> childRuns = new HashMap<>();
         for (ToolCallState state : history.turn().values()) {
             if (state.output() == null && state.childRunId() != null) {
@@ -394,13 +396,6 @@ public final class AgentRun<T> {
                 conversation.size() - 1, null, history.turn());
     }
 
-    private void recordTrace() {
-        TraceRef trace = run.observation().trace();
-        if (trace != null) {
-            run.journal().append(new JournalEvent.TraceRecorded(trace.traceId(), trace.spanId()));
-        }
-    }
-
     private RunResult<T> converse(Toolbox tools, Turn first)
             throws ModelException, InterruptedException {
         Turn turn = first;
@@ -413,8 +408,8 @@ public final class AgentRun<T> {
             if (answer.isEmpty()) {
                 turn.complete();
                 ToolRound round = runTools(turn, tools);
-                if (!round.pending().isEmpty()) {
-                    return pause(round.pending());
+                if (round.waits()) {
+                    return pause(turn, round);
                 }
                 turn = Turn.callModel(round.causes());
                 continue;
@@ -443,7 +438,7 @@ public final class AgentRun<T> {
         CallScope call = run.newCall();
         ModelOutput stream = new ModelOutput(run.events(), call.callId(), agent.holdText());
         ModelInfo model = agent.model().info();
-        run.journal().append(new JournalEvent.ModelCallStarted(
+        append(new JournalEvent.ModelCallStarted(
                 call.callId(), causes, model.provider(), model.model(), conversation.size()));
         ChatRequest request = new ChatRequest(
                 agent.instructions(),
@@ -514,23 +509,20 @@ public final class AgentRun<T> {
         Map<String, ToolOutput> results = new HashMap<>();
         List<ToolRequest> runnable = new ArrayList<>();
         List<ToolCallState> waiting = new ArrayList<>();
-        List<String> callIds = new ArrayList<>();
-        for (Part.ToolCall call : turn.message().toolCalls()) {
-            if (submitsOutput(call)) {
-                results.put(call.id(), ToolOutput.error(agent.prompts().outputToolNotAlone()));
-                continue;
-            }
-            ToolCallState state = turn.states().get(call.id());
-            if (state == null) {
-                state = request(turn.callId(), call, tools);
-            }
-            callIds.add(state.callId());
+        List<ToolCallState> states = request(turn, tools);
+        for (ToolCallState state : states) {
+            Part.ToolCall call = state.call();
             switch (plan(state, tools)) {
                 case Plan.Done done -> results.put(call.id(), done.output());
                 case Plan.Reject reject -> results.put(call.id(), reject(turn, state, reject));
                 case Plan.Run go -> runnable.add(new ToolRequest(run.call(state.callId()),
                         turn.callId(), go.call(), tools.find(call.name()), state.effect()));
                 case Plan.Wait wait -> waiting.add(state);
+            }
+        }
+        for (Part.ToolCall call : turn.message().toolCalls()) {
+            if (submitsOutput(call)) {
+                results.put(call.id(), ToolOutput.error(agent.prompts().outputToolNotAlone()));
             }
         }
         ToolRunner runner = new ToolRunner(agent, run, tools.names());
@@ -545,24 +537,41 @@ public final class AgentRun<T> {
             }
         }
         if (!waiting.isEmpty() || !nestedPending.isEmpty()) {
-            List<PendingDecision> pending = new ArrayList<>(requestDecisions(turn, waiting));
-            pending.addAll(nestedPending);
-            return new ToolRound(List.of(), pending);
+            return new ToolRound(List.of(), waiting, nestedPending);
         }
         List<Part> parts = new ArrayList<>();
         for (Part.ToolCall call : turn.message().toolCalls()) {
             parts.add(toolResult(call, results.get(call.id())));
         }
         addMessage(new Message(Message.Role.TOOL, parts));
-        return new ToolRound(callIds.isEmpty() ? List.of(turn.callId()) : callIds, List.of());
+        List<String> callIds = states.stream().map(ToolCallState::callId).toList();
+        return new ToolRound(callIds.isEmpty() ? List.of(turn.callId()) : callIds,
+                List.of(), List.of());
     }
 
-    private ToolCallState request(String modelCallId, Part.ToolCall call, Toolbox tools) {
-        CallScope scope = run.newCall();
-        ToolEffect effect = tools.effectOf(call.name());
-        run.journal().append(
-                new JournalEvent.ToolRequested(scope.callId(), modelCallId, call, effect));
-        return new ToolCallState(scope.callId(), call, effect);
+    /**
+     * Returns the state of each of the response's tool calls, in order, without those that
+     * submit the output. Calls that the journal doesn't have yet are saved together.
+     */
+    private List<ToolCallState> request(Turn turn, Toolbox tools) {
+        List<ToolCallState> states = new ArrayList<>();
+        List<JournalEvent> requested = new ArrayList<>();
+        for (Part.ToolCall call : turn.message().toolCalls()) {
+            if (submitsOutput(call)) {
+                continue;
+            }
+            ToolCallState state = turn.states().get(call.id());
+            if (state == null) {
+                String callId = run.newCall().callId();
+                ToolEffect effect = tools.effectOf(call.name());
+                requested.add(new JournalEvent.ToolRequested(
+                        callId, turn.callId(), call, effect));
+                state = new ToolCallState(callId, call, effect);
+            }
+            states.add(state);
+        }
+        run.journal().append(requested);
+        return states;
     }
 
     /** Decides what to do with a tool call, from what is known about it. */
@@ -627,24 +636,30 @@ public final class AgentRun<T> {
         return rejection;
     }
 
-    private List<PendingDecision> requestDecisions(Turn turn, List<ToolCallState> waiting) {
-        List<PendingDecision> pending = new ArrayList<>();
-        for (ToolCallState state : waiting) {
+    /**
+     * Asks for the decisions that the round waits for, and pauses the run. The pause is saved
+     * after the requests are reported: if the process dies in between, the run resumes and
+     * reports them again. A paused run would not.
+     */
+    private RunResult<T> pause(Turn turn, ToolRound round) {
+        List<JournalEvent> requested = new ArrayList<>();
+        for (ToolCallState state : round.waiting()) {
             if (!state.isAwaiting()) {
                 PendingDecision.Reason reason = state.startedArgumentsJson() == null
                         ? PendingDecision.Reason.APPROVAL_REQUIRED
                         : PendingDecision.Reason.OUTCOME_UNKNOWN;
-                run.journal().append(new JournalEvent.DecisionRequested(state.callId(), reason));
+                requested.add(new JournalEvent.DecisionRequested(state.callId(), reason));
                 state.awaiting(reason);
             }
+        }
+        run.journal().append(requested);
+        List<PendingDecision> pending = new ArrayList<>();
+        for (ToolCallState state : round.waiting()) {
             PendingDecision decision = state.pending(agent.name());
             run.events().decisionRequested(turn.callId(), decision);
             pending.add(decision);
         }
-        return pending;
-    }
-
-    private RunResult<T> pause(List<PendingDecision> pending) {
+        pending.addAll(round.nestedPending());
         Usage usage = run.control().usage();
         run.journal().append(new JournalEvent.RunPaused(usage, run.control().runCost()));
         run.events().runFinished(RunStatus.AWAITING_DECISION);
@@ -656,9 +671,19 @@ public final class AgentRun<T> {
         return new Part.ToolResult(call.id(), call.name(), output.content(), output.error());
     }
 
+    /**
+     * Adds a message that can be made again from the journal, so it is only saved with the entry
+     * that follows it: the start of the next model call, or the end of the run.
+     */
     private void addMessage(Message message) {
-        run.journal().append(new JournalEvent.MessageAdded(message));
+        unsaved = new JournalEvent.MessageAdded(message);
         conversation.add(message);
+    }
+
+    /** Saves the event, after the message that still has to be saved if there is one. */
+    private void append(JournalEvent event) {
+        run.journal().append(unsaved == null ? List.of(event) : List.of(unsaved, event));
+        unsaved = null;
     }
 
     private RunResult<T> stopped() {
@@ -696,7 +721,7 @@ public final class AgentRun<T> {
             return;
         }
         Usage usage = run.control().usage();
-        run.journal().append(new JournalEvent.RunFinished(
+        append(new JournalEvent.RunFinished(
                 status, outputJson, error, limit, usage, run.control().runCost()));
         run.events().runFinished(status);
         if (status != RunStatus.FAILED) {
@@ -722,6 +747,14 @@ public final class AgentRun<T> {
      * The outcome of running a model response's tools.
      *
      * @param causes what led to the next model call, if no call is waiting
+     * @param waiting the run's own calls that need a decision
+     * @param nestedPending the calls that wait in runs that this round's calls started
      */
-    private record ToolRound(List<String> causes, List<PendingDecision> pending) {}
+    private record ToolRound(List<String> causes, List<ToolCallState> waiting,
+            List<PendingDecision> nestedPending) {
+
+        boolean waits() {
+            return !waiting.isEmpty() || !nestedPending.isEmpty();
+        }
+    }
 }

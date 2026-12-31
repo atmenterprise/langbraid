@@ -46,6 +46,15 @@ final class GraphHistory {
         if (journal.isEmpty()) {
             throw new IllegalArgumentException("Unknown run " + id);
         }
+        return of(store, id, journal);
+    }
+
+    /**
+     * Reads a journal that is already loaded and not empty.
+     *
+     * @throws IllegalArgumentException if it is not a graph's
+     */
+    static GraphHistory of(RunStore store, RunId id, List<JournalEntry> journal) {
         GraphHistory history = new GraphHistory(id);
         for (JournalEntry entry : journal) {
             history.add(store, JournalCodec.decode(entry));
@@ -88,10 +97,11 @@ final class GraphHistory {
 
     /** Includes what the agents it called used, so that they share its limits. */
     private void addChild(RunStore store, RunId child) {
-        if (store.read(child).isEmpty()) {
+        List<JournalEntry> journal = store.read(child);
+        if (journal.isEmpty()) {
             return;
         }
-        RunHistory history = RunHistory.read(store, child);
+        RunHistory history = RunHistory.of(store, child, journal);
         modelCalls += history.modelCalls();
         inputTokens += history.usage().inputTokens();
         outputTokens += history.usage().outputTokens();

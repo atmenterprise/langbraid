@@ -10,8 +10,8 @@ import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
 /**
- * Wraps a store and stops the "process" at one append, either just before or just after the
- * entry is saved. The append is chosen by its position, or as the first one after something
+ * Wraps a store and stops the "process" at one append, either just before or just after its
+ * entries are saved. An append of several entries is one crash point, as it saves all or none. The append is chosen by its position, or as the first one after something
  * happened. After that every append fails, as if the process had died, until a new
  * process takes over. Each process writes through its own {@link #process()} view, so threads
  * of a dead process that are still running can never write again, even after a restart.
@@ -70,12 +70,40 @@ final class CrashingStore implements RunStore {
             public List<JournalEntry> read(RunId run) {
                 return inner.read(run);
             }
+
+            @Override
+            public boolean exists(RunId run) {
+                return inner.exists(run);
+            }
+
+            @Override
+            public List<JournalEntry> readFromLast(RunId run, String type) {
+                return inner.readFromLast(run, type);
+            }
+
+            @Override
+            public void delete(RunId run) {
+                CrashingStore.this.delete(owner, run);
+            }
         };
     }
 
     @Override
     public synchronized void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
         append(generation, run, expectedSequence, entries);
+    }
+
+    @Override
+    public synchronized void delete(RunId run) {
+        delete(generation, run);
+    }
+
+    /** Not a crash point, but a dead process can't delete either. */
+    private synchronized void delete(int owner, RunId run) {
+        if (dead || owner != generation) {
+            throw new Crash();
+        }
+        inner.delete(run);
     }
 
     private synchronized void append(
@@ -93,7 +121,7 @@ final class CrashingStore implements RunStore {
         if (crashNow) {
             dead = true;
             crashed = true;
-            crashedEntry = entries.getFirst();
+            crashedEntry = entries.getLast();
             if (when == When.AFTER_SAVING) {
                 inner.append(run, expectedSequence, entries);
             }
@@ -105,6 +133,16 @@ final class CrashingStore implements RunStore {
     @Override
     public List<JournalEntry> read(RunId run) {
         return inner.read(run);
+    }
+
+    @Override
+    public boolean exists(RunId run) {
+        return inner.exists(run);
+    }
+
+    @Override
+    public List<JournalEntry> readFromLast(RunId run, String type) {
+        return inner.readFromLast(run, type);
     }
 
     /** A new process starts using the store. */
@@ -119,15 +157,18 @@ final class CrashingStore implements RunStore {
 
     /** The first run written, or null if nothing was saved. */
     synchronized RunId firstRun() {
-        return firstRun == null || inner.read(firstRun).isEmpty() ? null : firstRun;
+        return firstRun == null || !inner.exists(firstRun) ? null : firstRun;
     }
 
-    /** The entry being appended when the process crashed, or null if it hasn't. */
+    /**
+     * The last entry being appended when the process crashed, or null if it hasn't. It is the one
+     * the process would have acted on next.
+     */
     synchronized JournalEntry crashedEntry() {
         return crashedEntry;
     }
 
-    /** Whether the crash happened after saving its entry. */
+    /** Whether the crash happened after saving its entries. */
     synchronized boolean crashedAfterSaving() {
         return crashed && when == When.AFTER_SAVING;
     }

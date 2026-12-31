@@ -3,15 +3,18 @@
 
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -150,6 +153,17 @@ final class RunScope implements RunContext {
 
     void observe(RunObservation value) {
         observation = value;
+    }
+
+    /** What opens a segment: its first event, then its trace if it has one. More can be added. */
+    List<JournalEvent> opening(JournalEvent first) {
+        List<JournalEvent> events = new ArrayList<>();
+        events.add(first);
+        TraceRef trace = observation.trace();
+        if (trace != null) {
+            events.add(new JournalEvent.TraceRecorded(trace.traceId(), trace.spanId()));
+        }
+        return events;
     }
 
     /** Remembers a tool call's observation while it runs, so that a nested run can find it. */

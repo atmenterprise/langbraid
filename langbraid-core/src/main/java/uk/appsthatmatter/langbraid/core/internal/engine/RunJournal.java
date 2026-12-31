@@ -4,6 +4,7 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
@@ -30,28 +31,44 @@ final class RunJournal {
         this.next = next;
     }
 
+    /** Adds one event. */
+    void append(JournalEvent event) {
+        append(List.of(event));
+    }
+
     /**
+     * Adds events that belong together in one write, all or none. Only the last may end the
+     * segment.
+     *
      * @throws RunStopped if the segment has ended, so that abandoned work goes no further
      * @throws ConflictException if something else has written to the run
      */
-    void append(JournalEvent event) {
+    void append(List<? extends JournalEvent> events) {
         lock.lock();
         try {
             if (ended) {
                 throw new RunStopped();
             }
-            JournalEntry entry = JournalCodec.encode(next, Instant.now(), event);
+            if (events.isEmpty()) {
+                return;
+            }
+            Instant now = Instant.now();
+            List<JournalEntry> entries = new ArrayList<>(events.size());
+            for (JournalEvent event : events) {
+                entries.add(JournalCodec.encode(next + entries.size(), now, event));
+            }
             try {
-                store.append(run, next, List.of(entry));
+                store.append(run, next, entries);
             } catch (ConflictException e) {
                 // Another process owns the run now, so this one must not write again.
                 ended = true;
                 throw e;
             }
-            next++;
+            next += entries.size();
             wrote = true;
-            ended = event instanceof JournalEvent.RunFinished
-                    || event instanceof JournalEvent.RunPaused;
+            JournalEvent last = events.getLast();
+            ended = last instanceof JournalEvent.RunFinished
+                    || last instanceof JournalEvent.RunPaused;
         } finally {
             lock.unlock();
         }

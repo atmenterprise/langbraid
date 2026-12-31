@@ -48,7 +48,7 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements N
         RunScope run = caller.run();
         String child = run.childRunOf(caller.callId());
         RunResult<T> result;
-        if (child != null && !run.journal().store().read(new RunId(child)).isEmpty()) {
+        if (child != null && run.journal().store().exists(new RunId(child))) {
             // An earlier segment started the agent, which may have paused or crashed since.
             result = AgentRun.resumeNested(agent, new RunId(child),
                     run.takeChildDecisions(child), run.allowsChangedAgent(), caller);
