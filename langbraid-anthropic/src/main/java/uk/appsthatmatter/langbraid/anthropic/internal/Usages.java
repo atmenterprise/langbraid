@@ -14,10 +14,9 @@ final class Usages {
     private Usages() {}
 
     /**
-     * Claude reports cached tokens apart from the rest of the input, and LangBraid's input includes
-     * them. When a fallback model answered,
-     * the top-level usage covers only its attempt, so every attempt in {@code iterations} is
-     * added up instead.
+     * Claude reports cached tokens apart from the rest of the input; LangBraid's input includes
+     * them. When a fallback model answered, the top-level usage covers only its attempt, so
+     * every attempt in {@code iterations} is added up instead.
      *
      * @param iterations the usage of each attempt, or null
      */
