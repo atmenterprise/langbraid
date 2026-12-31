@@ -41,8 +41,15 @@ final class ModelJson {
     })
     private interface DeltaTypes {}
 
-    /** A whole recording. */
-    record Recording(ModelInfo model, List<Call> calls) {}
+    /**
+     * A whole recording.
+     *
+     * @param counts the token counts the model gave, or null in recordings from before 0.1.2
+     */
+    record Recording(ModelInfo model, List<Call> calls, List<Count> counts) {}
+
+    /** How many input tokens the model said a request would use. */
+    record Count(ChatRequest request, long tokens) {}
 
     /**
      * One call to the model.
@@ -53,6 +60,7 @@ final class ModelJson {
     record Call(ChatRequest request, List<ChatDelta> deltas, ChatResponse response,
             Failure failure) {}
 
+    /** Leaves out how long the provider asked to wait, so that a replay doesn't wait. */
     record Failure(String message, boolean retryable) {}
 
     private ModelJson() {}

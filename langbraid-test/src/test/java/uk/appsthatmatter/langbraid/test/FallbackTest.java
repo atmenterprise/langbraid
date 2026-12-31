@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static uk.appsthatmatter.langbraid.test.ScriptedReply.failure;
@@ -13,11 +14,19 @@ import static uk.appsthatmatter.langbraid.test.ScriptedReply.text;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
@@ -114,5 +123,73 @@ class FallbackTest {
         assertEquals(Set.of(ModelInfo.Capability.TOOLS), model.info().capabilities());
         assertThrows(IllegalArgumentException.class,
                 () -> FallbackModel.of(ScriptedModel.of(), model));
+    }
+
+    @Test
+    void hasTheSmallestContextWindowThatIsKnown() {
+        ScriptedModel unknown = ScriptedModel.of();
+
+        assertEquals(1000, FallbackModel.of(unknown, unknown.withContextWindow(2000),
+                unknown.withContextWindow(1000).withName("two", "second")).info().contextWindow());
+        assertNull(FallbackModel.of(unknown, unknown).info().contextWindow());
+        assertThrows(IllegalArgumentException.class, () -> unknown.withContextWindow(0));
+    }
+
+    @Test
+    void countsTokensForWhicheverModelNeedsMost() throws ModelException {
+        ChatRequest request =
+                new ChatRequest("", List.of(Message.user("Hi")), List.of(), null, 9);
+        ChatModel unable = ScriptedModel.of();
+        ChatModel broken = counting(() -> {
+            throw new ModelException("busy", true, null);
+        });
+        ChatModel ten = counting(() -> OptionalLong.of(10));
+        ChatModel twelve = counting(() -> OptionalLong.of(12));
+
+        assertEquals(OptionalLong.of(12),
+                FallbackModel.of(broken, ten, twelve, unable).countTokens(request));
+        assertEquals(OptionalLong.empty(), FallbackModel.of(unable, unable).countTokens(request));
+        assertThrows(ModelException.class,
+                () -> FallbackModel.of(unable, broken).countTokens(request));
+    }
+
+    @Test
+    void aRetryWaitsForTheModelThatAskedForLongest() {
+        ScriptedReply busy = (request, onDelta) -> {
+            throw new ModelException("busy", true, Duration.ofSeconds(60), null);
+        };
+        ScriptedModel first = ScriptedModel.of(busy);
+        ScriptedModel second = ScriptedModel.of(failure(true));
+        ChatRequest request =
+                new ChatRequest("", List.of(Message.user("Hi")), List.of(), null, 9);
+
+        ModelException failed = assertThrows(ModelException.class,
+                () -> FallbackModel.of(first, second).chat(request, delta -> { }));
+
+        assertEquals("scripted failure", failed.getMessage());
+        assertEquals(Duration.ofSeconds(60), failed.retryAfter().orElseThrow());
+    }
+
+    private interface Counter {
+        OptionalLong count() throws ModelException;
+    }
+
+    private static ChatModel counting(Counter counter) {
+        return new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return new ModelInfo("test", "counting", Set.of());
+            }
+
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public OptionalLong countTokens(ChatRequest request) throws ModelException {
+                return counter.count();
+            }
+        };
     }
 }

@@ -20,10 +20,12 @@ import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 
 class InterceptorTest {
@@ -56,6 +58,25 @@ class InterceptorTest {
         assertEquals("Original", record.at("/conversation/instructions/value").asText());
         assertEquals("Changed", record.at(
                 "/operations/0/attempts/0/changedRequest/instructions/value").asText());
+    }
+
+    @Test
+    void recordsToolsAddedToARequest() {
+        ToolSpec search = new ToolSpec("search", "Search", "{}", ToolEffect.READ_ONLY);
+        ScriptedModel model = ScriptedModel.of(text("Hello"));
+        Agent<String> agent = Agent.builder("agent").model(model)
+                .interceptModel((request, context, next) -> next.proceed(new ChatRequest(
+                        request.instructions(), request.messages(), request.tools(),
+                        request.outputSchemaJson(), request.maxOutputTokens(),
+                        List.of(new ToolAddition(1, List.of(search))))))
+                .build();
+
+        RunResult<String> result = agent.run("Hi");
+
+        JsonNode added = Spec.record(agent, result.run())
+                .at("/operations/0/attempts/0/changedRequest/toolAdditions/0");
+        assertEquals(1, added.path("afterMessage").asInt());
+        assertEquals("search", added.at("/tools/0/name").asText());
     }
 
     @Test

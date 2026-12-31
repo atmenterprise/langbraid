@@ -22,6 +22,7 @@ import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
@@ -43,7 +44,7 @@ class JournalCodecTest {
                 new Part.Opaque(SIGNATURE)));
         Message results = new Message(
                 Message.Role.TOOL, List.of(new Part.ToolResult("1", "search", "none", true)));
-        Usage usage = new Usage(1, 2);
+        Usage usage = new Usage(10, 2, 3, 4);
         return List.of(
                 new JournalEvent.RunStarted(
                         "a", "sha256:0", null, null, "Be brief", List.of(tool), null, 9, input),
@@ -56,7 +57,8 @@ class JournalCodecTest {
                 new JournalEvent.ModelCallFinished("r/1",
                         new ChatResponse(answer, StopReason.TOOL_CALLS, usage, "m"),
                         new JournalEvent.ModelCost("other", "n", "USD", new BigDecimal("3"),
-                                new BigDecimal("15.5"), new BigDecimal("0.0000345"))),
+                                new BigDecimal("15.5"), new BigDecimal("0.0000345"),
+                                new BigDecimal("0.3"), null)),
                 new JournalEvent.ToolRequested("r/2", "r/1", call, ToolEffect.READ_ONLY),
                 new JournalEvent.ToolStarted("r/2", "{}", "r/2"),
                 new JournalEvent.AgentCalled("r/2", "s"),
@@ -108,6 +110,37 @@ class JournalCodecTest {
                 "{\"usage\":{\"inputTokens\":1,\"outputTokens\":2}}");
         assertEquals(new JournalEvent.RunPaused(new Usage(1, 2), null),
                 JournalCodec.decode(paused));
+    }
+
+    @Test
+    void readsEntriesWrittenBeforeCachedTokensWereCounted() {
+        JournalEntry finished = new JournalEntry(0, Instant.EPOCH, 1, "model_call_finished", """
+                {"callId":"r/1","response":{"message":{"role":"ASSISTANT","parts":[]},
+                "stopReason":"COMPLETE","usage":{"inputTokens":1,"outputTokens":2},"model":"m"},
+                "cost":{"provider":"p","model":"m","currency":"USD","inputPerMillionTokens":3,
+                "outputPerMillionTokens":15,"amount":0.000033}}""");
+        assertEquals(new JournalEvent.ModelCallFinished("r/1",
+                        new ChatResponse(new Message(Message.Role.ASSISTANT, List.of()),
+                                StopReason.COMPLETE, new Usage(1, 2), "m"),
+                        new JournalEvent.ModelCost("p", "m", "USD", new BigDecimal("3"),
+                                new BigDecimal("15"), new BigDecimal("0.000033"), null, null)),
+                JournalCodec.decode(finished));
+    }
+
+    @Test
+    void readsAndWritesToolsAddedToAChangedRequest() {
+        JournalEntry old = new JournalEntry(0, Instant.EPOCH, 1, "model_attempt_started", """
+                {"callId":"r/1","changedRequest":{"instructions":"Be brief","messages":[],
+                "tools":[],"outputSchemaJson":null,"maxOutputTokens":9}}""");
+        assertEquals(new JournalEvent.ModelAttemptStarted("r/1",
+                        new ChatRequest("Be brief", List.of(), List.of(), null, 9)),
+                JournalCodec.decode(old));
+
+        ToolSpec tool = new ToolSpec("search", "Search", "{}", ToolEffect.READ_ONLY);
+        JournalEvent added = new JournalEvent.ModelAttemptStarted("r/1",
+                new ChatRequest("Be brief", List.of(Message.user("Hi")), List.of(), null, 9,
+                        List.of(new ToolAddition(1, List.of(tool)))));
+        assertEquals(added, JournalCodec.decode(JournalCodec.encode(0, Instant.EPOCH, added)));
     }
 
     @Test

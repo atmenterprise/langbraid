@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
@@ -26,10 +27,12 @@ public final class ReplayModel implements ChatModel {
 
     private final ModelInfo info;
     private final List<ModelJson.Call> unused;
+    private final List<ModelJson.Count> counts;
 
     private ReplayModel(ModelJson.Recording recording) {
         this.info = recording.model();
         this.unused = new ArrayList<>(recording.calls());
+        this.counts = recording.counts() == null ? List.of() : List.copyOf(recording.counts());
     }
 
     public static ReplayModel from(Path file) throws IOException {
@@ -51,6 +54,15 @@ public final class ReplayModel implements ChatModel {
             throw new ModelException(call.failure().message(), call.failure().retryable(), null);
         }
         return call.response();
+    }
+
+    /** The recorded count for this request, or empty if none was recorded. */
+    @Override
+    public OptionalLong countTokens(ChatRequest request) {
+        return counts.stream()
+                .filter(count -> count.request().equals(request))
+                .mapToLong(ModelJson.Count::tokens)
+                .findFirst();
     }
 
     /** Whether every recorded call has been used. */

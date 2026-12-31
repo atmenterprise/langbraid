@@ -29,8 +29,7 @@ final class GraphHistory {
     private long size;
     private int lastCallNumber;
     private int modelCalls;
-    private long inputTokens;
-    private long outputTokens;
+    private Usage usage = Usage.NONE;
     private long cost;
     private JournalEvent last;
 
@@ -93,8 +92,7 @@ final class GraphHistory {
         }
         RunHistory history = RunHistory.read(store, child);
         modelCalls += history.modelCalls();
-        inputTokens += history.usage().inputTokens();
-        outputTokens += history.usage().outputTokens();
+        usage = usage.plus(history.usage());
         cost += history.cost();
     }
 
@@ -136,7 +134,7 @@ final class GraphHistory {
     }
 
     Usage usage() {
-        return new Usage(inputTokens, outputTokens);
+        return usage;
     }
 
     /** Millionths of the prices' currency, including what the agents it called spent. */

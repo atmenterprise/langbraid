@@ -10,6 +10,8 @@ import java.util.Locale;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Writes instructions, tools and messages in the run record format. */
@@ -29,6 +31,22 @@ final class ConversationWriter {
         tools.forEach(tool -> toolList.add(tool(tool)));
         ArrayNode messageList = conversation.putArray("messages");
         messages.forEach(message -> messageList.add(message(message)));
+        return conversation;
+    }
+
+    /** The conversation a request sent, with any tools added during it. */
+    ObjectNode write(ChatRequest request) {
+        ObjectNode conversation =
+                write(request.instructions(), request.tools(), request.messages());
+        if (!request.toolAdditions().isEmpty()) {
+            ArrayNode additions = conversation.putArray("toolAdditions");
+            for (ToolAddition addition : request.toolAdditions()) {
+                ArrayNode tools = additions.addObject()
+                        .put("afterMessage", addition.afterMessage())
+                        .putArray("tools");
+                addition.tools().forEach(tool -> tools.add(tool(tool)));
+            }
+        }
         return conversation;
     }
 

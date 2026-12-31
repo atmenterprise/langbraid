@@ -128,7 +128,8 @@ public final class RunTimeline {
         if (call.has("cost")) {
             JsonNode cost = call.path("cost");
             detail("cost", cost(cost) + " at " + decimal(cost.path("inputPerMillionTokens"))
-                    + " in and " + decimal(cost.path("outputPerMillionTokens"))
+                    + " in" + cachePrices(cost)
+                    + " and " + decimal(cost.path("outputPerMillionTokens"))
                     + " out per million tokens");
         }
         JsonNode message = record.path("conversation").path("messages")
@@ -244,7 +245,27 @@ public final class RunTimeline {
     }
 
     private static String usage(JsonNode usage) {
-        return text(usage, "inputTokens") + " tokens in, " + text(usage, "outputTokens") + " out";
+        List<String> cached = new ArrayList<>();
+        if (usage.has("cacheReadInputTokens")) {
+            cached.add(text(usage, "cacheReadInputTokens") + " read from cache");
+        }
+        if (usage.has("cacheWriteInputTokens")) {
+            cached.add(text(usage, "cacheWriteInputTokens") + " written to cache");
+        }
+        return text(usage, "inputTokens") + " tokens in"
+                + (cached.isEmpty() ? "" : " (" + String.join(", ", cached) + ")")
+                + ", " + text(usage, "outputTokens") + " out";
+    }
+
+    private static String cachePrices(JsonNode cost) {
+        String prices = "";
+        if (cost.has("cacheReadPerMillionTokens")) {
+            prices += ", " + decimal(cost.path("cacheReadPerMillionTokens")) + " cache read";
+        }
+        if (cost.has("cacheWritePerMillionTokens")) {
+            prices += ", " + decimal(cost.path("cacheWritePerMillionTokens")) + " cache write";
+        }
+        return prices;
     }
 
     /** Returns how long something took, or nothing if it hasn't ended. */

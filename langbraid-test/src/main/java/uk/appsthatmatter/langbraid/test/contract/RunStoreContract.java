@@ -41,6 +41,7 @@ import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
@@ -230,6 +231,7 @@ public abstract class RunStoreContract {
             }
             assertEquals(1, effects.keys("upsert").size(), at + ": " + effects.keys("upsert"));
             assertTrue(effects.count("lookup") >= 1, at);
+            assertEquals(scenario.usage(), outcome.result().usage(), at);
             RunRecord record = scenario.agent(store, effects).runRecord(outcome.result().run());
             assertTrue(record.toJson().contains("\"status\":\"completed\""), at);
             if (!store.crashed()) {
@@ -462,7 +464,17 @@ public abstract class RunStoreContract {
                 default -> RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
             };
         }
+
+        /** What the finished model calls used, however often the run was resumed. */
+        Usage usage() {
+            return this == NESTED
+                    ? CACHED.plus(CACHED).plus(CACHED).plus(CACHED)
+                    : CACHED.plus(CACHED);
+        }
     }
+
+    /** What each model call in the crash tests uses. */
+    private static final Usage CACHED = new Usage(100, 5, 60, 30);
 
     /** The name of the agent that the nested scenario uses as a tool. */
     private static final String WORKER = "worker";
@@ -472,8 +484,9 @@ public abstract class RunStoreContract {
                 .model(ScriptedModel.byTurn(
                         ScriptedReply.toolCalls(
                                 ScriptedReply.toolCall("c", "upsert", "{\"id\":\"1\"}"),
-                                ScriptedReply.toolCall("d", "send", "{\"id\":\"1\"}")),
-                        ScriptedReply.text("Worker done")))
+                                ScriptedReply.toolCall("d", "send", "{\"id\":\"1\"}"))
+                                .withUsage(CACHED),
+                        ScriptedReply.text("Worker done").withUsage(CACHED)))
                 .tools(effects.tool("upsert", ToolEffect.IDEMPOTENT),
                         effects.tool("send", ToolEffect.SIDE_EFFECT))
                 .requireApproval("send")
@@ -483,8 +496,9 @@ public abstract class RunStoreContract {
                 .model(ScriptedModel.byTurn(
                         ScriptedReply.toolCalls(
                                 ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
-                                ScriptedReply.toolCall("b", WORKER, "{\"input\":\"Go\"}")),
-                        ScriptedReply.text(ANSWER)))
+                                ScriptedReply.toolCall("b", WORKER, "{\"input\":\"Go\"}"))
+                                .withUsage(CACHED),
+                        ScriptedReply.text(ANSWER).withUsage(CACHED)))
                 .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
                 .store(store)
                 .build();
@@ -510,8 +524,9 @@ public abstract class RunStoreContract {
                 .model(ScriptedModel.byTurn(
                         ScriptedReply.toolCalls(
                                 ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
-                                ScriptedReply.toolCall("b", WORKER, "{\"id\":\"1\"}")),
-                        ScriptedReply.text(ANSWER)))
+                                ScriptedReply.toolCall("b", WORKER, "{\"id\":\"1\"}"))
+                                .withUsage(CACHED),
+                        ScriptedReply.text(ANSWER).withUsage(CACHED)))
                 .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
                 .store(store)
                 .build();
@@ -528,8 +543,9 @@ public abstract class RunStoreContract {
                 ScriptedReply.toolCalls(
                         ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
                         ScriptedReply.toolCall("b", "upsert", "{\"id\":\"1\"}"),
-                        ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}")),
-                ScriptedReply.text(ANSWER));
+                        ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}"))
+                        .withUsage(CACHED),
+                ScriptedReply.text(ANSWER).withUsage(CACHED));
         AgentBuilder<String> builder = Agent.builder("crash-test")
                 .model(model)
                 .tools(effects.tool("lookup", ToolEffect.READ_ONLY),

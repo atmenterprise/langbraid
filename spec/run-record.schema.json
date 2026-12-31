@@ -252,11 +252,22 @@
       "properties": {
         "inputTokens": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Every input token, including those read from or written to a cache."
         },
         "outputTokens": {
           "type": "integer",
           "minimum": 0
+        },
+        "cacheReadInputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The part of inputTokens read from a cache. Left out if none was reported."
+        },
+        "cacheWriteInputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The part of inputTokens written to a cache. Left out if none was reported."
         }
       }
     },
@@ -609,6 +620,16 @@
                   "outputPerMillionTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "cacheReadPerMillionTokens": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Left out if input read from a cache cost the same as other input."
+                  },
+                  "cacheWritePerMillionTokens": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Left out if input written to a cache cost the same as other input."
                   }
                 },
                 "description": "What the response cost, and the price of the model that answered."
@@ -995,32 +1016,32 @@
         "tools": {
           "type": "array",
           "items": {
+            "$ref": "#/$defs/tool"
+          }
+        },
+        "toolAdditions": {
+          "type": "array",
+          "items": {
             "type": "object",
             "required": [
-              "name",
-              "description",
-              "effect",
-              "inputSchema"
+              "afterMessage",
+              "tools"
             ],
             "properties": {
-              "name": {
-                "type": "string"
+              "afterMessage": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The tools were available after this many messages from the start."
               },
-              "description": {
-                "type": "string"
-              },
-              "effect": {
-                "enum": [
-                  "read_only",
-                  "idempotent",
-                  "side_effect"
-                ]
-              },
-              "inputSchema": {
-                "type": "object"
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/tool"
+                }
               }
             }
-          }
+          },
+          "description": "Tools added during the conversation, in order. Left out if there were none."
         },
         "messages": {
           "type": "array",
@@ -1046,6 +1067,33 @@
               }
             }
           }
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "effect",
+        "inputSchema"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "effect": {
+          "enum": [
+            "read_only",
+            "idempotent",
+            "side_effect"
+          ]
+        },
+        "inputSchema": {
+          "type": "object"
         }
       }
     },
