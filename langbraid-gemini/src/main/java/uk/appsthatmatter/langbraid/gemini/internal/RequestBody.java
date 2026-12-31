@@ -10,7 +10,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.genai.JsonSerializable;
 import com.google.genai.types.Content;
+import com.google.genai.types.CountTokensConfig;
 import com.google.genai.types.GenerateContentConfig;
+import com.google.genai.types.GenerationConfig;
 import java.util.ArrayList;
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.message.Message;
@@ -41,8 +43,15 @@ final class RequestBody {
         return contents;
     }
 
-    /** @throws IllegalArgumentException if the request contains JSON that cannot be read */
+    /**
+     * @throws IllegalArgumentException if the request contains JSON that cannot be read, or
+     *     tools added during the conversation
+     */
     static GenerateContentConfig config(Settings settings, ChatRequest request) {
+        if (!request.toolAdditions().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "it doesn't support tools added during a conversation");
+        }
         ObjectNode config = JSON.createObjectNode()
                 .put("maxOutputTokens", request.maxOutputTokens());
         // The SDK's own retries are turned off, because LangBraid retries and records each
@@ -82,6 +91,20 @@ final class RequestBody {
             }
         }
         return JsonSerializable.fromJsonNode(config, GenerateContentConfig.class);
+    }
+
+    /** The parts of a request's configuration that use input tokens, to count them. */
+    static CountTokensConfig countConfig(GenerateContentConfig config) {
+        CountTokensConfig.Builder count = CountTokensConfig.builder();
+        config.httpOptions().ifPresent(count::httpOptions);
+        config.systemInstruction().ifPresent(count::systemInstruction);
+        config.tools().ifPresent(count::tools);
+        config.responseJsonSchema().ifPresent(schema -> count.generationConfig(
+                GenerationConfig.builder()
+                        .responseMimeType("application/json")
+                        .responseJsonSchema(schema)
+                        .build()));
+        return count.build();
     }
 
     /**

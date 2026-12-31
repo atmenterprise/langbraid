@@ -30,7 +30,7 @@ import uk.appsthatmatter.langbraid.huggingface.internal.Settings;
  * tools or structured output. Both are reported as supported unless you turn them off, so
  * check the model's page and say what it can't do. An agent with tools then fails when it is
  * built, instead of during a run, and typed output is asked for through a tool call instead of
- * a JSON Schema.
+ * a JSON Schema. The router can't count tokens before a call.
  */
 public final class HuggingFaceModel implements ChatModel {
 
@@ -40,12 +40,14 @@ public final class HuggingFaceModel implements ChatModel {
     private final RouterClient client;
     private final String model;
     private final Set<ModelInfo.Capability> capabilities;
+    private final Long contextWindow;
 
     private HuggingFaceModel(RouterClient client, String model,
-            Set<ModelInfo.Capability> capabilities) {
+            Set<ModelInfo.Capability> capabilities, Long contextWindow) {
         this.client = client;
         this.model = model;
         this.capabilities = capabilities;
+        this.contextWindow = contextWindow;
     }
 
     public static Builder builder(String model) {
@@ -54,7 +56,7 @@ public final class HuggingFaceModel implements ChatModel {
 
     @Override
     public ModelInfo info() {
-        return new ModelInfo(PROVIDER, model, capabilities);
+        return new ModelInfo(PROVIDER, model, capabilities, contextWindow);
     }
 
     @Override
@@ -75,6 +77,7 @@ public final class HuggingFaceModel implements ChatModel {
         private boolean structuredOutput = true;
         private Double temperature;
         private Integer seed;
+        private Long contextWindow;
 
         private Builder(String model) {
             this.model = Objects.requireNonNull(model, "model");
@@ -133,6 +136,19 @@ public final class HuggingFaceModel implements ChatModel {
             return this;
         }
 
+        /**
+         * The model's context window in tokens, reported by {@link ModelInfo#contextWindow()}.
+         * It can differ between the providers of one model. Unset by default, which means
+         * unknown.
+         */
+        public Builder contextWindow(long tokens) {
+            if (tokens < 1) {
+                throw new IllegalArgumentException("contextWindow must be positive");
+            }
+            contextWindow = tokens;
+            return this;
+        }
+
         public HuggingFaceModel build() {
             String routed = provider == null ? model : model + ":" + provider;
             Set<ModelInfo.Capability> capabilities = EnumSet.noneOf(ModelInfo.Capability.class);
@@ -145,7 +161,7 @@ public final class HuggingFaceModel implements ChatModel {
             RouterClient client = new RouterClient(
                     http == null ? HttpClient.newHttpClient() : http, baseUrl, token,
                     new Settings(routed, temperature, seed));
-            return new HuggingFaceModel(client, routed, capabilities);
+            return new HuggingFaceModel(client, routed, capabilities, contextWindow);
         }
     }
 }
