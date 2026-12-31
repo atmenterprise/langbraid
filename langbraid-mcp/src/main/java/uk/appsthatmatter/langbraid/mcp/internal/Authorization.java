@@ -356,13 +356,18 @@ public final class Authorization {
     private String message(Throwable failure) {
         if (failure instanceof McpHttpStatusException status) {
             // Its own message may cut the body short in the middle of the value.
-            String body = redact(status.body());
-            return "HTTP " + status.statusCode() + " from " + Addresses.shown(status.uri())
-                    + (body.isEmpty() ? "" : ": " + (body.length() > LONGEST_BODY
-                            ? body.substring(0, LONGEST_BODY) + "..."
-                            : body));
+            return refusal(status.statusCode(), status.uri(), status.body());
         }
         return failure.getMessage();
+    }
+
+    /** Says how a server refused a request, with the start of what it wrote. */
+    String refusal(int status, URI uri, String body) {
+        String clean = redact(body);
+        return "HTTP " + status + " from " + Addresses.shown(uri)
+                + (clean.isEmpty() ? "" : ": " + (clean.length() > LONGEST_BODY
+                        ? clean.substring(0, LONGEST_BODY) + "..."
+                        : clean));
     }
 
     @Override

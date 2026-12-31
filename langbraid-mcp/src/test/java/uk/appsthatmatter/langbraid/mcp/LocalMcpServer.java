@@ -60,6 +60,10 @@ final class LocalMcpServer implements AutoCloseable {
     volatile long callMillis;
     /** Refuses calls with this status, before they take effect. */
     volatile int refusal;
+    /** How many calls to refuse. */
+    final AtomicInteger refusals = new AtomicInteger(Integer.MAX_VALUE);
+    /** The answer to a request with a session that isn't known. */
+    volatile int unknownSession = 404;
     volatile boolean endsListsWithAnEmptyCursor;
     /** Sends only the headers of an answer to a request for a token. */
     volatile boolean tokenStalls;
@@ -118,6 +122,11 @@ final class LocalMcpServer implements AutoCloseable {
         return requests.stream().filter(request -> request.name().equals(name)).count();
     }
 
+    /** One if this revision has no sessions. */
+    long sessionsOpened() {
+        return revision.equals(MODERN) ? 1 : connections();
+    }
+
     /** The request that opens a connection. */
     long connections() {
         return count(revision.equals(MODERN) ? "server/discover" : "initialize");
@@ -174,7 +183,7 @@ final class LocalMcpServer implements AutoCloseable {
             if (session != null) {
                 String owner = sessions.get(session);
                 if (owner == null) {
-                    reply(exchange, 404, "");
+                    reply(exchange, unknownSession, "");
                     return;
                 }
                 if (!owner.equals(sent)) {
@@ -204,7 +213,7 @@ final class LocalMcpServer implements AutoCloseable {
         }
         if (name.equals("tools/call")) {
             metas.add(message.at("/params/_meta"));
-            if (refusal != 0) {
+            if (refusal != 0 && refusals.getAndDecrement() > 0) {
                 reply(exchange, refusal, "{\"error\":\"No\"}");
                 return;
             }

@@ -41,6 +41,7 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 import uk.appsthatmatter.langbraid.mcp.internal.Authorization;
 import uk.appsthatmatter.langbraid.mcp.internal.McpConnection;
@@ -292,6 +293,8 @@ class McpAuthorizationTest {
                 .http("local", uri)
                 .authorization("local", authorization)
                 .allow("local", "greet", "repeat", "refuse", "fail")
+                // HTTP 500 for a side effect would pause the run.
+                .rate("local", "fail", ToolEffect.READ_ONLY)
                 .timeout(Duration.ofSeconds(20))
                 .build();
     }

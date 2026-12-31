@@ -22,6 +22,12 @@ enum Outcome {
     /** The server answered with an error. The connection works. */
     ANSWERED,
 
+    /**
+     * The server answered HTTP 400. It refused the request, but some servers also say this if
+     * they no longer know the session, so the connection has to be checked.
+     */
+    BAD_REQUEST,
+
     /** The client couldn't make the request, and trying again at once wouldn't help. */
     NOT_TRIED,
 
@@ -65,7 +71,8 @@ enum Outcome {
             case McpException error -> ANSWERED;
             case McpError error -> ANSWERED;
             case McpHttpClientTransportAuthorizationException refused -> ANSWERED;
-            // The SDK reports a refusal of the request that carried the session's ID.
+            case BadRequestException refused -> BAD_REQUEST;
+            // HTTP 404 for a request that carried the session's ID.
             case McpTransportSessionNotFoundException lost -> SESSION_LOST;
             case ConnectException unreachable -> NOT_SENT;
             case HttpConnectTimeoutException unreachable -> NOT_SENT;

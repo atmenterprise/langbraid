@@ -27,8 +27,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
+import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
@@ -100,18 +102,25 @@ class McpReconnectionTest {
         LocalMcpServer server = server(revision);
         McpServers mcp = build(to(server));
         InMemoryRunStore store = new InMemoryRunStore();
+        ScriptedModel model = ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "act", "{}")), text("Done"));
         Agent<String> agent = Agent.builder("local")
-                .model(ScriptedModel.byTurn(toolCalls(toolCall("1", "act", "{}")), text("Done")))
+                .model(model)
                 .toolProvider(mcp.toolProvider("local"))
                 .store(store)
                 .build();
         mcp.check("local");
         server.drops.set(1);
         RunResult<String> result = agent.run("Go");
-        assertInstanceOf(RunResult.Completed.class, result);
+        PendingDecision pending =
+                ((RunResult.AwaitingDecision<String>) result).pending().getFirst();
+        assertEquals(PendingDecision.Reason.OUTCOME_UNKNOWN, pending.reason());
+        assertEquals("act", pending.toolName());
         assertEquals(1, server.calls.size());
-        String journal = store.read(result.run()).toString();
-        assertTrue(journal.contains("isn't known whether it took effect"), journal);
+        assertEquals(1, model.requests().size(), "the model isn't told anything yet");
+        assertInstanceOf(RunResult.Completed.class, agent.resume(
+                result.run(), List.of(pending.reject("ann", "it was done"))));
+        assertEquals(1, server.calls.size());
 
         // The next call is sent, on a connection that works.
         assertEquals(ToolOutput.of("act for null"),
@@ -142,7 +151,7 @@ class McpReconnectionTest {
         List<Tool> tools = mcp.tools("local");
         server.callMillis = 4000;
         assertThrows(RuntimeException.class, () -> tools.getLast().call("{}", null));
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        OutcomeUnknownException e = assertThrows(OutcomeUnknownException.class,
                 () -> tools.getFirst().call("{}", null));
         assertTrue(e.getMessage().contains("isn't known whether"), e.getMessage());
         assertEquals(2, server.calls.size());
@@ -196,12 +205,83 @@ class McpReconnectionTest {
             RuntimeException e = assertThrows(
                     RuntimeException.class, () -> tool.call("{}", null));
             assertFalse(e.getMessage().contains("isn't known"), e.getMessage());
+            assertFalse(e instanceof OutcomeUnknownException, e.toString());
             assertTrue(e.getMessage().contains(String.valueOf(status)), e.getMessage());
+            assertTrue(e.getMessage().contains("No"), "what the server said: " + e.getMessage());
         }
         assertEquals(List.of(), server.calls);
         if (status == 429) {
             assertEquals(2, server.count("tools/call"), "none is repeated");
         }
+    }
+
+    /** The server, or a gateway in front of it, may have failed after the tool ran. */
+    @ParameterizedTest
+    @ValueSource(strings = {MODERN, STANDARD})
+    void aServersFailureLeavesASideEffectUnknown(String revision) {
+        LocalMcpServer server = server(revision);
+        McpServers mcp = build(to(server).authorization("local", "Bearer s3cr3t-0123456789"));
+        Tool act = mcp.tools("local").getFirst();
+        server.refusal = 502;
+        OutcomeUnknownException e = assertThrows(
+                OutcomeUnknownException.class, () -> act.call("{}", null));
+        assertFalse(e.toString().contains("s3cr3t"), e.toString());
+        assertEquals(1, server.count("tools/call"));
+    }
+
+    /** Only HTTP 404 for a request with a session means that the server forgot the session. */
+    @ParameterizedTest
+    @CsvSource({
+        MODERN + ",400,1,false", MODERN + ",404,1,false",
+        STANDARD + ",400,1,false", STANDARD + ",404,2,true"})
+    void onlyALostSessionLetsASideEffectBeSentAgain(
+            String revision, int status, int sent, boolean works) throws Exception {
+        for (boolean header : new boolean[] {false, true}) {
+            LocalMcpServer server = server(revision);
+            McpServers.Builder builder = to(server);
+            McpServers mcp = build(header
+                    ? builder.authorization("local", "Bearer s3cr3t-0123456789")
+                    : builder);
+            Tool act = mcp.tools("local").getFirst();
+            server.refusal = status;
+            server.refusals.set(1);
+            if (works) {
+                act.call("{}", null);
+            } else {
+                RuntimeException e = assertThrows(
+                        RuntimeException.class, () -> act.call("{}", null));
+                assertTrue(e.getMessage().contains(
+                        status == 400 && revision.equals(STANDARD) ? "HTTP 400" : "" + status),
+                        e.getMessage());
+            }
+            assertEquals(sent, server.count("tools/call"));
+            assertEquals(works ? 1 : 0, server.calls.size());
+
+            // The next call works, on the same session if the server still knows it.
+            act.call("{}", null);
+            assertEquals(works ? 2 : 1, server.calls.size());
+            assertEquals(works ? 2 : 1, server.sessionsOpened(), "sessions");
+        }
+    }
+
+    /** Some servers say HTTP 400 instead of 404. Then the next call has a new session. */
+    @Test
+    void recoversIfHttp400MeantAnUnknownSession() throws Exception {
+        LocalMcpServer server = server(STANDARD);
+        server.unknownSession = 400;
+        McpServers mcp = build(to(server));
+        List<Tool> tools = mcp.tools("local");
+        server.sessions.clear();
+        RuntimeException e = assertThrows(
+                RuntimeException.class, () -> tools.getFirst().call("{}", null));
+        assertTrue(e.getMessage().contains("HTTP 400"), e.getMessage());
+        assertEquals(0, server.calls.size());
+        tools.getFirst().call("{}", null);
+        assertEquals(1, server.calls.size());
+
+        server.sessions.clear();
+        tools.getLast().call("{}", null);
+        assertEquals(2, server.calls.size(), "a tool that only reads is called again at once");
     }
 
     @Test

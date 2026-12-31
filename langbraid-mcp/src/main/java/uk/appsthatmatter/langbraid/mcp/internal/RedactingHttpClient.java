@@ -16,6 +16,7 @@ import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,15 +24,21 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
+import java.util.function.Function;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import reactor.adapter.JdkFlowAdapter;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * Takes a server's secrets out of its responses before the MCP SDK sees them. The SDK logs some
  * responses as they came, also as warnings, and quotes them in errors.
+ *
+ * <p>For the SDK's standard client it also turns HTTP 400 into a
+ * {@link BadRequestException}, since that client can't tell it from an unknown session.
  *
  * <p>A credential that is only a short word or number stays in the raw text, where it can't be
  * told from the protocol. {@link Authorization#reader()} finds it in strings.
@@ -41,20 +48,30 @@ final class RedactingHttpClient extends HttpClient {
     /** As much as the SDK reads of one message. */
     private static final int LONGEST_LINE = 17 * 1024 * 1024;
 
+    /** How much of a refusal is read, and for how long. */
+    private static final int REFUSAL_BYTES = 16 * 1024;
+    private static final Duration LONGEST_REFUSAL = Duration.ofSeconds(5);
+
     private final HttpClient client;
     private final Authorization authorization;
 
-    private RedactingHttpClient(HttpClient client, Authorization authorization) {
+    private final boolean failsBadRequests;
+
+    private RedactingHttpClient(
+            HttpClient client, Authorization authorization, boolean failsBadRequests) {
         this.client = client;
         this.authorization = authorization;
+        this.failsBadRequests = failsBadRequests;
     }
 
-    static HttpClient.Builder builder(Authorization authorization) {
+    static HttpClient.Builder builder(Authorization authorization, boolean failsBadRequests) {
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .version(Version.HTTP_1_1)
                 // A redirect could take the authorization header to another host.
                 .followRedirects(Redirect.NEVER);
-        return authorization.hidesSomething() ? new Builder(builder, authorization) : builder;
+        return authorization.hidesSomething() || failsBadRequests
+                ? new Builder(builder, authorization, failsBadRequests)
+                : builder;
     }
 
     @Override
@@ -82,6 +99,8 @@ final class RedactingHttpClient extends HttpClient {
         sent.whenComplete((response, failure) -> {
             if (failure != null) {
                 result.completeExceptionally(failure);
+            } else if (failsBadRequests && response.statusCode() == 400) {
+                refuse(response, result);
             } else if (!result.complete(new Response<>(response, authorization))) {
                 discard(response.body());
             }
@@ -92,6 +111,46 @@ final class RedactingHttpClient extends HttpClient {
             }
         });
         return result;
+    }
+
+    /** Fails the request with the start of what the server said. */
+    private <T> void refuse(
+            HttpResponse<T> response, CompletableFuture<HttpResponse<T>> result) {
+        Disposable reading = text(new Response<>(response, authorization).body())
+                .timeout(LONGEST_REFUSAL)
+                .onErrorReturn("")
+                .subscribe(body -> result.completeExceptionally(new BadRequestException(
+                        authorization.refusal(400, response.uri(), body))));
+        result.whenComplete((ignored, failure) -> reading.dispose());
+    }
+
+    private static Mono<String> text(Object body) {
+        return JdkFlowAdapter.flowPublisherToFlux(buffers(body))
+                .flatMapIterable(Function.identity())
+                .map(buffer -> {
+                    byte[] bytes = new byte[buffer.remaining()];
+                    buffer.get(bytes);
+                    return bytes;
+                })
+                .scan(new byte[0], RedactingHttpClient::joined)
+                .takeUntil(bytes -> bytes.length >= REFUSAL_BYTES)
+                .last()
+                .map(bytes -> new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    private static byte[] joined(byte[] start, byte[] end) {
+        byte[] all = Arrays.copyOf(start, start.length + end.length);
+        System.arraycopy(end, 0, all, start.length, end.length);
+        return all;
+    }
+
+    /** The SDK reads every body as a publisher of buffers, the only type given back. */
+    @SuppressWarnings("unchecked")
+    private static Flow.Publisher<List<ByteBuffer>> buffers(Object body) {
+        if (!(body instanceof Flow.Publisher<?>)) {
+            throw new IllegalStateException("Only bodies that are published can be read");
+        }
+        return (Flow.Publisher<List<ByteBuffer>>) body;
     }
 
     /** Releases the connection of a response that nobody will read. */
@@ -123,13 +182,12 @@ final class RedactingHttpClient extends HttpClient {
             return HttpHeaders.of(result, (name, value) -> true);
         }
 
-        /** The SDK reads every body as a publisher of buffers, the only type given back. */
         @SuppressWarnings("unchecked")
         private static <T> T clean(T body, Authorization authorization) {
-            if (!(body instanceof Flow.Publisher<?> publisher)) {
-                throw new IllegalStateException("Only bodies that are published can be read");
+            if (!authorization.hidesSomething()) {
+                return body;
             }
-            Flow.Publisher<List<ByteBuffer>> raw = (Flow.Publisher<List<ByteBuffer>>) publisher;
+            Flow.Publisher<List<ByteBuffer>> raw = buffers(body);
             return (T) JdkFlowAdapter.publisherToFlowPublisher(Flux.defer(() -> {
                 Lines lines = new Lines(authorization);
                 return JdkFlowAdapter.flowPublisherToFlux(raw)
@@ -273,8 +331,8 @@ final class RedactingHttpClient extends HttpClient {
     }
 
     /** Builds the client above. The SDK sets its timeout on the builder it is given. */
-    private record Builder(HttpClient.Builder builder, Authorization authorization)
-            implements HttpClient.Builder {
+    private record Builder(HttpClient.Builder builder, Authorization authorization,
+            boolean failsBadRequests) implements HttpClient.Builder {
 
         @Override
         public HttpClient.Builder cookieHandler(CookieHandler value) {
@@ -338,7 +396,7 @@ final class RedactingHttpClient extends HttpClient {
 
         @Override
         public HttpClient build() {
-            return new RedactingHttpClient(builder.build(), authorization);
+            return new RedactingHttpClient(builder.build(), authorization, failsBadRequests);
         }
     }
 }
