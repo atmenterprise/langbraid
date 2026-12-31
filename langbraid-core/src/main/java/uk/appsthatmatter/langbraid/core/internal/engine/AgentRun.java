@@ -58,8 +58,6 @@ public final class AgentRun<T> {
     private final Conversation conversation = new Conversation();
     /** A message that is saved with the entry that follows it, or null. */
     private JournalEvent.MessageAdded unsaved;
-    /** Whether the segment only ends the run, to free its conversation. */
-    private boolean givenUp;
 
     private AgentRun(AgentDefinition<T> agent, RunScope run) {
         this.agent = agent;
@@ -124,15 +122,14 @@ public final class AgentRun<T> {
         if (history.finished() != null) {
             return ended(agent, id, history.finished());
         }
-        boolean givenUp =
-                history.started().conversationId() != null && cancellation.isCancelled();
-        if (history.isPaused() && decisions.isEmpty() && !givenUp) {
+        if (history.started().conversationId() != null && cancellation.isCancelled()) {
+            return giveUp(agent, history, onEvent, cancellation);
+        }
+        if (history.isPaused() && decisions.isEmpty()) {
             return new RunResult.AwaitingDecision<>(
                     id, history.pending(agent.store()), history.usage());
         }
-        EarlierTurns earlier = givenUp
-                ? EarlierTurns.NONE
-                : earlierTurns(agent.store(), history.started());
+        EarlierTurns earlier = earlierTurns(agent.store(), history.started());
         try (RunControl control = RunControl.resumed(agent.limits(), agent.prices(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(history, agent.name(), control, agent.store(),
@@ -142,11 +139,10 @@ public final class AgentRun<T> {
             Toolbox tools = new Toolbox(agent, run);
             String fingerprint = fingerprint(agent, tools);
             boolean changed = !fingerprint.equals(history.fingerprint());
-            if (changed && !allowChangedAgent && !givenUp) {
+            if (changed && !allowChangedAgent) {
                 throw new ChangedAgentException(id);
             }
             Checked checked = checkDecisions(history, decisions, tools, agent.store());
-            agentRun.givenUp = givenUp;
             // Reasoning of this run goes on following the messages it was written after, even if
             // the agent has another model now.
             ModelInfo model = changed || history.model() == null
@@ -156,6 +152,27 @@ public final class AgentRun<T> {
             return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
                     toolbox, history, fingerprint, changed, decisions, checked,
                     allowChangedAgent));
+        }
+    }
+
+    /**
+     * Ends a conversation's turn as cancelled, so that the conversation can go on without it. It
+     * needs neither the agent's tools nor any decision, as either could be out of reach.
+     */
+    private static <T> RunResult<T> giveUp(AgentDefinition<T> agent, RunHistory history,
+            Consumer<RunEvent> onEvent, Cancellation cancellation) {
+        NestedRuns.cancel(agent.store(), history.id());
+        try (RunControl control = RunControl.resumed(agent.limits(), agent.prices(),
+                cancellation, history.modelCalls(), history.usage(), history.cost())) {
+            RunScope run = RunScope.resumed(history, agent.name(), control, agent.store(),
+                    new EventSink(onEvent), agent.observer());
+            run.observe(Observed.segment(run.observer(),
+                    new Segment(run.runId(), agent.name(), null, history.traces())));
+            run.journal().append(run.opening(
+                    new JournalEvent.RunResumed(history.fingerprint(), null)));
+            run.events().runStarted(agent.name(), true);
+            new AgentRun<>(agent, run).finish(RunStatus.CANCELLED, null, null, null);
+            return new RunResult.Cancelled<>(run.runId(), control.usage());
         }
     }
 
@@ -448,10 +465,6 @@ public final class AgentRun<T> {
         }
         run.journal().append(opening);
         run.events().runStarted(agent.name(), true);
-        if (givenUp) {
-            // Before anything can wait for a decision.
-            run.control().checkStopped();
-        }
         Map<String, String> childRuns = new HashMap<>();
         for (ToolCallState state : history.turn().values()) {
             if (state.output() == null && state.childRunId() != null) {

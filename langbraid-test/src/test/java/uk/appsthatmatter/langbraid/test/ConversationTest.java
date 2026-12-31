@@ -47,6 +47,7 @@ import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
@@ -218,12 +219,16 @@ class ConversationTest {
                 toolCalls(toolCall("1", "save", "{\"id\":\"7\"}")), text("Two"));
         Agent<String> agent = agent(model).tools(save()).requireApproval("save").build();
         // A changed agent can give it up too, without being allowed to continue it.
-        Agent<String> changed = agent(model).instructions("Be brief").tools(save()).build();
+        Agent<String> changed = agent(model).instructions("Be brief").toolProvider(context -> {
+            throw new IllegalStateException("the tool server is down");
+        }).build();
         RunId paused = agent.run("a", turn).run();
 
         assertInstanceOf(RunResult.Cancelled.class, changed.resume(paused, List.of(), cancelled()));
 
-        Spec.record(agent, paused);
+        JsonNode record = Spec.record(agent, paused);
+        assertEquals("cancelled", record.at("/run/status").asText());
+        assertEquals("cancelled", record.at("/operations/1/status").asText());
         agent.run("b", turn);
         assertEquals(List.of(Message.user("b")), model.requests().getLast().messages());
     }
@@ -240,6 +245,38 @@ class ConversationTest {
 
         assertInstanceOf(RunResult.Cancelled.class, agent.resume(run, List.of(), cancelled()));
         assertInstanceOf(RunResult.Completed.class, agent.run("b", turn));
+    }
+
+    /** Nothing could resume the nested runs afterwards. */
+    @Test
+    void givingUpATurnEndsTheRunsItStarted() {
+        Agent<String> inner = Agent.builder("inner").model(ScriptedModel.of(
+                toolCalls(toolCall("1", "save", "{\"id\":\"7\"}")))).tools(save())
+                .requireApproval("save").build();
+        Graph<Item> middle = Graph.builder("middle", Item.class)
+                .agent("inner", inner, Item::id, (item, answer) -> item)
+                .start("inner").edge("inner", Graph.END).build();
+        Agent<String> outer = agent(ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "middle", "{\"id\":\"7\"}")), text("Two")))
+                .tools(middle.asTool("Helps")).build();
+        RunId run = outer.run("a", turn).run();
+
+        RunResult<String> ended = outer.resume(run, List.of(), cancelled());
+
+        assertInstanceOf(RunResult.Cancelled.class, ended);
+        assertEquals(new Usage(20, 10), ended.usage());
+        JsonNode record = Spec.record(outer, run);
+        for (int nested = 0; nested < 2; nested++) {
+            RunId child = null;
+            for (JsonNode operation : record.path("operations")) {
+                child = operation.has("childRunId")
+                        ? new RunId(operation.path("childRunId").asText()) : child;
+            }
+            record = Spec.record(outer, child);
+            assertEquals("cancelled", record.at("/run/status").asText());
+        }
+        assertEquals("inner", record.at("/run/agent/name").asText());
+        assertInstanceOf(RunResult.Cancelled.class, outer.resume(run));
     }
 
     /** Outside a conversation nothing has to be freed, so this works as it did before. */
@@ -433,6 +470,16 @@ class ConversationTest {
         assertEquals(8, sent.size());
         assertEquals(List.of(toolCall("1", "save", "{\"id\":\"7\"}")), sent.get(1).parts(),
                 "without the blank text");
+    }
+
+    @Test
+    void keepsTheSpaceBetweenPartsOfAnAnswer() {
+        ScriptedModel model = ScriptedModel.of(ScriptedReply.message(StopReason.COMPLETE,
+                new Part.Text("One.", SIGNED), new Part.Text("\n\n"), new Part.Text("Two.")),
+                text("Three"));
+        agent(model).build().run("a", turn);
+        agent(model).instructions("Be brief").build().run("b", turn);
+        assertEquals(assistant("One.\n\nTwo."), model.requests().getLast().messages().get(1));
     }
 
     /** The turn is resumed by an agent whose instructions changed while it was paused. */

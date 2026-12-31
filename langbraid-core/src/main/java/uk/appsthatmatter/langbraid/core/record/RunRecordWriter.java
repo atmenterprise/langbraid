@@ -399,11 +399,12 @@ final class RunRecordWriter {
         }
         String modelOutcome = e.status() == RunStatus.FAILED ? FAILED : CANCELLED;
         operations.values().stream()
-                .filter(RunRecordWriter::isRunningOperation)
+                .filter(operation -> isRunningOperation(operation)
+                        || operation.path(STATUS).asText().equals(AWAITING_DECISION))
                 .forEach(operation -> endUnfinished(operation, at, modelOutcome));
     }
 
-    /** Describes a call that was still in progress when the run ended. */
+    /** Describes a call that was still in progress, or waiting, when the run ended. */
     private static void endUnfinished(ObjectNode operation, Instant at, String modelOutcome) {
         operation.put(ENDED_AT, at.toString());
         if (operation.path("type").asText().equals("model_call")) {

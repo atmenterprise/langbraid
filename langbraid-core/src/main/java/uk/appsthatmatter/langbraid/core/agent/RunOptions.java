@@ -134,7 +134,7 @@ public record RunOptions(
      * <p>Every turn must have the same user and tenant as the first, or the same lack of them.
      * Different agents can take turns if they use the same store. If the instructions, tools,
      * output type or model have changed since an earlier turn, its reasoning is not sent again.
-     * An agent without tools is not sent earlier tool calls and their results either.
+     * An agent without tools is sent only the input and the answer of turns that had others.
      *
      * <p>Only agents take part in conversations, not graphs. The agents and graphs that a turn
      * calls have runs of their own, outside the conversation.

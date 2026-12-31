@@ -130,9 +130,9 @@ final class EarlierTurns {
      * The rule depends on nothing else, so reasoning that is sent again always follows the same
      * messages as when it was written.
      *
-     * @param hasTools whether the current agent has any tools. If not, earlier tool calls and
-     *     their results are left out too, because a provider can reject them, and an answer that
-     *     was submitted by a call becomes text.
+     * @param hasTools whether the current agent has any tools. If not, the steps between an
+     *     earlier input and its answer are left out too, because a provider can reject their
+     *     tool calls, and an answer that was submitted by a call becomes text.
      */
     List<Message> messages(Origin current, boolean hasTools, Prompts prompts) {
         List<Message> messages = new ArrayList<>();
@@ -168,30 +168,27 @@ final class EarlierTurns {
         }
     }
 
-    /** Adds a turn for an agent without tools. */
+    /**
+     * Adds a turn for an agent without tools. If the turn was another agent's, that is only its
+     * input and its answer, because what came between belongs to the tool calls.
+     */
     private static void addText(List<Message> messages, Completed turn, boolean keepReasoning) {
         if (keepReasoning) {
             // The turn had no tools either, so only its last answer could need leaving out.
             add(messages, turn, true, Prompts.DEFAULTS);
             return;
         }
-        Message last = turn.messages().getLast();
-        for (Message message : turn.messages()) {
-            if (message.role() == Message.Role.TOOL) {
-                continue;
-            }
-            List<Part> parts = new ArrayList<>();
-            for (Part part : withoutReasoning(message).parts()) {
-                if (!(part instanceof Part.ToolCall call)) {
-                    parts.add(part);
-                } else if (message == last) {
-                    parts.add(new Part.Text(call.argumentsJson()));
-                }
-            }
-            Message sent = new Message(message.role(), parts);
-            if (!saysNothing(sent)) {
-                messages.add(sent);
-            }
+        messages.add(turn.messages().getFirst());
+        Message answer = turn.messages().getLast();
+        List<Part> parts = new ArrayList<>();
+        for (Part part : withoutReasoning(answer).parts()) {
+            parts.add(part instanceof Part.ToolCall call
+                    ? new Part.Text(call.argumentsJson())
+                    : part);
+        }
+        Message sent = new Message(answer.role(), parts);
+        if (!saysNothing(sent)) {
+            messages.add(sent);
         }
     }
 
@@ -202,28 +199,37 @@ final class EarlierTurns {
 
     /**
      * Leaves out what only the provider understands. That includes the provider's own form of
-     * text and tool calls, which can refer to the reasoning or carry its signature. Blank text
-     * is left out too, because another provider can reject it.
+     * text and tool calls, which can refer to the reasoning or carry its signature. Text on its
+     * own is left out if it is blank, because another provider can reject it.
      */
     private static Message withoutReasoning(Message message) {
         if (message.role() == Message.Role.USER) {
             return message;
         }
         List<Part> parts = new ArrayList<>();
+        // Joined, so that a blank part between two others still separates them.
+        StringBuilder text = new StringBuilder();
         for (Part part : message.parts()) {
             switch (part) {
-                case Part.Text text -> {
-                    if (!text.text().isBlank()) {
-                        parts.add(new Part.Text(text.text()));
-                    }
+                case Part.Text more -> text.append(more.text());
+                case Part.ToolCall call -> {
+                    addText(parts, text);
+                    parts.add(new Part.ToolCall(
+                            call.id(), call.name(), call.argumentsJson(), null));
                 }
-                case Part.ToolCall call -> parts.add(new Part.ToolCall(
-                        call.id(), call.name(), call.argumentsJson(), null));
                 case Part.ToolResult result -> parts.add(result);
                 case Part.Reasoning reasoning -> { }
                 case Part.Opaque opaque -> { }
             }
         }
+        addText(parts, text);
         return new Message(message.role(), parts);
+    }
+
+    private static void addText(List<Part> parts, StringBuilder text) {
+        if (!text.toString().isBlank()) {
+            parts.add(new Part.Text(text.toString()));
+        }
+        text.setLength(0);
     }
 }
