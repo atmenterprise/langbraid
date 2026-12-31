@@ -68,7 +68,7 @@ final class ModelCaller {
                 if (!e.retryable() || attempt >= agent.retryPolicy().maxAttempts()) {
                     throw e;
                 }
-                waitAfter(attempt, e);
+                waitAfter(attempt, e, sent.othersWait);
             }
         }
     }
@@ -93,10 +93,9 @@ final class ModelCaller {
         sent.maxOutput = request.maxOutputTokens();
         try {
             if (agent.model() instanceof FallbackModel fallback) {
-                sent.attempting(fallback.models().getFirst(), true);
                 return sent.answered(fallback.chat(request, output, sent));
             }
-            sent.attempting(agent.model(), true);
+            sent.attempting(agent.model());
             return sent.answered(agent.model().chat(request, output));
         } finally {
             sent.release();
@@ -114,6 +113,8 @@ final class ModelCaller {
         private ModelInfo model;
         private long reserved;
         private JournalEvent.ModelCost cost;
+        /** How long until another fallback model is ready, or null. */
+        private Duration othersWait;
 
         Sent(CallScope call, ModelCallObservation observed) {
             this.call = call;
@@ -121,14 +122,13 @@ final class ModelCaller {
         }
 
         @Override
-        public void attempting(ChatModel next) {
-            attempting(next, false);
+        public void othersWait(Duration wait) {
+            othersWait = wait;
         }
 
-        void attempting(ChatModel next, boolean first) {
-            if (!first) {
-                release();
-            }
+        @Override
+        public void attempting(ChatModel next) {
+            release();
             run.control().countModelCall();
             model = next.info();
             reserved = run.control().reserveCost(model, estimatedInput, maxOutput);
@@ -161,10 +161,12 @@ final class ModelCaller {
     /**
      * Waits as long as the retry policy says, or longer if the provider asked for that.
      *
+     * @param othersWait how long until another fallback model is ready, or null. The last attempt
+     *     waits for it if there is time.
      * @throws ModelException the failure itself, if the provider asked for a wait and the run
      *     doesn't have enough time left to try again after it
      */
-    private void waitAfter(int attempt, ModelException failure)
+    private void waitAfter(int attempt, ModelException failure, Duration othersWait)
             throws ModelException, InterruptedException {
         Duration policy = agent.retryPolicy().delayAfter(attempt);
         Duration delay = failure.retryAfter()
@@ -174,8 +176,12 @@ final class ModelCaller {
                 && delay.compareTo(run.control().remainingTime()) >= 0) {
             throw failure;
         }
+        boolean waitForOthers = othersWait != null
+                && attempt + 1 == agent.retryPolicy().maxAttempts()
+                && othersWait.compareTo(delay) > 0
+                && othersWait.compareTo(run.control().remainingTime()) < 0;
         Interruptible.run(run.cancellation(), () -> {
-            Thread.sleep(delay);
+            Thread.sleep(waitForOthers ? othersWait : delay);
             return null;
         });
     }

@@ -30,9 +30,9 @@ import java.util.function.Consumer;
  * through the limiter waits that long. Waiting counts towards a run's {@code maxDuration}, and
  * stops when the run does.
  *
- * <p>A call reserves its estimated input tokens and the most output it may produce. When it
- * ends, the reservation is replaced with the usage that the provider reported, including cached
- * tokens, or with the estimated input if it failed.
+ * <p>While a call is in progress, it reserves its estimated input tokens and the most output it
+ * may produce. For one period after it ends, it counts with the usage that the provider reported,
+ * including cached tokens, or with the estimated input if it failed.
  *
  * <p>To use fallback models, limit each model and not the {@link FallbackModel}. A fallback
  * model passes over a model whose provider asked for a wait. Set {@link Builder#maxWait} so that
@@ -82,26 +82,31 @@ public final class ModelLimiter {
         }
     }
 
-    /** What a call has taken from the token limit. */
-    private static final class Reservation {
+    /** A call in progress, and what it has reserved of the token limit. */
+    private static final class Call {
 
-        private final long at;
-        private long tokens;
-        private boolean expired;
+        private final long startedAt;
+        private final long tokens;
 
-        private Reservation(long at, long tokens) {
-            this.at = at;
+        private Call(long startedAt, long tokens) {
+            this.startedAt = startedAt;
             this.tokens = tokens;
         }
     }
 
-    /** Thrown by a limiter and not by the provider, so other limiters don't act on it. */
-    static final class TooBusyException extends ModelException {
+    /** What a call that ended has used. */
+    private record Used(long endedAt, long tokens) {}
+
+    /**
+     * Thrown by a limiter for a call that it didn't let through, so the provider knows nothing
+     * of it. It can only be retried if a wait would help.
+     */
+    static final class RefusedException extends ModelException {
 
         private static final long serialVersionUID = 1L;
 
-        private TooBusyException(Duration retryAfter) {
-            super("The model limiter would wait for too long", true, retryAfter, null);
+        private RefusedException(String message, boolean retryable, Duration retryAfter) {
+            super(message, retryable, retryAfter, null);
         }
     }
 
@@ -115,11 +120,12 @@ public final class ModelLimiter {
     private final Condition changed = lock.newCondition();
     /** The calls that wait, in order. Only the first may start. */
     private final Deque<Object> waiting = new ArrayDeque<>();
-    /** When each request of the latest period started, oldest first. */
-    private final Deque<Long> requests = new ArrayDeque<>();
-    /** The tokens of the latest period, oldest first. */
-    private final Deque<Reservation> reservations = new ArrayDeque<>();
-    private long reservedTokens;
+    /** The calls that started in the latest period, oldest first. */
+    private final Deque<Call> requests = new ArrayDeque<>();
+    /** What was used by the calls that ended in the latest period, oldest first. */
+    private final Deque<Used> used = new ArrayDeque<>();
+    /** What was used in the latest period and is reserved by calls in progress. */
+    private long takenTokens;
     private int calls;
     private long pausedUntil;
 
@@ -154,7 +160,8 @@ public final class ModelLimiter {
 
         /**
          * The most tokens to use in any period of this length, input and output together. A
-         * request whose estimated input alone is larger fails instead of waiting for ever.
+         * request whose estimated input alone is larger fails instead of waiting for ever. A
+         * {@link FallbackModel} then tries its next model.
          */
         public Builder tokens(long amount, Duration period) {
             tokenRate = new Rate(amount, period);
@@ -238,19 +245,23 @@ public final class ModelLimiter {
         public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
                 throws ModelException {
             long input = request.estimatedInputTokens();
-            Reservation reservation = limiter.start(input, request.maxOutputTokens());
+            Call call = limiter.start(input, request.maxOutputTokens());
             long used = input;
             try {
                 ChatResponse response = model.chat(request, onDelta);
                 used = response.usage().totalTokens();
                 return response;
             } catch (ModelException e) {
-                if (!(e instanceof TooBusyException) && e.retryAfter().isPresent()) {
+                if (e instanceof RefusedException) {
+                    // Another limiter inside this one refused, so nothing was sent.
+                    limiter.forget(call);
+                    used = 0;
+                } else if (e.retryAfter().isPresent()) {
                     limiter.pause(e.retryAfter().get());
                 }
                 throw e;
             } finally {
-                limiter.end(reservation, used);
+                limiter.end(call, used);
             }
         }
 
@@ -261,9 +272,9 @@ public final class ModelLimiter {
     }
 
     /** Waits until a call may start, and takes what it needs. */
-    private Reservation start(long input, long maxOutput) throws ModelException {
+    private Call start(long input, long maxOutput) throws ModelException {
         if (tokenRate != null && input > tokenRate.amount()) {
-            throw new ModelException("The request has about " + input + " input tokens, but the"
+            throw new RefusedException("The request has about " + input + " input tokens, but the"
                     + " model limiter allows only " + tokenRate.amount() + " in "
                     + tokenRate.period(), false, null);
         }
@@ -282,7 +293,8 @@ public final class ModelLimiter {
                 }
                 long left = maxWait == UNKNOWN ? UNKNOWN : maxWait - (now - asked);
                 if (left <= 0 || wait != UNKNOWN && wait > left) {
-                    throw new TooBusyException(
+                    throw new RefusedException(
+                            "The model limiter would wait for too long", true,
                             wait == UNKNOWN || wait == 0 ? null : Duration.ofNanos(wait));
                 }
                 time.await(changed, Math.min(left, first ? wait : UNKNOWN));
@@ -302,62 +314,74 @@ public final class ModelLimiter {
         long wait = Math.max(0, pausedUntil - now);
         if (requestRate != null) {
             long period = requestRate.periodNanos();
-            while (!requests.isEmpty() && now - requests.peekFirst() >= period) {
+            while (!requests.isEmpty() && now - requests.peekFirst().startedAt >= period) {
                 requests.removeFirst();
             }
             if (requests.size() >= requestRate.amount()) {
-                wait = Math.max(wait, period - (now - requests.peekFirst()));
+                wait = Math.max(wait, period - (now - requests.peekFirst().startedAt));
             }
         }
+        boolean mustWaitForACall = calls >= maxConcurrentCalls;
         if (tokenRate != null) {
-            wait = Math.max(wait, waitForTokens(tokens, now));
+            long forTokens = waitForTokens(tokens, now);
+            if (forTokens == UNKNOWN) {
+                mustWaitForACall = true;
+            } else {
+                wait = Math.max(wait, forTokens);
+            }
         }
-        return wait == 0 && calls >= maxConcurrentCalls ? UNKNOWN : wait;
+        return wait == 0 && mustWaitForACall ? UNKNOWN : wait;
     }
 
+    /** Unknown if the tokens are reserved by calls in progress, which can take any time. */
     private long waitForTokens(long tokens, long now) {
         long period = tokenRate.periodNanos();
-        while (!reservations.isEmpty() && now - reservations.peekFirst().at >= period) {
-            Reservation oldest = reservations.removeFirst();
-            oldest.expired = true;
-            reservedTokens -= oldest.tokens;
+        while (!used.isEmpty() && now - used.peekFirst().endedAt() >= period) {
+            takenTokens -= used.removeFirst().tokens();
         }
-        long tooMany = reservedTokens + tokens - tokenRate.amount();
-        for (Reservation reservation : reservations) {
+        long tooMany = takenTokens + tokens - tokenRate.amount();
+        if (tooMany <= 0) {
+            return 0;
+        }
+        for (Used each : used) {
+            tooMany -= each.tokens();
             if (tooMany <= 0) {
-                return 0;
-            }
-            tooMany -= reservation.tokens;
-            if (tooMany <= 0) {
-                return period - (now - reservation.at);
+                return period - (now - each.endedAt());
             }
         }
-        return 0;
+        return UNKNOWN;
     }
 
-    private Reservation take(long tokens, long now) {
+    private Call take(long tokens, long now) {
+        Call call = new Call(now, tokens);
         calls++;
+        takenTokens += tokens;
         if (requestRate != null) {
-            requests.addLast(now);
+            requests.addLast(call);
         }
-        Reservation reservation = new Reservation(now, tokens);
-        if (tokenRate != null) {
-            reservations.addLast(reservation);
-            reservedTokens += tokens;
-        }
-        return reservation;
+        return call;
     }
 
     /** Lets the next call start, and replaces what was reserved with what was used. */
-    private void end(Reservation reservation, long usedTokens) {
+    private void end(Call call, long usedTokens) {
         lock.lock();
         try {
             calls--;
-            if (tokenRate != null && !reservation.expired) {
-                reservedTokens += usedTokens - reservation.tokens;
-                reservation.tokens = usedTokens;
+            if (tokenRate != null) {
+                takenTokens += usedTokens - call.tokens;
+                used.addLast(new Used(time.nanos(), usedTokens));
             }
             changed.signalAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The request was never sent. */
+    private void forget(Call call) {
+        lock.lock();
+        try {
+            requests.remove(call);
         } finally {
             lock.unlock();
         }

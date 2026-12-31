@@ -96,6 +96,18 @@ class ToolGuardTest {
     }
 
     @Test
+    void aSlowTrialStillClosesItWhenItWorks() throws Exception {
+        ToolGuard guard = guard(ToolPolicy.none().withCircuitBreaker(1, MINUTE));
+        fail(guard);
+        pass(MINUTE);
+        ToolGuard.Start slow = guard.start(false);
+        pass(MINUTE);
+        assertNotNull(guard.start(false));
+        slow.succeeded();
+        assertNotNull(guard.start(false));
+    }
+
+    @Test
     void callsFromBeforeItOpenedDoNotCount() throws Exception {
         ToolGuard guard = guard(ToolPolicy.none().withCircuitBreaker(1, MINUTE));
         ToolGuard.Start slow = guard.start(false);
@@ -154,6 +166,9 @@ class ToolGuardTest {
         ToolGuard guard = guard(ToolPolicy.none().withCache(10, MINUTE));
         guard.keep("{\"a\":0.10000000000000000001}", context("ann", "acme"), ToolOutput.of("x"));
         assertNull(guard.cached("{\"a\":0.1}", context("ann", "acme")));
+        String tiny = "{\"a\":1e-10000}";
+        guard.keep(tiny, context("ann", "acme"), ToolOutput.of("tiny"));
+        assertEquals(ToolOutput.of("tiny"), guard.cached(tiny, context("ann", "acme")));
     }
 
     @Test

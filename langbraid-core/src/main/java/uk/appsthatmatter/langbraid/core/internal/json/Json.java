@@ -57,9 +57,12 @@ public final class Json {
     public static String canonical(String json) {
         try {
             // Decimals stay exact, so that two different numbers never look the same.
-            return write(sorted(MAPPER.reader()
-                    .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-                    .readTree(json)));
+            // The usual plain notation fails for numbers such as 1e-10000.
+            return MAPPER.writer()
+                    .without(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+                    .writeValueAsString(sorted(MAPPER.reader()
+                            .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                            .readTree(json)));
         } catch (JsonProcessingException e) {
             throw new InvalidJsonException("not valid JSON: " + e.getOriginalMessage());
         }

@@ -212,6 +212,84 @@ class ModelLimiterTest {
     }
 
     @Test
+    void aFallbackModelTakesARequestThatIsTooLargeForTheFirst() throws Exception {
+        Model backup = new Model();
+        ChatModel small = ModelLimiter.builder().tokens(10, MINUTE).build(time).limit(model);
+        FallbackModel fallback = new FallbackModel(List.of(small, backup), time::nanos);
+        fallback.chat(request(11, 1), IGNORE);
+        assertEquals(1, backup.calls);
+        backup.failures.add(busy(null));
+        assertTrue(assertThrows(ModelException.class,
+                () -> fallback.chat(request(11, 1), IGNORE)).retryable());
+        FallbackModel onlySmall = new FallbackModel(List.of(small, small), time::nanos);
+        assertFalse(assertThrows(ModelException.class,
+                () -> onlySmall.chat(request(11, 1), IGNORE)).retryable());
+        assertEquals(0, model.calls);
+    }
+
+    @Test
+    void anotherFailureDoesNotShortenTheWaitThatAProviderAskedFor() throws Exception {
+        Model backup = new Model();
+        FallbackModel[] fallback = new FallbackModel[1];
+        // While this call is in progress, another one is told to wait.
+        boolean[] nested = {false};
+        ChatModel shared = new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return model.info();
+            }
+
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+                    throws ModelException {
+                model.calls++;
+                if (!nested[0]) {
+                    nested[0] = true;
+                    fallback[0].chat(request, IGNORE);
+                    throw busy(null);
+                }
+                throw busy(MINUTE);
+            }
+        };
+        fallback[0] = new FallbackModel(List.of(shared, backup), time::nanos);
+        fallback[0].chat(request(1, 1), IGNORE);
+        assertEquals(2, model.calls);
+        fallback[0].chat(request(1, 1), IGNORE);
+        assertEquals(2, model.calls);
+    }
+
+    @Test
+    void aCallThatAnInnerLimiterRefusesCostsTheOuterNothing() throws Exception {
+        ModelLimiter outer = ModelLimiter.builder()
+                .requests(2, MINUTE).tokens(100, MINUTE).build(time);
+        ChatModel both = outer.limit(ModelLimiter.builder().requests(1, MINUTE)
+                .maxWait(Duration.ZERO).build(time).limit(model));
+        both.chat(request(1, 1), IGNORE);
+        for (int i = 0; i < 5; i++) {
+            assertThrows(ModelException.class, () -> both.chat(request(50, 1), IGNORE));
+        }
+        outer.limit(new Model()).chat(request(50, 1), IGNORE);
+        assertEquals(Duration.ZERO, time.elapsed());
+    }
+
+    @Test
+    void aCallLongerThanThePeriodKeepsItsTokensUntilOnePeriodAfterItEnds() throws Exception {
+        ModelLimiter limiter = ModelLimiter.builder()
+                .tokens(100, MINUTE).maxWait(Duration.ZERO).build(time);
+        ChatModel other = limiter.limit(new Model());
+        model.usage = new Usage(10, 90);
+        limiter.limit(model).chat(request(10, 90), delta -> {
+            time.now += MINUTE.multipliedBy(2).toNanos();
+            assertThrows(ModelException.class, () -> other.chat(request(1, 1), IGNORE));
+        });
+        ModelException e = assertThrows(ModelException.class,
+                () -> other.chat(request(1, 1), IGNORE));
+        assertEquals(Optional.of(MINUTE), e.retryAfter());
+        time.now += MINUTE.toNanos();
+        other.chat(request(1, 1), IGNORE);
+    }
+
+    @Test
     void releasesItsPlaceHoweverACallEnds() throws Exception {
         ChatModel limited = ModelLimiter.builder().maxConcurrentCalls(1).build(time).limit(model);
         model.failures.add(busy(null));

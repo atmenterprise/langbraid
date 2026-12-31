@@ -32,6 +32,7 @@ import uk.appsthatmatter.langbraid.core.model.ModelLimiter;
 import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
+import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 
@@ -197,6 +198,32 @@ class FallbackTest {
         assertEquals("two", call.get("provider").asText());
         assertEquals("first", call.at("/fallbacks/1/from/model").asText());
         assertTrue(call.at("/fallbacks/1/reason/value").asText().startsWith("Not called"));
+    }
+
+    /** The first model is broken, and the second is ready only after the quick retries. */
+    @Test
+    void theLastAttemptWaitsForAModelThatWillBeReady() {
+        ScriptedModel broken = ScriptedModel.of(failure(true), failure(true), failure(true));
+        ScriptedModel second = ScriptedModel.of(busy(Duration.ofMillis(300)), text("Hello"));
+        assertEquals("Hello", agent(FallbackModel.of(broken, second)).call("Hi"));
+        assertEquals(3, broken.requests().size());
+
+        // There is no time to wait, so the first model is tried again instead.
+        ScriptedModel recovers = ScriptedModel.of(failure(true), failure(true), text("Back"));
+        assertEquals("Back", agent(FallbackModel.of(
+                recovers, ScriptedModel.of(busy(Duration.ofHours(1))))).call("Hi"));
+    }
+
+    @Test
+    void aModelThatIsPassedOverIsNotCountedAsACall() {
+        ScriptedModel first = ScriptedModel.of(busy(Duration.ofHours(1)));
+        FallbackModel model = FallbackModel.of(first, ScriptedModel.byTurn(text("Hello")));
+        assertEquals("Hello", agent(model).call("Hi"));
+        Agent<String> oneCall = Agent.builder("a").model(model)
+                .limits(Limits.defaults().withMaxModelCalls(1)).build();
+        RunResult<String> result = oneCall.run("Hi");
+        assertEquals("Hello", ((RunResult.Completed<String>) result).output());
+        Spec.record(oneCall, result.run());
     }
 
     @Test

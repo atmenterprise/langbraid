@@ -23,7 +23,9 @@ import java.util.function.LongSupplier;
  *
  * <p>A model whose provider asked for a wait is passed over until then, in every call, as long as
  * another model is ready sooner. So when every model fails, the next attempt only has to wait for
- * the model that is ready first, however long the others asked for.
+ * the model that is ready first, however long the others asked for. An agent's last attempt also
+ * waits for the next of the others, if the run has enough time left, in case the first to be
+ * ready keeps failing.
  *
  * <p>Run records show each move, with the reason for leaving the model.
  *
@@ -32,6 +34,9 @@ import java.util.function.LongSupplier;
  * }</pre>
  */
 public final class FallbackModel implements ChatModel {
+
+    /** The wait of a model that can't take the request at all. */
+    private static final long NEVER = Long.MAX_VALUE;
 
     private final List<ChatModel> models;
     private final ModelInfo info;
@@ -102,14 +107,12 @@ public final class FallbackModel implements ChatModel {
         if (index > 0) {
             // The first model is left like one that failed, so that the run record says why.
             listener.switching(models.getFirst(), models.get(index), new ModelException(
-                    "Not called, because its provider asked for a wait", true,
-                    Duration.ofNanos(waits(refusedFor)[0]), null));
+                    "Not called, because its provider asked for a wait", true, null));
         }
+        ModelException temporary = null;
         while (true) {
             ChatModel model = models.get(index);
-            if (index > 0) {
-                listener.attempting(model);
-            }
+            listener.attempting(model);
             boolean[] streamed = {false};
             try {
                 return model.chat(request, delta -> {
@@ -117,19 +120,23 @@ public final class FallbackModel implements ChatModel {
                     onDelta.accept(delta);
                 });
             } catch (ModelException e) {
-                if (!e.retryable()) {
+                boolean refused = e instanceof ModelLimiter.RefusedException;
+                if (!e.retryable() && !refused) {
                     throw e;
                 }
                 long asked = ModelLimiter.nanos(e.retryAfter().orElse(Duration.ZERO));
-                if (e instanceof ModelLimiter.TooBusyException) {
-                    refusedFor[index] = asked;
+                if (refused) {
+                    // A request that is too large for its limiter will never fit.
+                    refusedFor[index] = e.retryable() ? asked : NEVER;
                 } else {
                     // Half the range, so that adding the current time can't overflow.
-                    readyAt.set(index, nanos.getAsLong() + Math.min(asked, Long.MAX_VALUE / 2));
+                    long until = nanos.getAsLong() + Math.min(asked, Long.MAX_VALUE / 2);
+                    readyAt.accumulateAndGet(index, until, Math::max);
                 }
+                temporary = e.retryable() ? e : temporary;
                 int next = next(index, refusedFor);
                 if (streamed[0] || next == models.size()) {
-                    throw withShortestWait(e, refusedFor);
+                    throw temporary == null ? e : lastFailure(temporary, refusedFor, listener);
                 }
                 listener.switching(model, models.get(next), e);
                 index = next;
@@ -167,13 +174,19 @@ public final class FallbackModel implements ChatModel {
     }
 
     /** The failure, asking for no more than the wait until one of the models is ready. */
-    private ModelException withShortestWait(ModelException failure, long[] refusedFor) {
-        long wait = Arrays.stream(waits(refusedFor)).min().orElse(0);
-        if (models.size() == 1 || wait == 0 && failure.retryAfter().isEmpty()) {
+    private ModelException lastFailure(
+            ModelException failure, long[] refusedFor, Listener listener) {
+        long[] waits = waits(refusedFor);
+        long shortest = Arrays.stream(waits).min().orElse(0);
+        if (shortest == 0) {
+            Arrays.stream(waits).filter(wait -> wait > 0 && wait != NEVER).min()
+                    .ifPresent(wait -> listener.othersWait(Duration.ofNanos(wait)));
+        }
+        if (models.size() == 1 || shortest == 0 && failure.retryAfter().isEmpty()) {
             return failure;
         }
         return new ModelException(failure.getMessage(), true,
-                wait == 0 ? null : Duration.ofNanos(wait), failure);
+                shortest == 0 ? null : Duration.ofNanos(shortest), failure);
     }
 
     /**
@@ -208,8 +221,16 @@ public final class FallbackModel implements ChatModel {
     /** Learns which model is being called. */
     public interface Listener {
 
-        /** Called before each model after the first. */
+        /** Called before each model that is called. */
         default void attempting(ChatModel model) { }
+
+        /**
+         * Called before the attempt fails, if a model can be tried again at once but others
+         * asked for a wait and were not all given a chance.
+         *
+         * @param wait how long until the next of the others is ready
+         */
+        default void othersWait(Duration wait) { }
 
         /**
          * Called when a model failed before sending output, and the next will be tried. Also

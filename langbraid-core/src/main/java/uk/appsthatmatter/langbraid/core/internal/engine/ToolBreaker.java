@@ -12,13 +12,15 @@ import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
  */
 final class ToolBreaker {
 
-    /** Lets one call run. The breaker compares permits by identity. */
+    /** Lets one call run. The latest trial is known by its identity. */
     static final class Permit {
 
         private final int period;
+        private final boolean trial;
 
-        private Permit(int period) {
+        private Permit(int period, boolean trial) {
             this.period = period;
+            this.trial = trial;
         }
     }
 
@@ -57,9 +59,9 @@ final class ToolBreaker {
      */
     synchronized Permit start(boolean mustRun) {
         if (refuses()) {
-            return mustRun ? new Permit(period) : null;
+            return mustRun ? new Permit(period, false) : null;
         }
-        Permit permit = new Permit(period);
+        Permit permit = new Permit(period, open);
         if (open) {
             trial = permit;
             trialDue = false;
@@ -69,7 +71,8 @@ final class ToolBreaker {
     }
 
     synchronized void succeeded(Permit permit) {
-        if (permit == trial) {
+        if (open && permit.trial && permit.period == period) {
+            // Even if it took so long that another trial has started.
             open = false;
             changed();
         } else if (counts(permit)) {
