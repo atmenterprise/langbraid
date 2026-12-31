@@ -51,10 +51,21 @@ public interface McpConnection extends AutoCloseable {
         }
 
         /** A server reached over streamable HTTP. */
-        record Http(URI uri) implements Address {
+        record Http(URI uri, Authorization authorization) implements Address {
 
+            /** @throws IllegalArgumentException if others could read the header on its way */
             public Http {
                 Objects.requireNonNull(uri, "uri");
+                Objects.requireNonNull(authorization, "authorization");
+                if (authorization.isPresent() && !Authorization.isSafeFor(uri)) {
+                    throw new IllegalArgumentException("An authorization header needs https,"
+                            + " or http to localhost, but the server is at "
+                            + uri.getScheme() + "://" + uri.getHost());
+                }
+            }
+
+            public Http(URI uri) {
+                this(uri, Authorization.NONE);
             }
         }
     }
