@@ -53,6 +53,27 @@ public final class InMemoryRunStore implements RunStore {
         return List.copyOf(runs.getOrDefault(run, List.of()));
     }
 
+    @Override
+    public synchronized boolean exists(RunId run) {
+        return runs.containsKey(run);
+    }
+
+    @Override
+    public synchronized List<JournalEntry> readFromLast(RunId run, String type) {
+        List<JournalEntry> journal = runs.getOrDefault(run, List.of());
+        for (int i = journal.size() - 1; i >= 0; i--) {
+            if (journal.get(i).type().equals(type)) {
+                return List.copyOf(journal.subList(i, journal.size()));
+            }
+        }
+        return List.of();
+    }
+
+    @Override
+    public synchronized void delete(RunId run) {
+        runs.remove(run);
+    }
+
     private void forgetOldRuns() {
         Iterator<List<JournalEntry>> oldest = runs.values().iterator();
         while (runs.size() >= maxRuns && oldest.hasNext()) {

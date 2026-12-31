@@ -121,10 +121,17 @@ The tests replay cassettes from `src/test/resources/cassettes`, one per test, an
 public interface RunStore {
     void append(RunId run, long expectedSequence, List<JournalEntry> entries) throws ConflictException;
     List<JournalEntry> read(RunId run);
+
+    // These have defaults. Override them where the store can do better.
+    default boolean exists(RunId run) { ... }
+    default List<JournalEntry> readFromLast(RunId run, String type) { ... }
+    default void delete(RunId run) { ... }
 }
 ```
 
 `append` writes all the entries or none, and only if the run has exactly `expectedSequence` entries; otherwise it throws `ConflictException`. That one rule is what stops two workers resuming the same run from both continuing. Store each entry exactly as given.
+
+`exists` and `readFromLast` read the whole journal unless you override them. `readFromLast` returns the entries from the last one of a type to the end, or an empty list if there is none. `delete` throws `UnsupportedOperationException` unless you override it. Never delete a run while it is running, or a nested run before the run that started it has finished: resuming that run would start the nested one again. Don't delete runs that `langbraid-server` started this way either: its own entries remain, so a client that resumes the run, or repeats its idempotency key, would start it again.
 
 `RunStoreContract` in `langbraid-test` checks a store, including crash tests that stop a run before and after every journal write and then resume it:
 

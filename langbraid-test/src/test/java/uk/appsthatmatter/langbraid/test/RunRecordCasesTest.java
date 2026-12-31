@@ -263,5 +263,23 @@ class RunRecordCasesTest {
         public List<JournalEntry> read(RunId id) {
             return inner.read(id);
         }
+
+        @Override
+        public boolean exists(RunId id) {
+            return inner.exists(id);
+        }
+
+        @Override
+        public List<JournalEntry> readFromLast(RunId id, String type) {
+            return inner.readFromLast(id, type);
+        }
+
+        @Override
+        public synchronized void delete(RunId id) {
+            if (dead) {
+                throw new Killed();
+            }
+            inner.delete(id);
+        }
     }
 }

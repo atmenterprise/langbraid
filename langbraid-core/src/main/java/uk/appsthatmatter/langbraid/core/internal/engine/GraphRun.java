@@ -201,8 +201,7 @@ public final class GraphRun<S extends Record> {
     }
 
     /** The calls a paused graph run waits for, including those of the runs it started. */
-    static List<PendingDecision> pendingIn(RunStore store, RunId id) {
-        GraphHistory history = GraphHistory.read(store, id);
+    static List<PendingDecision> pendingIn(RunStore store, GraphHistory history) {
         return history.isPaused() ? pending(store, history) : List.of();
     }
 
@@ -322,21 +321,18 @@ public final class GraphRun<S extends Record> {
 
     private S begin(S input) {
         CallScope caller = run.caller();
-        run.journal().append(new JournalEvent.GraphStarted(
+        run.journal().append(run.opening(new JournalEvent.GraphStarted(
                 graph.name(),
                 graph.fingerprint(),
                 caller == null ? null : caller.runId().value(),
                 caller == null ? null : caller.callId(),
-                Json.write(input)));
-        recordTrace();
+                Json.write(input))));
         run.events().runStarted(graph.name(), false);
         return input;
     }
 
     private S reopen(GraphHistory history, String fingerprint, List<Decision> decisions) {
-        run.journal().append(new JournalEvent.RunResumed(fingerprint, null));
-        recordTrace();
-        run.events().runStarted(graph.name(), true);
+        List<JournalEvent> opening = run.opening(new JournalEvent.RunResumed(fingerprint, null));
         Map<String, StepState> byCallId = new HashMap<>();
         steps.values().forEach(step -> byCallId.put(step.callId(), step));
         for (Decision decision : decisions) {
@@ -348,17 +344,12 @@ public final class GraphRun<S extends Record> {
             JournalEvent.DecisionMade made = new JournalEvent.DecisionMade(decision.callId(),
                     decision.outcome(), decision.decidedBy(), decision.reason(),
                     decision.argumentsJson());
-            run.journal().append(made);
+            opening.add(made);
             step.decided(made);
         }
+        run.journal().append(opening);
+        run.events().runStarted(graph.name(), true);
         return graph.readState(history.started().stateJson());
-    }
-
-    private void recordTrace() {
-        TraceRef trace = run.observation().trace();
-        if (trace != null) {
-            run.journal().append(new JournalEvent.TraceRecorded(trace.traceId(), trace.spanId()));
-        }
     }
 
     /**
@@ -505,7 +496,7 @@ public final class GraphRun<S extends Record> {
         String child = step.childRunId();
         RunResult<O> result;
         try {
-            result = child != null && !run.journal().store().read(new RunId(child)).isEmpty()
+            result = child != null && run.journal().store().exists(new RunId(child))
                     ? AgentRun.resumeNested(node.agent(), new RunId(child),
                             childDecisions.getOrDefault(child, List.of()), allowChangedAgent, call)
                     : AgentRun.startNested(node.agent(), node.input().apply(state), call);

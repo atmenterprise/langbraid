@@ -4,8 +4,10 @@
 package uk.appsthatmatter.langbraid.test.contract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,6 +40,10 @@ import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.FallbackModel;
+import uk.appsthatmatter.langbraid.core.observe.RunObservation;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
@@ -106,6 +112,88 @@ public abstract class RunStoreContract {
         assertThrows(ConflictException.class,
                 () -> store.append(run, 2, List.of(entry(2, "gap"), entry(3, "gap"))));
         assertEquals(List.of(entry(0, "first")), store.read(run));
+    }
+
+    /** A grouped append that conflicts leaves nothing behind, even if only its start overlaps. */
+    @Test
+    void savesAllOfAnAppendOrNone() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        store.append(run, 0, List.of(entry(0, "a"), entry(1, "b"), entry(2, "c")));
+        assertThrows(ConflictException.class, () -> store.append(
+                run, 2, List.of(entry(2, "x"), entry(3, "y"), entry(4, "z"))));
+        assertThrows(ConflictException.class, () -> store.append(
+                run, 4, List.of(entry(4, "x"), entry(5, "y"))));
+        assertEquals(List.of(entry(0, "a"), entry(1, "b"), entry(2, "c")), store.read(run));
+        store.append(run, 3, List.of(entry(3, "d"), entry(4, "e")));
+        assertEquals(5, store.read(run).size());
+    }
+
+    @Test
+    void checksThePositionOfAnEmptyAppend() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        store.append(run, 0, List.of());
+        assertFalse(store.exists(run));
+        assertThrows(ConflictException.class, () -> store.append(run, 1, List.of()));
+        store.append(run, 0, List.of(entry(0, "first")));
+        store.append(run, 1, List.of());
+        assertThrows(ConflictException.class, () -> store.append(run, 0, List.of()));
+        assertEquals(List.of(entry(0, "first")), store.read(run));
+    }
+
+    @Test
+    void knowsWhichRunsExist() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        assertFalse(store.exists(run));
+        store.append(run, 0, List.of(entry(0, "first")));
+        assertTrue(store.exists(run));
+        assertFalse(store.exists(RunId.random()));
+    }
+
+    @Test
+    void readsFromTheLastEntryOfAType() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        List<JournalEntry> entries = List.of(
+                entry(0, "start", "a"), entry(1, "mark", "b"), entry(2, "other", "c"),
+                entry(3, "mark", "d"), entry(4, "other", "e"), entry(5, "end", "f"));
+        store.append(run, 0, entries);
+        // Another run's entries never count.
+        store.append(RunId.random(), 0, List.of(entry(0, "absent", "g")));
+
+        assertEquals(entries.subList(3, 6), store.readFromLast(run, "mark"));
+        assertEquals(entries.subList(5, 6), store.readFromLast(run, "end"));
+        assertEquals(entries, store.readFromLast(run, "start"));
+        assertEquals(List.of(), store.readFromLast(run, "absent"));
+        assertEquals(List.of(), store.readFromLast(RunId.random(), "mark"));
+    }
+
+    /** Skipped for a store that doesn't support deleting. */
+    @Test
+    void deletesOneRunCompletely() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        RunId other = RunId.random();
+        try {
+            store.delete(run);
+        } catch (UnsupportedOperationException e) {
+            abort("The store doesn't delete runs");
+        }
+        store.append(run, 0, List.of(entry(0, "first"), entry(1, "second")));
+        store.append(other, 0, List.of(entry(0, "other")));
+
+        store.delete(run);
+
+        assertFalse(store.exists(run));
+        assertEquals(List.of(), store.read(run));
+        assertEquals(List.of(), store.readFromLast(run, "test"));
+        assertEquals(List.of(entry(0, "other")), store.read(other));
+        assertThrows(ConflictException.class,
+                () -> store.append(run, 2, List.of(entry(2, "late"))));
+        store.append(run, 0, List.of(entry(0, "again")));
+        assertEquals(List.of(entry(0, "again")), store.read(run));
     }
 
     @Test
@@ -178,6 +266,21 @@ public abstract class RunStoreContract {
                 List<JournalEntry> entries = store.read(id);
                 bothRead.countDown();
                 return entries;
+            }
+
+            @Override
+            public boolean exists(RunId id) {
+                return store.exists(id);
+            }
+
+            @Override
+            public List<JournalEntry> readFromLast(RunId id, String type) {
+                return store.readFromLast(id, type);
+            }
+
+            @Override
+            public void delete(RunId id) {
+                store.delete(id);
             }
         };
         List<Object> outcomes = new CopyOnWriteArrayList<>();
@@ -445,6 +548,11 @@ public abstract class RunStoreContract {
         /** As above, but sending needs approval, so the run pauses and resumes. */
         WITH_APPROVAL,
         /**
+         * As above, but upserting needs approval too, the first model always fails over to a
+         * second, and each segment has a trace, so that every kind of grouped append happens.
+         */
+        GROUPED_APPENDS,
+        /**
          * Another agent, used as a tool, upserts and sends, and sending needs approval. The
          * nested run pauses, and the calling run pauses with it.
          */
@@ -457,6 +565,7 @@ public abstract class RunStoreContract {
 
         Agent<String> agent(RunStore store, Effects effects) {
             return switch (this) {
+                case GROUPED_APPENDS -> groupedAgent(store, effects);
                 case NESTED -> nestedAgent(store, effects);
                 case NESTED_GRAPH -> nestedGraphAgent(store, effects);
                 default -> RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
@@ -517,6 +626,21 @@ public abstract class RunStoreContract {
                 .build();
     }
 
+    private static Agent<String> groupedAgent(RunStore store, Effects effects) {
+        ChatModel broken = ScriptedModel.byTurn(
+                ScriptedReply.failure(true), ScriptedReply.failure(true));
+        RunObservation traced = new RunObservation() {
+            @Override
+            public TraceRef trace() {
+                return new TraceRef("trace", "span");
+            }
+        };
+        return agentBuilder(store, effects, FallbackModel.of(broken, toolsThenAnswer()))
+                .requireApproval("upsert", "send")
+                .observer(segment -> traced)
+                .build();
+    }
+
     private static Agent<String> approvalAgent(RunStore store, Effects effects) {
         return agent(store, effects, true);
     }
@@ -524,22 +648,30 @@ public abstract class RunStoreContract {
     record Item(String id) {}
 
     private static Agent<String> agent(RunStore store, Effects effects, boolean approval) {
-        ScriptedModel model = ScriptedModel.byTurn(
+        AgentBuilder<String> builder = agentBuilder(store, effects, toolsThenAnswer());
+        if (approval) {
+            builder.requireApproval("send");
+        }
+        return builder.build();
+    }
+
+    private static ScriptedModel toolsThenAnswer() {
+        return ScriptedModel.byTurn(
                 ScriptedReply.toolCalls(
                         ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
                         ScriptedReply.toolCall("b", "upsert", "{\"id\":\"1\"}"),
                         ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}")),
                 ScriptedReply.text(ANSWER));
-        AgentBuilder<String> builder = Agent.builder("crash-test")
+    }
+
+    private static AgentBuilder<String> agentBuilder(
+            RunStore store, Effects effects, ChatModel model) {
+        return Agent.builder("crash-test")
                 .model(model)
                 .tools(effects.tool("lookup", ToolEffect.READ_ONLY),
                         effects.tool("upsert", ToolEffect.IDEMPOTENT),
                         effects.tool("send", ToolEffect.SIDE_EFFECT))
                 .store(store);
-        if (approval) {
-            builder.requireApproval("send");
-        }
-        return builder.build();
     }
 
     /** Counts what the tools did. */
@@ -690,7 +822,11 @@ public abstract class RunStoreContract {
     }
 
     private static JournalEntry entry(long sequence, String text) {
+        return entry(sequence, "test", text);
+    }
+
+    private static JournalEntry entry(long sequence, String type, String text) {
         return new JournalEntry(sequence, Instant.parse("2026-12-15T10:00:00Z").plusMillis(sequence),
-                1, "test", "{\"text\":\"" + text + "\"}");
+                1, type, "{\"text\":\"" + text + "\"}");
     }
 }

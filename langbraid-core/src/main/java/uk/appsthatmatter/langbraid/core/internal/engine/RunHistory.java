@@ -53,6 +53,15 @@ final class RunHistory {
         if (journal.isEmpty()) {
             throw new IllegalArgumentException("Unknown run " + id);
         }
+        return of(store, id, journal);
+    }
+
+    /**
+     * Reads a journal that is already loaded and not empty.
+     *
+     * @throws IllegalArgumentException if it is not an agent's
+     */
+    static RunHistory of(RunStore store, RunId id, List<JournalEntry> journal) {
         if (!(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
             throw new IllegalArgumentException("Run " + id + " is not an agent's run");
         }
@@ -132,7 +141,7 @@ final class RunHistory {
         }
         if (JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.GraphStarted) {
             // A graph used as a tool.
-            GraphHistory graph = GraphHistory.read(store, child);
+            GraphHistory graph = GraphHistory.of(store, child, journal);
             modelCalls += graph.modelCalls();
             inputTokens += graph.usage().inputTokens();
             outputTokens += graph.usage().outputTokens();
@@ -259,12 +268,12 @@ final class RunHistory {
         }
         JournalEvent first = JournalCodec.decode(journal.getFirst());
         if (first instanceof JournalEvent.GraphStarted) {
-            return GraphRun.pendingIn(store, id);
+            return GraphRun.pendingIn(store, GraphHistory.of(store, id, journal));
         }
         if (!(first instanceof JournalEvent.RunStarted)) {
             return List.of();
         }
-        RunHistory history = read(store, id);
+        RunHistory history = of(store, id, journal);
         return history.isPaused() ? history.pending(store) : List.of();
     }
 }

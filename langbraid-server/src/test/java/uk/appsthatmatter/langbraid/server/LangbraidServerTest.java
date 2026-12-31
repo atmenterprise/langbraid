@@ -429,5 +429,23 @@ class LangbraidServerTest {
         public List<JournalEntry> read(RunId run) {
             return inner.read(run);
         }
+
+        @Override
+        public boolean exists(RunId run) {
+            return inner.exists(run);
+        }
+
+        @Override
+        public List<JournalEntry> readFromLast(RunId run, String type) {
+            return inner.readFromLast(run, type);
+        }
+
+        @Override
+        public void delete(RunId run) {
+            if (dead.get()) {
+                throw new IllegalStateException("The process died");
+            }
+            inner.delete(run);
+        }
     }
 }

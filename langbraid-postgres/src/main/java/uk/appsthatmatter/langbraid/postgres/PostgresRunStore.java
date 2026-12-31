@@ -89,8 +89,15 @@ public final class PostgresRunStore implements RunStore {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException if the entries aren't numbered on from
+     *     {@code expectedSequence}
+     */
     @Override
     public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+        checkNumbered(expectedSequence, entries);
         try (Connection connection = dataSource.getConnection()) {
             boolean autoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
@@ -121,11 +128,69 @@ public final class PostgresRunStore implements RunStore {
 
     @Override
     public List<JournalEntry> read(RunId run) {
-        String sql = "select sequence, at, format_version, type, data from " + table
-                + " where run_id = ? order by sequence";
+        return select(selectSql(""), run, run.value());
+    }
+
+    @Override
+    public boolean exists(RunId run) {
+        try (Connection connection = dataSource.getConnection()) {
+            return size(connection, run) > 0;
+        } catch (SQLException e) {
+            throw new RunStoreException("Cannot read run " + run, e);
+        }
+    }
+
+    @Override
+    public List<JournalEntry> readFromLast(RunId run, String type) {
+        return select(selectFromLastSql(), run,
+                run.value(), run.value(), type, run.value());
+    }
+
+    /**
+     * One statement, so that it sees one state of the journal. The subquery walks the primary key
+     * backwards and stops at the first match. Without a match it is null, so no row fits.
+     *
+     * <p>Two things only help the planner, which could otherwise read the whole run. The type is
+     * compared inside a case expression, because a type known to be rare is expected to be far
+     * from the end. The range also ends at the last entry, because an open one is expected to
+     * hold a third of the run.
+     */
+    String selectFromLastSql() {
+        return selectSql(" and sequence >= (select sequence from " + table
+                + " where run_id = ? and case when type = ? then true else false end"
+                + " order by sequence desc limit 1)"
+                + " and sequence <= (" + selectLastSql() + ")");
+    }
+
+    @Override
+    public void delete(RunId run) {
+        String sql = "delete from " + table + " where run_id = ?";
+        try (Connection connection = dataSource.getConnection()) {
+            boolean autoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(true);
+            try (PreparedStatement delete = connection.prepareStatement(sql)) {
+                delete.setString(1, run.value());
+                delete.executeUpdate();
+            } finally {
+                connection.setAutoCommit(autoCommit);
+            }
+        } catch (SQLException e) {
+            throw new RunStoreException("Cannot delete run " + run, e);
+        }
+    }
+
+    /** @param condition limits a run's entries further, or is empty */
+    private String selectSql(String condition) {
+        return "select sequence, at, format_version, type, data from " + table
+                + " where run_id = ?" + condition + " order by sequence";
+    }
+
+    private List<JournalEntry> select(String sql, RunId run, String... parameters) {
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement select = connection.prepareStatement(sql)) {
-            select.setString(1, run.value());
+            for (int i = 0; i < parameters.length; i++) {
+                select.setString(i + 1, parameters[i]);
+            }
             List<JournalEntry> entries = new ArrayList<>();
             try (ResultSet rows = select.executeQuery()) {
                 while (rows.next()) {
@@ -143,14 +208,30 @@ public final class PostgresRunStore implements RunStore {
         }
     }
 
+    /** Entries are numbered from 0 without gaps, so the last one's number gives the size. */
     private long size(Connection connection, RunId run) throws SQLException {
-        String sql = "select count(*) from " + table + " where run_id = ?";
-        try (PreparedStatement count = connection.prepareStatement(sql)) {
-            count.setString(1, run.value());
-            try (ResultSet rows = count.executeQuery()) {
-                rows.next();
-                return rows.getLong(1);
+        try (PreparedStatement last = connection.prepareStatement(selectLastSql())) {
+            last.setString(1, run.value());
+            try (ResultSet rows = last.executeQuery()) {
+                return rows.next() ? rows.getLong(1) + 1 : 0;
             }
+        }
+    }
+
+    String selectLastSql() {
+        return "select sequence from " + table
+                + " where run_id = ? order by sequence desc limit 1";
+    }
+
+    /** A gap would make the last entry's number differ from the journal's size. */
+    private static void checkNumbered(long expectedSequence, List<JournalEntry> entries) {
+        long expected = expectedSequence;
+        for (JournalEntry entry : entries) {
+            if (entry.sequence() != expected) {
+                throw new IllegalArgumentException("Entry " + entry.sequence()
+                        + " should have the sequence number " + expected);
+            }
+            expected++;
         }
     }
 

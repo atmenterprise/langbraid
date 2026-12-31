@@ -4,6 +4,7 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.time.Duration;
+import java.util.List;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.message.Message;
@@ -144,10 +145,11 @@ final class ModelCaller {
         public void switching(ChatModel from, ChatModel to, ModelException reason) {
             String message = String.valueOf(reason.getMessage());
             observed.attemptFailed(reason);
-            run.journal().append(new JournalEvent.ModelAttemptFailed(call.callId(), message));
-            run.journal().append(new JournalEvent.ModelFallback(call.callId(),
-                    from.info().provider(), from.info().model(),
-                    to.info().provider(), to.info().model(), message));
+            run.journal().append(List.of(
+                    new JournalEvent.ModelAttemptFailed(call.callId(), message),
+                    new JournalEvent.ModelFallback(call.callId(),
+                            from.info().provider(), from.info().model(),
+                            to.info().provider(), to.info().model(), message)));
         }
 
         ChatResponse answered(ChatResponse response) {
