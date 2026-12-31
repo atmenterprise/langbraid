@@ -5,8 +5,10 @@ package uk.appsthatmatter.langbraid.core.agent;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -14,6 +16,7 @@ import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.OutputFormat;
+import uk.appsthatmatter.langbraid.core.internal.engine.ToolGuards;
 import uk.appsthatmatter.langbraid.core.internal.engine.ToolNames;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
@@ -26,6 +29,7 @@ import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
 
 /**
@@ -54,6 +58,7 @@ public final class AgentBuilder<T> {
     private RetryPolicy retryPolicy = RetryPolicy.defaults();
     private Prompts prompts = Prompts.DEFAULTS;
     private final Set<String> approvalRequired = new LinkedHashSet<>();
+    private final Map<String, ToolPolicy> toolPolicies = new LinkedHashMap<>();
     private RunObserver observer = RunObserver.NONE;
     private RunStore store;
 
@@ -169,6 +174,16 @@ public final class AgentBuilder<T> {
         return this;
     }
 
+    /**
+     * Limits how long a tool may run and how often at once, and says what to do when it keeps
+     * failing. It replaces any policy already set for the tool.
+     */
+    public AgentBuilder<T> toolPolicy(String toolName, ToolPolicy value) {
+        toolPolicies.put(Objects.requireNonNull(toolName, "toolName"),
+                Objects.requireNonNull(value, "policy"));
+        return this;
+    }
+
     /** Receives what happens in runs, for telemetry. See the langbraid-otel module. */
     public AgentBuilder<T> observer(RunObserver value) {
         observer = Objects.requireNonNull(value, "observer");
@@ -196,6 +211,10 @@ public final class AgentBuilder<T> {
         }
         OutputFormat<T> output = outputFormat();
         checkTools(output);
+        ToolGuards toolGuards = new ToolGuards(toolPolicies);
+        toolGuards.check(
+                tools.stream().collect(Collectors.toMap(tool -> tool.spec().name(), tool -> tool)),
+                toolProviders.isEmpty());
         checkPrices();
         return new Agent<>(new AgentDefinition<>(
                 name,
@@ -215,6 +234,7 @@ public final class AgentBuilder<T> {
                 modelInterceptors,
                 toolInterceptors,
                 approvalRequired,
+                toolGuards,
                 observer,
                 store == null ? new InMemoryRunStore() : store));
     }

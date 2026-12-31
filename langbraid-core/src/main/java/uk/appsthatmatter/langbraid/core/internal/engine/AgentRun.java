@@ -529,7 +529,8 @@ public final class AgentRun<T> {
                 case Plan.Done done -> results.put(call.id(), done.output());
                 case Plan.Reject reject -> results.put(call.id(), reject(turn, state, reject));
                 case Plan.Run go -> runnable.add(new ToolRequest(run.call(state.callId()),
-                        turn.callId(), go.call(), tools.find(call.name()), state.effect()));
+                        turn.callId(), go.call(), tools.find(call.name()), state.effect(),
+                        state.startedArgumentsJson() != null));
                 case Plan.Wait wait -> waiting.add(state);
             }
         }
@@ -543,8 +544,15 @@ public final class AgentRun<T> {
         List<PendingDecision> nestedPending = new ArrayList<>();
         for (ToolRequest request : runnable) {
             ToolOutput output = outputs.next();
-            if (output == null) {
-                nestedPending.addAll(runner.waiting().get(request.scope().callId()));
+            String callId = request.scope().callId();
+            if (output == null && runner.unknownOutcomes().containsKey(callId)) {
+                // The tool timed out and may have taken effect, as if the run had crashed.
+                ToolCallState state = states.stream()
+                        .filter(each -> each.callId().equals(callId)).findFirst().orElseThrow();
+                state.started(runner.unknownOutcomes().get(callId));
+                waiting.add(state);
+            } else if (output == null) {
+                nestedPending.addAll(runner.waiting().get(callId));
             } else {
                 results.put(request.call().id(), output);
             }

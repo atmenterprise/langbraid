@@ -12,10 +12,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import java.io.IOException;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /** Reads and writes JSON. */
 public final class Json {
@@ -44,6 +46,40 @@ public final class Json {
         } catch (JsonProcessingException e) {
             throw new InvalidJsonException("not valid JSON: " + e.getOriginalMessage());
         }
+    }
+
+    /**
+     * Writes a JSON value so that equal values give the same text: without spaces, and with the
+     * fields of every object in order.
+     *
+     * @throws InvalidJsonException if the text is not a single JSON value
+     */
+    public static String canonical(String json) {
+        try {
+            // Decimals stay exact, so that two different numbers never look the same.
+            return write(sorted(MAPPER.reader()
+                    .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readTree(json)));
+        } catch (JsonProcessingException e) {
+            throw new InvalidJsonException("not valid JSON: " + e.getOriginalMessage());
+        }
+    }
+
+    private static JsonNode sorted(JsonNode node) {
+        if (node.isObject()) {
+            TreeMap<String, JsonNode> fields = new TreeMap<>();
+            node.fieldNames().forEachRemaining(
+                    name -> fields.put(name, sorted(node.get(name))));
+            ObjectNode object = object();
+            fields.forEach(object::set);
+            return object;
+        }
+        if (node.isArray()) {
+            ArrayNode array = MAPPER.createArrayNode();
+            node.forEach(item -> array.add(sorted(item)));
+            return array;
+        }
+        return node;
     }
 
     /** Whether this is a whole number. JSON Schema counts 5.0 as one, so this does too. */

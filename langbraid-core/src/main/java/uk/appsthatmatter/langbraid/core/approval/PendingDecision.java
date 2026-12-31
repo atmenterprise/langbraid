@@ -22,8 +22,8 @@ public record PendingDecision(
         /** The agent requires approval for this tool. */
         APPROVAL_REQUIRED,
         /**
-         * The run stopped while this tool was running, so nobody knows whether its effect
-         * happened. Approve to run it again, or reject to tell the model it didn't finish.
+         * The run stopped while this tool was running, or the tool timed out, so nobody knows
+         * whether its effect happened. Approve to run it again, or reject to tell the model it didn't finish.
          */
         OUTCOME_UNKNOWN
     }

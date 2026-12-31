@@ -185,6 +185,17 @@ final class RunControl implements AutoCloseable {
         return cancellation;
     }
 
+    /** How long this run may still take, within its own time limit and those above it. */
+    Duration remainingTime() {
+        Duration shortest = null;
+        for (RunControl run = this; run != null; run = run.parent) {
+            Duration left = run.limits.maxDuration()
+                    .minusNanos(System.nanoTime() - run.startedNanos);
+            shortest = shortest == null || left.compareTo(shortest) < 0 ? left : shortest;
+        }
+        return shortest;
+    }
+
     /** Includes usage by the runs below this one. */
     Usage usage() {
         return used.get();

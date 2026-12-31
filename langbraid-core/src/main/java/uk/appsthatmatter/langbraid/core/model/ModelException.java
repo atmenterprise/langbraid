@@ -36,7 +36,8 @@ public class ModelException extends Exception {
 
     /**
      * How long the provider asked to wait before trying again, if it said. An agent waits at
-     * least this long before it retries, even if its retry policy would wait less.
+     * least this long before it retries, even if its retry policy would wait less. If its run
+     * doesn't have that much time left, the run fails with this exception at once.
      */
     public Optional<Duration> retryAfter() {
         return Optional.ofNullable(retryAfter);

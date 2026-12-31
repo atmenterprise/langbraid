@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
@@ -33,6 +34,9 @@ public record ChatRequest(
         int maxOutputTokens,
         List<ToolAddition> toolAdditions) {
 
+    /** Characters per token, to estimate a request's input. */
+    private static final int CHARACTERS_PER_TOKEN = 4;
+
     public ChatRequest {
         messages = List.copyOf(messages);
         tools = List.copyOf(tools);
@@ -54,6 +58,43 @@ public record ChatRequest(
             String outputSchemaJson,
             int maxOutputTokens) {
         this(instructions, messages, tools, outputSchemaJson, maxOutputTokens, List.of());
+    }
+
+    /**
+     * A quick estimate of the input tokens, at about four characters each, to use before the
+     * request is sent. {@link ChatModel#countTokens} may know better.
+     */
+    public long estimatedInputTokens() {
+        long characters = instructions == null ? 0 : instructions.length();
+        for (Message message : messages) {
+            for (Part part : message.parts()) {
+                characters += switch (part) {
+                    case Part.Text text -> text.text().length();
+                    case Part.Reasoning reasoning -> reasoning.text().length();
+                    case Part.ToolCall toolCall ->
+                            toolCall.name().length() + toolCall.argumentsJson().length();
+                    case Part.ToolResult result -> result.content().length();
+                    case Part.Opaque opaque -> 0;
+                };
+            }
+        }
+        characters += characters(tools);
+        for (ToolAddition addition : toolAdditions) {
+            characters += characters(addition.tools());
+        }
+        if (outputSchemaJson != null) {
+            characters += outputSchemaJson.length();
+        }
+        return (characters + CHARACTERS_PER_TOKEN - 1) / CHARACTERS_PER_TOKEN;
+    }
+
+    private static long characters(List<ToolSpec> tools) {
+        long characters = 0;
+        for (ToolSpec tool : tools) {
+            characters += tool.name().length() + tool.description().length()
+                    + tool.inputSchemaJson().length();
+        }
+        return characters;
     }
 
     private static void checkAdditions(

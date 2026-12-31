@@ -59,6 +59,7 @@ public final class GraphRun<S extends Record> {
     private final Map<String, List<Decision>> childDecisions;
     private final boolean allowChangedAgent;
     private final AtomicInteger stepCount;
+    private final BranchSlots branchSlots;
 
     private GraphRun(
             GraphDefinition<S> graph,
@@ -72,6 +73,7 @@ public final class GraphRun<S extends Record> {
         this.childDecisions = new ConcurrentHashMap<>(childDecisions);
         this.allowChangedAgent = allowChangedAgent;
         this.stepCount = new AtomicInteger(steps.size());
+        this.branchSlots = new BranchSlots(graph.maxParallelBranches());
     }
 
     /** Runs the graph on the current thread. */
@@ -541,9 +543,14 @@ public final class GraphRun<S extends Record> {
     private Visit<S> runBranches(
             String path, GraphNode.Parallel<S> node, StepState step, S state)
             throws InterruptedException {
+        // Only branches have a path with a slash in it.
+        boolean inBranch = path.contains("/");
+        if (inBranch) {
+            branchSlots.leave();
+        }
         List<FutureTask<Flow<S>>> tasks = new ArrayList<>();
         for (String branch : node.branches()) {
-            FutureTask<Flow<S>> task = new FutureTask<>(() -> runFlow(
+            FutureTask<Flow<S>> task = new FutureTask<>(() -> runBranch(
                     path + "/" + branch, branch, state, List.of(step.callId())));
             Thread.ofVirtual().name("langbraid-branch-" + branch).start(task);
             tasks.add(task);
@@ -552,19 +559,25 @@ public final class GraphRun<S extends Record> {
         List<String> ends = new ArrayList<>();
         List<PendingDecision> pending = new ArrayList<>();
         RuntimeException failure = null;
-        for (int i = 0; i < tasks.size(); i++) {
-            try {
-                switch (await(tasks.get(i))) {
-                    case Flow.Ended<S> ended -> {
-                        results.put(node.branches().get(i), ended.state());
-                        ends.addAll(ended.lastSteps());
+        try {
+            for (int i = 0; i < tasks.size(); i++) {
+                try {
+                    switch (await(tasks.get(i))) {
+                        case Flow.Ended<S> ended -> {
+                            results.put(node.branches().get(i), ended.state());
+                            ends.addAll(ended.lastSteps());
+                        }
+                        case Flow.Waiting<S> waiting -> pending.addAll(waiting.pending());
                     }
-                    case Flow.Waiting<S> waiting -> pending.addAll(waiting.pending());
+                } catch (RuntimeException e) {
+                    run.control().checkStopped();
+                    // Let the other branches finish, so that the journal has their results.
+                    failure = failure == null ? e : failure;
                 }
-            } catch (RuntimeException e) {
-                run.control().checkStopped();
-                // Let the other branches finish, so that the journal has their results.
-                failure = failure == null ? e : failure;
+            }
+        } finally {
+            if (inBranch) {
+                branchSlots.enterAgain();
             }
         }
         if (failure != null) {
@@ -581,6 +594,19 @@ public final class GraphRun<S extends Record> {
             throw stepFailed(step.callId(), node.name(), e);
         }
         return finishStep(step, node, joined, ends);
+    }
+
+    private Flow<S> runBranch(String path, String branch, S state, List<String> causes)
+            throws InterruptedException {
+        Interruptible.run(run.cancellation(), () -> {
+            branchSlots.enter();
+            return null;
+        });
+        try {
+            return runFlow(path, branch, state, causes);
+        } finally {
+            branchSlots.leave();
+        }
     }
 
     private Flow<S> await(FutureTask<Flow<S>> task) throws InterruptedException {

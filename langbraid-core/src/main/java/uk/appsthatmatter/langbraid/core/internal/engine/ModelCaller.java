@@ -7,23 +7,16 @@ import java.time.Duration;
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
-import uk.appsthatmatter.langbraid.core.message.Message;
-import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
-import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.observe.ModelCallObservation;
-import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Calls the model through the interceptors, streams its output and retries failures. */
 final class ModelCaller {
-
-    /** Characters per token, to estimate a request's input before sending it. */
-    private static final int CHARACTERS_PER_TOKEN = 4;
 
     private final AgentDefinition<?> agent;
     private final RunScope run;
@@ -96,7 +89,7 @@ final class ModelCaller {
         // An interceptor may be calling the model again after rejecting its first answer.
         output.discard();
         sent.request = request.equals(original) ? null : request;
-        sent.estimatedInput = estimateInputTokens(request);
+        sent.estimatedInput = request.estimatedInputTokens();
         sent.maxOutput = request.maxOutputTokens();
         try {
             if (agent.model() instanceof FallbackModel fallback) {
@@ -165,46 +158,22 @@ final class ModelCaller {
         }
     }
 
-    /** About four characters a token: enough to reserve a call's cost before it is made. */
-    static long estimateInputTokens(ChatRequest request) {
-        long characters = request.instructions() == null ? 0 : request.instructions().length();
-        for (Message message : request.messages()) {
-            for (Part part : message.parts()) {
-                characters += switch (part) {
-                    case Part.Text text -> text.text().length();
-                    case Part.Reasoning reasoning -> reasoning.text().length();
-                    case Part.ToolCall toolCall ->
-                            toolCall.name().length() + toolCall.argumentsJson().length();
-                    case Part.ToolResult result -> result.content().length();
-                    case Part.Opaque opaque -> 0;
-                };
-            }
-        }
-        characters += characters(request.tools());
-        for (ToolAddition addition : request.toolAdditions()) {
-            characters += characters(addition.tools());
-        }
-        if (request.outputSchemaJson() != null) {
-            characters += request.outputSchemaJson().length();
-        }
-        return (characters + CHARACTERS_PER_TOKEN - 1) / CHARACTERS_PER_TOKEN;
-    }
-
-    private static long characters(List<ToolSpec> tools) {
-        long characters = 0;
-        for (ToolSpec tool : tools) {
-            characters += tool.name().length() + tool.description().length()
-                    + tool.inputSchemaJson().length();
-        }
-        return characters;
-    }
-
-    /** Waits as long as the retry policy says, or longer if the provider asked for that. */
-    private void waitAfter(int attempt, ModelException failure) throws InterruptedException {
+    /**
+     * Waits as long as the retry policy says, or longer if the provider asked for that.
+     *
+     * @throws ModelException the failure itself, if the provider asked for a wait and the run
+     *     doesn't have enough time left to try again after it
+     */
+    private void waitAfter(int attempt, ModelException failure)
+            throws ModelException, InterruptedException {
         Duration policy = agent.retryPolicy().delayAfter(attempt);
         Duration delay = failure.retryAfter()
                 .filter(asked -> asked.compareTo(policy) > 0)
                 .orElse(policy);
+        if (failure.retryAfter().isPresent()
+                && delay.compareTo(run.control().remainingTime()) >= 0) {
+            throw failure;
+        }
         Interruptible.run(run.cancellation(), () -> {
             Thread.sleep(delay);
             return null;

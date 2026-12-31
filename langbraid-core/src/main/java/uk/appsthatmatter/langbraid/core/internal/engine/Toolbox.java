@@ -30,6 +30,7 @@ final class Toolbox {
         }
         agent.output().tool(agent.prompts()).ifPresent(specs::add);
         ToolNames.check(specs);
+        agent.toolGuards().check(tools, true);
         for (String required : agent.approvalRequired()) {
             if (!tools.containsKey(required)) {
                 throw new IllegalArgumentException(
