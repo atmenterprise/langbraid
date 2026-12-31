@@ -4,29 +4,53 @@
 package uk.appsthatmatter.langbraid.anthropic.internal;
 
 import com.anthropic.client.AnthropicClient;
+import com.anthropic.models.messages.MessageCountTokensParams;
 import com.anthropic.models.messages.MessageCreateParams;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 
-/** One call to Claude: build the request, stream the response and convert the result. */
+/** One call to Claude: build the request, send it and convert the result. */
 public final class ClaudeCall {
 
     private ClaudeCall() {}
 
     public static ChatResponse run(AnthropicClient client, RequestSettings settings,
             ChatRequest request, Consumer<ChatDelta> onDelta) throws ModelException {
-        MessageCreateParams params;
+        MessageCreateParams params = build(() -> RequestMapper.params(settings, request));
+        return send(() ->
+                ResponseMapper.response(InterruptibleStream.run(client, params, onDelta)));
+    }
+
+    /** Counts the input tokens of the request that {@link #run} would send. */
+    public static long countTokens(AnthropicClient client, RequestSettings settings,
+            ChatRequest request) throws ModelException {
+        MessageCountTokensParams params =
+                build(() -> RequestMapper.countParams(settings, request));
+        return send(() -> InterruptibleCall.run(
+                () -> client.messages().countTokens(params).inputTokens()));
+    }
+
+    /** Something that waits for Claude. */
+    private interface Waiting<T> {
+        T get() throws InterruptedException;
+    }
+
+    private static <T> T build(Supplier<T> params) throws ModelException {
         try {
-            params = RequestMapper.params(settings, request);
+            return params.get();
         } catch (IllegalArgumentException e) {
             throw new ModelException("Cannot send this request to Claude: " + e.getMessage(),
                     false, e);
         }
+    }
+
+    private static <T> T send(Waiting<T> call) throws ModelException {
         try {
-            return ResponseMapper.response(InterruptibleStream.run(client, params, onDelta));
+            return call.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ModelException("Interrupted while waiting for Claude", false, e);

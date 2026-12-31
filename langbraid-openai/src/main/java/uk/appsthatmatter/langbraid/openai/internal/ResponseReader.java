@@ -61,12 +61,18 @@ final class ResponseReader {
             parts.add(part);
             refused |= isRefusal(item);
         }
-        JsonNode usage = last.path("usage");
         return new ChatResponse(
                 new Message(Message.Role.ASSISTANT, parts),
                 stopReason(parts, refused),
-                new Usage(usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong()),
+                usage(last.path("usage")),
                 last.path("model").asText());
+    }
+
+    /** OpenAI counts cached tokens as part of the input, as LangBraid does. */
+    private static Usage usage(JsonNode usage) {
+        JsonNode input = usage.path("input_tokens_details");
+        return new Usage(usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong(),
+                input.path("cached_tokens").asLong(), input.path("cache_write_tokens").asLong());
     }
 
     private static final String SUMMARY_SEPARATOR = "\n\n";
