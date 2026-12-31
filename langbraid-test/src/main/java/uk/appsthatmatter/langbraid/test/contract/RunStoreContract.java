@@ -38,14 +38,25 @@ import uk.appsthatmatter.langbraid.core.agent.GraphBuilder;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.conversation.Conversation;
+import uk.appsthatmatter.langbraid.core.conversation.ConversationBusyException;
+import uk.appsthatmatter.langbraid.core.conversation.ConversationTurn;
+import uk.appsthatmatter.langbraid.core.conversation.Conversations;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
+import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
+import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
@@ -417,6 +428,165 @@ public abstract class RunStoreContract {
             crashes++;
         }
         assertTrue(crashes > 10, "Too few crash points: " + crashes);
+    }
+
+    /**
+     * Holds a conversation of several turns and crashes at every append in turn. A new process
+     * continues it, and the model must be sent exactly what it would have been without a crash.
+     */
+    @ParameterizedTest(name = "crash {0}")
+    @EnumSource(CrashingStore.When.class)
+    @Timeout(180)
+    void continuesAConversationInAnotherProcess(CrashingStore.When when) {
+        List<Message> uncrashed = null;
+        for (int crashAt = -1; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            ConversationId conversation = ConversationId.random();
+            String at = "crash at append " + crashAt + " " + when;
+            RunId last = null;
+            List<ChatRequest> requests = new CopyOnWriteArrayList<>();
+            for (int turn = 0; turn < TURNS; turn++) {
+                last = converse(store, conversation, turn, effects, requests, at);
+            }
+            List<Message> sent = requests.getLast().messages();
+            if (uncrashed == null) {
+                uncrashed = sent;
+                assertEquals(TURNS * 4 - 1, sent.size());
+            }
+            assertEquals(uncrashed, sent, at);
+            assertEquals(TURNS, effects.keys("upsert").size(), at);
+            assertEquals(Set.of("owner at acme"), effects.workedFor(), at);
+            Conversation read = new Conversations(store).read(conversation).orElseThrow();
+            assertEquals(TURNS, read.turns().stream()
+                    .filter(ConversationTurn::started).count(), at);
+            assertEquals(last, read.turns().getLast().run(), at);
+            assertTrue(read.belongsTo("owner", "acme"), at);
+            RunResult<String> result =
+                    conversationAgent(store, effects, requests).resume(last);
+            assertEquals(CACHED.plus(CACHED), result.usage(), at + ": usage is per turn");
+            if (crashAt >= 0 && !store.crashed()) {
+                assertTrue(crashAt > TURNS * 8, "Too few crash points: " + crashAt);
+                break;
+            }
+        }
+    }
+
+    private static final int TURNS = 3;
+
+    /** Takes one turn to its end, in new processes if one crashes, and returns its run. */
+    private static RunId converse(CrashingStore store, ConversationId conversation, int turn,
+            Effects effects, List<ChatRequest> requests, String at) {
+        RunOptions options = OWNER.withConversation(conversation);
+        for (int restarts = 0; restarts < 3; restarts++) {
+            Agent<String> agent = conversationAgent(store.process(), effects, requests);
+            try {
+                RunResult<String> result;
+                if (startedTurns(store, conversation) > turn) {
+                    RunId run = new Conversations(store).read(conversation).orElseThrow()
+                            .turns().getLast().run();
+                    if (!store.read(run).getLast().endsRun()) {
+                        assertEquals(run, assertThrows(ConversationBusyException.class,
+                                () -> agent.run("Too soon", options), at).run(), at);
+                    }
+                    result = agent.resume(run, List.of(), APPROVER);
+                } else {
+                    result = agent.run("Turn " + turn, options);
+                }
+                while (result instanceof RunResult.AwaitingDecision<String> waiting) {
+                    result = agent.resume(waiting.run(), waiting.pending().stream()
+                            .map(pending -> pending.approve("tester")).toList(), APPROVER);
+                }
+                assertEquals(ANSWER, ((RunResult.Completed<String>) result).output(), at);
+                return result.run();
+            } catch (CrashingStore.Crash crash) {
+                store.restart();
+            }
+        }
+        throw new AssertionError("The turn did not complete after a crash");
+    }
+
+    private static long startedTurns(RunStore store, ConversationId conversation) {
+        return new Conversations(store).read(conversation).stream()
+                .flatMap(read -> read.turns().stream())
+                .filter(ConversationTurn::started)
+                .count();
+    }
+
+    /** In every turn, thinks, upserts once that is approved, and answers. */
+    private static Agent<String> conversationAgent(
+            RunStore store, Effects effects, List<ChatRequest> requests) {
+        ProviderData signature = new ProviderData("test", "{\"signature\":\"s\"}");
+        List<ScriptedReply> replies = new ArrayList<>();
+        for (int turn = 0; turn < TURNS; turn++) {
+            replies.add(ScriptedReply.message(StopReason.TOOL_CALLS,
+                    new Part.Reasoning("Thinking", signature),
+                    ScriptedReply.toolCall("call" + turn, "upsert", "{\"id\":\"1\"}"))
+                    .withUsage(CACHED));
+            replies.add(ScriptedReply.text(ANSWER).withUsage(CACHED));
+        }
+        return Agent.builder("crash-test")
+                .model(ScriptedModel.byTurn(replies.toArray(ScriptedReply[]::new)))
+                .interceptModel((request, context, next) -> {
+                    requests.add(request);
+                    return next.proceed(request);
+                })
+                .tools(effects.tool("upsert", ToolEffect.IDEMPOTENT))
+                .requireApproval("upsert")
+                .store(store)
+                .build();
+    }
+
+    /** Turns started together, first in a new conversation and then in one with a turn. */
+    @Test
+    void letsOneOfTheTurnsStartedTogetherWin() throws Exception {
+        RunStore store = store();
+        int starters = 6;
+        ConversationId conversation = ConversationId.random();
+        for (int round = 1; round <= 4; round++) {
+            CyclicBarrier ready = new CyclicBarrier(starters);
+            CountDownLatch lost = new CountDownLatch(starters - 1);
+            List<ChatRequest> requests = new CopyOnWriteArrayList<>();
+            // The winner answers once the others have lost, so none can come after it.
+            ScriptedReply answer = (request, onDelta) -> {
+                requests.add(request);
+                try {
+                    lost.await();
+                } catch (InterruptedException e) {
+                    throw new ModelException("interrupted", false, e);
+                }
+                return ScriptedReply.text(ANSWER).respond(request, onDelta);
+            };
+            Agent<String> agent = Agent.builder("crash-test")
+                    .model(ScriptedModel.byTurn(answer, answer, answer, answer))
+                    .store(store).build();
+            List<Object> outcomes = new CopyOnWriteArrayList<>();
+            List<Thread> threads = new ArrayList<>();
+            for (int i = 0; i < starters; i++) {
+                threads.add(Thread.ofVirtual().start(() -> {
+                    try {
+                        ready.await();
+                        outcomes.add(agent.run("Go", OWNER.withConversation(conversation)));
+                    } catch (ConflictException e) {
+                        outcomes.add(e);
+                        lost.countDown();
+                    } catch (Exception e) {
+                        outcomes.add(e);
+                    }
+                }));
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            assertEquals(1, outcomes.stream()
+                    .filter(RunResult.Completed.class::isInstance).count(), outcomes::toString);
+            assertEquals(starters - 1, outcomes.stream()
+                    .filter(ConflictException.class::isInstance).count(), outcomes::toString);
+            assertEquals(1, requests.size());
+            assertEquals(round * 2 - 1, requests.getFirst().messages().size(),
+                    "only the winners' turns");
+        }
+        assertEquals(4, startedTurns(store, conversation));
     }
 
     private static final int ROUNDS = 2;

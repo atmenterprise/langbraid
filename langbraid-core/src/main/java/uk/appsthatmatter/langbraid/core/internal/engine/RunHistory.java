@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
@@ -15,6 +16,7 @@ import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.Usage;
@@ -30,6 +32,9 @@ final class RunHistory {
     private final Map<String, ToolCallState> byCallId = new HashMap<>();
     private JournalEvent.RunStarted started;
     private String fingerprint;
+    /** The model of the latest call, and of the first answered since the agent last changed. */
+    private ModelInfo called;
+    private ModelInfo firstAnswered;
     private long size;
     private int lastCallNumber;
     private int modelCalls;
@@ -61,6 +66,10 @@ final class RunHistory {
      * @throws IllegalArgumentException if it is not an agent's
      */
     static RunHistory of(RunStore store, RunId id, List<JournalEntry> journal) {
+        if (journal.getFirst().endsRun()) {
+            throw new IllegalArgumentException("Run " + id + " never started. Its conversation"
+                    + " has gone on without it.");
+        }
         if (!(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
             throw new IllegalArgumentException("Run " + id + " is not an agent's run");
         }
@@ -80,7 +89,12 @@ final class RunHistory {
                 fingerprint = e.fingerprint();
                 messages.add(e.input());
             }
-            case JournalEvent.RunResumed e -> fingerprint = e.fingerprint();
+            case JournalEvent.RunResumed e -> {
+                fingerprint = e.fingerprint();
+                if (e.changedTo() != null) {
+                    firstAnswered = null;
+                }
+            }
             case JournalEvent.MessageAdded e -> {
                 messages.add(e.message());
                 List<String> requested = turn.values().stream().map(ToolCallState::callId).toList();
@@ -88,9 +102,13 @@ final class RunHistory {
                 turn.clear();
                 response = null;
             }
-            case JournalEvent.ModelCallStarted e -> count(e.callId());
+            case JournalEvent.ModelCallStarted e -> {
+                count(e.callId());
+                called = new ModelInfo(e.provider(), e.model(), Set.of());
+            }
             case JournalEvent.ModelAttemptStarted e -> modelCalls++;
             case JournalEvent.ModelCallFinished e -> {
+                firstAnswered = firstAnswered == null ? called : firstAnswered;
                 messages.add(e.response().message());
                 usage = usage.plus(e.response().usage());
                 if (e.cost() != null) {
@@ -172,6 +190,14 @@ final class RunHistory {
     /** The agent's fingerprint when the run last started or resumed. */
     String fingerprint() {
         return fingerprint;
+    }
+
+    /**
+     * The model that the run's own responses were asked of, or null if there are none since the
+     * agent last changed.
+     */
+    ModelInfo model() {
+        return firstAnswered;
     }
 
     List<Message> messages() {

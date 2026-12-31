@@ -26,6 +26,10 @@ public sealed interface JournalEvent {
      * @param parentRunId the calling run, or null. The same applies to {@code parentCallId}.
      * @param user who the run works for, or null. The same applies to {@code tenant}. Neither is
      *     stored when null, as in journals written before 0.1.2.
+     * @param conversationId the conversation that the run is a turn of, or null. Not stored when
+     *     null.
+     * @param previousRunId the completed turn that this one continues from, whose messages come
+     *     before this run's own, or null. Not stored when null.
      */
     record RunStarted(
             String agentName,
@@ -38,14 +42,26 @@ public sealed interface JournalEvent {
             int maxOutputTokens,
             Message input,
             @JsonInclude(JsonInclude.Include.NON_NULL) String user,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String tenant)
+            @JsonInclude(JsonInclude.Include.NON_NULL) String tenant,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String conversationId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String previousRunId)
             implements JournalEvent {}
 
     /** Tool results or a repair request joined the conversation. */
     record MessageAdded(Message message) implements JournalEvent {}
 
+    /**
+     * @param messageCount how many of the run's own messages were sent
+     * @param earlierMessageCount how many messages of earlier turns were sent before them, or
+     *     null if there were none. Not stored when null.
+     */
     record ModelCallStarted(
-            String callId, List<String> causedBy, String provider, String model, int messageCount)
+            String callId,
+            List<String> causedBy,
+            String provider,
+            String model,
+            int messageCount,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer earlierMessageCount)
             implements JournalEvent {}
 
     /** @param changedRequest what was sent if an interceptor changed it, otherwise null */

@@ -46,6 +46,14 @@
           "type": "string",
           "description": "The customer or organisation the run works for. It is kept like the user."
         },
+        "conversationId": {
+          "type": "string",
+          "description": "The conversation that the run is a turn of. Absent if it isn't in one."
+        },
+        "previousRunId": {
+          "type": "string",
+          "description": "The completed turn that this one continues from. Its messages, and those of the turns before it, were sent before this run's own. Absent for the first turn, and if no earlier turn completed."
+        },
         "agent": {
           "type": "object",
           "required": [
@@ -500,7 +508,12 @@
                   "messageCount": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation. An attempt with a changedRequest sent that instead."
+                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation. If the run continues from an earlier turn, those of the earlier turns came first. An attempt with a changedRequest sent that instead."
+                  },
+                  "earlierMessageCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many messages of earlier turns were sent before the run's own. Reasoning and tool calls in them can have been left out. Absent if there were none."
                   },
                   "maxOutputTokens": {
                     "type": "integer",
@@ -1011,7 +1024,7 @@
     },
     "conversation": {
       "type": "object",
-      "description": "Instructions, tools and messages. In a run, the first two are fixed and messages are only ever appended.",
+      "description": "Instructions, tools and messages. Only the run's own, without those of earlier turns. In a run, the first two are fixed and messages are only ever appended.",
       "required": [
         "instructions",
         "tools",
@@ -1050,6 +1063,11 @@
             }
           },
           "description": "Tools added during the conversation, in order. Left out if there were none."
+        },
+        "earlierMessageCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Only in a changedRequest that leaves out the messages of earlier turns: how many were sent before these."
         },
         "messages": {
           "type": "array",

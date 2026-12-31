@@ -85,12 +85,18 @@ public final class Agent<T> {
         return run(input, RunOptions.defaults().withEvents(onEvent));
     }
 
-    /** Runs the agent with extra settings. */
+    /**
+     * Runs the agent with extra settings.
+     *
+     * @throws ConflictException if the store already has a run with the chosen ID, or the
+     *     conversation can't take the turn. See {@link RunOptions#withConversation}.
+     * @throws AgentException if the run fails
+     */
     public RunResult<T> run(String input, RunOptions options) {
         Objects.requireNonNull(input, "input");
         return AgentRun.start(definition, input, options.runId(),
-                new Identity(options.user(), options.tenant()), options.onEvent(),
-                options.cancellation());
+                new Identity(options.user(), options.tenant()), options.conversation(),
+                options.onEvent(), options.cancellation());
     }
 
     /**
@@ -120,6 +126,9 @@ public final class Agent<T> {
      * <p>If two processes resume the same run, the second to write to the journal gets a
      * {@link ConflictException} and stops. Don't resume a run that is still running. Resuming a
      * run that has finished returns its result again, or throws if it failed.
+     *
+     * <p>A turn of a conversation ends as cancelled if the options' cancellation is already
+     * cancelled, even if it waits for decisions, so that the conversation can go on without it.
      *
      * @param decisions decisions about some or all of the pending calls. The run pauses again
      *     if any are left.

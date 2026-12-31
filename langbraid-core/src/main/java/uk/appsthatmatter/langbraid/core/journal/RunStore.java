@@ -61,6 +61,9 @@ public interface RunStore {
      * run started must be kept until that run has finished too, even if it has finished itself:
      * without its journal, resuming the other run would start it again and repeat its effects.
      *
+     * <p>The run of a conversation's turn must only be deleted with the rest of the conversation:
+     * later turns need it, and fail without it.
+     *
      * <p>Only this journal is deleted. Whatever else refers to the run, such as the entries that
      * {@code langbraid-server} keeps for the runs it starts, then sees a run that never started,
      * and may start it again.

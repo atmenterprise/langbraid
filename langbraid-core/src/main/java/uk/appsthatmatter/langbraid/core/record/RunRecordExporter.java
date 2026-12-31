@@ -26,7 +26,8 @@ public final class RunRecordExporter {
     /** @throws IllegalArgumentException if the store doesn't have the run */
     public RunRecord export(RunId run, Redaction redaction) {
         List<JournalEntry> journal = store.read(run);
-        if (journal.isEmpty()) {
+        // A turn that was given up before it started has only an end.
+        if (journal.isEmpty() || journal.getFirst().endsRun()) {
             throw new IllegalArgumentException("Unknown run " + run);
         }
         RunRecordWriter writer = new RunRecordWriter(run, new ValueCapture(redaction));

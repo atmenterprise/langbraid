@@ -50,9 +50,9 @@ class JournalCodecTest {
         return List.of(
                 new JournalEvent.RunStarted(
                         "a", "sha256:0", null, null, "Be brief", List.of(tool), null, 9, input,
-                        "ana", "acme"),
+                        "ana", "acme", "c", "q"),
                 new JournalEvent.MessageAdded(results),
-                new JournalEvent.ModelCallStarted("r/1", List.of("r/0"), "test", "m", 1),
+                new JournalEvent.ModelCallStarted("r/1", List.of("r/0"), "test", "m", 1, 4),
                 new JournalEvent.ModelAttemptStarted("r/1",
                         new ChatRequest("Be brief", List.of(input), List.of(tool), "{}", 9)),
                 new JournalEvent.ModelAttemptFailed("r/1", "busy"),
@@ -119,7 +119,7 @@ class JournalCodecTest {
     @Test
     void storesNothingAboutTheUserUnlessItIsKnown() {
         JournalEvent run = new JournalEvent.RunStarted("a", "sha256:0", null, null, "", List.of(),
-                null, 9, Message.user("Hi"), null, null);
+                null, 9, Message.user("Hi"), null, null, null, null);
         JournalEvent graph = new JournalEvent.GraphStarted(
                 "g", "sha256:2", null, null, "{}", null, null);
 
@@ -131,9 +131,22 @@ class JournalCodecTest {
                 + "\"parentCallId\":null,\"stateJson\":\"{}\"}", storedGraph.dataJson());
         assertFalse(storedRun.dataJson().contains("\"user\":"), storedRun.dataJson());
         assertFalse(storedRun.dataJson().contains("\"tenant\":"), storedRun.dataJson());
+        assertFalse(storedRun.dataJson().contains("conversation"), storedRun.dataJson());
+        assertFalse(storedRun.dataJson().contains("previous"), storedRun.dataJson());
         assertTrue(storedRun.dataJson().contains("\"parentRunId\":null"), storedRun.dataJson());
         assertEquals(run, JournalCodec.decode(storedRun));
         assertEquals(graph, JournalCodec.decode(storedGraph));
+    }
+
+    /** Exactly what 0.1.1 wrote, for a run without a conversation. */
+    @Test
+    void storesNoEarlierMessagesOutsideAConversation() {
+        JournalEvent call =
+                new JournalEvent.ModelCallStarted("r/1", List.of(), "test", "m", 1, null);
+        JournalEntry stored = JournalCodec.encode(0, Instant.EPOCH, call);
+        assertEquals("{\"callId\":\"r/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"m\","
+                + "\"messageCount\":1}", stored.dataJson());
+        assertEquals(call, JournalCodec.decode(stored));
     }
 
     @Test

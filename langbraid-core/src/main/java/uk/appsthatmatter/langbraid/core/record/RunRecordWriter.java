@@ -37,6 +37,7 @@ final class RunRecordWriter {
     private static final String ARGUMENTS = "arguments";
     private static final String INPUT = "input";
     private static final String STEP = "step";
+    private static final String EARLIER_MESSAGES = "earlierMessageCount";
 
     private final ValueCapture values;
     private final ConversationWriter conversations;
@@ -121,6 +122,12 @@ final class RunRecordWriter {
             run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
         }
         identify(e.user(), e.tenant());
+        if (e.conversationId() != null) {
+            run.put("conversationId", e.conversationId());
+        }
+        if (e.previousRunId() != null) {
+            run.put("previousRunId", e.previousRunId());
+        }
         run.putObject("agent").put("name", e.agentName()).put("fingerprint", e.fingerprint());
         run.put(STATUS, RUNNING).put("startedAt", at.toString());
     }
@@ -189,6 +196,9 @@ final class RunRecordWriter {
         ObjectNode request = call.putObject("request")
                 .put("messageCount", e.messageCount())
                 .put("maxOutputTokens", maxOutputTokens);
+        if (e.earlierMessageCount() != null) {
+            request.put(EARLIER_MESSAGES, e.earlierMessageCount());
+        }
         if (outputSchema != null) {
             request.set("outputSchema", Json.parse(outputSchema));
         }
@@ -208,9 +218,14 @@ final class RunRecordWriter {
             attempt.set("changedRequest", conversations.write(changed));
         } else if (changedTo != null) {
             // The run resumed with a changed agent, so the record's instructions weren't sent.
-            int count = operation(e.callId()).path("request").path("messageCount").asInt();
-            attempt.set("changedRequest", conversations.write(
-                    changedTo.instructions(), changedTo.tools(), messages.subList(0, count)));
+            JsonNode request = operation(e.callId()).path("request");
+            int count = request.path("messageCount").asInt();
+            ObjectNode sent = conversations.write(
+                    changedTo.instructions(), changedTo.tools(), messages.subList(0, count));
+            if (request.has(EARLIER_MESSAGES)) {
+                sent.set(EARLIER_MESSAGES, request.get(EARLIER_MESSAGES));
+            }
+            attempt.set("changedRequest", sent);
         }
     }
 
@@ -384,11 +399,12 @@ final class RunRecordWriter {
         }
         String modelOutcome = e.status() == RunStatus.FAILED ? FAILED : CANCELLED;
         operations.values().stream()
-                .filter(RunRecordWriter::isRunningOperation)
+                .filter(operation -> isRunningOperation(operation)
+                        || operation.path(STATUS).asText().equals(AWAITING_DECISION))
                 .forEach(operation -> endUnfinished(operation, at, modelOutcome));
     }
 
-    /** Describes a call that was still in progress when the run ended. */
+    /** Describes a call that was still in progress, or waiting, when the run ended. */
     private static void endUnfinished(ObjectNode operation, Instant at, String modelOutcome) {
         operation.put(ENDED_AT, at.toString());
         if (operation.path("type").asText().equals("model_call")) {
