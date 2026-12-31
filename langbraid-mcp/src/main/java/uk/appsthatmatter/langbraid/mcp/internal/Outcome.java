@@ -9,16 +9,21 @@ import io.modelcontextprotocol.modern.client.McpResponseLostException;
 import io.modelcontextprotocol.modern.client.McpTimeoutException;
 import io.modelcontextprotocol.modern.client.transport.McpHttpStatusException;
 import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpTransportException;
 import io.modelcontextprotocol.spec.McpTransportSessionNotFoundException;
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 /** What a failed request says about the request, and about the connection it was sent on. */
 enum Outcome {
 
     /** The server answered with an error. The connection works. */
     ANSWERED,
+
+    /** The client couldn't make the request, and trying again at once wouldn't help. */
+    NOT_TRIED,
 
     /** The server never acted on the request, because it couldn't be reached. */
     NOT_SENT,
@@ -31,6 +36,9 @@ enum Outcome {
 
     /** The answer was lost, or the server failed. It may have acted on the request. */
     UNKNOWN;
+
+    private static final Pattern REFUSAL = Pattern.compile("(Received unexpected status code: "
+            + "|Bad Request\\. Status code:|Server Not Found\\. Status code:)4\\d\\d\\b");
 
     /** Reads the failure and its causes. Anything not recognised is {@link #UNKNOWN}. */
     static Outcome of(Throwable failure) {
@@ -48,10 +56,12 @@ enum Outcome {
     private static Outcome recognise(Throwable failure) {
         return switch (failure) {
             case Authorization.RedactedException redacted -> redacted.outcome();
+            case NotSentException unsent -> unsent.outcome();
             case McpResponseLostException lost -> UNKNOWN;
             case McpTimeoutException timeout -> TIMED_OUT;
             // A gateway's or a crashing server's answer doesn't say what happened behind it.
             case McpHttpStatusException status -> status.statusCode() >= 500 ? UNKNOWN : ANSWERED;
+            case McpTransportException status when isRefusal(status.getMessage()) -> ANSWERED;
             case McpException error -> ANSWERED;
             case McpError error -> ANSWERED;
             case McpHttpClientTransportAuthorizationException refused -> ANSWERED;
@@ -65,6 +75,11 @@ enum Outcome {
                     when "The transport is closed".equals(closed.getMessage()) -> NOT_SENT;
             default -> null;
         };
+    }
+
+    /** The SDK's standard client gives an HTTP status only in the message. */
+    private static boolean isRefusal(String message) {
+        return message != null && REFUSAL.matcher(message).lookingAt();
     }
 
     /** Whether the server certainly didn't act, so that any request can be sent again. */

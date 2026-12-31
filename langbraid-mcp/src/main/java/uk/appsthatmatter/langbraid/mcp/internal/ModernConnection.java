@@ -116,7 +116,8 @@ public final class ModernConnection implements McpConnection {
 
     @Override
     public CallResult call(String tool, Map<String, Object> arguments, Map<String, Object> meta) {
-        McpSyncClient.ToolSpec call = client.tool(tool).arguments(arguments).callTimeout(timeout);
+        McpSyncClient.ToolSpec call =
+                client.tool(definition(tool)).arguments(arguments).callTimeout(timeout);
         McpSchema.CallToolResult result = (meta.isEmpty() ? call : call.meta(meta)).call();
         List<String> parts = new ArrayList<>();
         for (McpSchema.Content content : result.content()) {
@@ -125,6 +126,25 @@ public final class ModernConnection implements McpConnection {
                     : "[" + content.type() + " content]");
         }
         return new CallResult(String.join("\n", parts), Boolean.TRUE.equals(result.isError()));
+    }
+
+    /**
+     * The SDK needs a tool's definition to call it. It would look for it itself, but then a
+     * failure to list the tools couldn't be told from a failed call.
+     */
+    private McpSchema.Tool definition(String name) {
+        List<McpSchema.Tool> tools;
+        try {
+            tools = client.listTools().callTimeout(timeout).list().tools();
+        } catch (RuntimeException e) {
+            Outcome outcome = Outcome.of(e);
+            throw new NotSentException("The tools couldn't be listed before the call: "
+                    + e.getMessage(), e,
+                    outcome != Outcome.ANSWERED && outcome != Outcome.NOT_TRIED);
+        }
+        return tools.stream().filter(tool -> tool.name().equals(name)).findFirst()
+                .orElseThrow(() -> new NotSentException(
+                        "The server no longer has a tool named " + name, null, false));
     }
 
     /** Lists one page of tools, since this revision has no ping and discovery may be cached. */
@@ -144,7 +164,7 @@ public final class ModernConnection implements McpConnection {
         int pages = 0;
         do {
             StandardConnection.checkPages(pages++);
-            McpSchema.ListPromptsResult page = 
+            McpSchema.ListPromptsResult page =
                     client.prompts().cursor(cursor).callTimeout(timeout).list();
             for (McpSchema.Prompt prompt : page.prompts()) {
                 prompts.add(new ListedPrompt(prompt.name(), prompt.description(),
@@ -154,7 +174,7 @@ public final class ModernConnection implements McpConnection {
                                         Boolean.TRUE.equals(argument.required())))
                                 .toList()));
             }
-            cursor = page.nextCursor();
+            cursor = StandardConnection.next(cursor, page.nextCursor());
         } while (cursor != null);
         return prompts;
     }
@@ -169,7 +189,7 @@ public final class ModernConnection implements McpConnection {
 
     @Override
     public Text getPrompt(String name, Map<String, String> arguments) {
-        List<McpSchema.PromptMessage> messages = 
+        List<McpSchema.PromptMessage> messages =
                 client.prompt(name).arguments(arguments).callTimeout(timeout).get().messages();
         TextParts parts = new TextParts();
         for (McpSchema.PromptMessage message : messages) {

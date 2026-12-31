@@ -104,7 +104,7 @@ public final class StandardConnection implements McpConnection {
             for (McpSchema.Tool tool : page.tools()) {
                 tools.add(new ListedTool(tool.name(), tool.description(), tool.inputSchema()));
             }
-            cursor = page.nextCursor();
+            cursor = next(cursor, page.nextCursor());
         } while (cursor != null);
         return tools;
     }
@@ -132,6 +132,13 @@ public final class StandardConnection implements McpConnection {
         }
     }
 
+    /** Some servers end a list with an empty cursor, or the same one, instead of none. */
+    static String next(String cursor, String following) {
+        return following == null || following.isEmpty() || following.equals(cursor)
+                ? null
+                : following;
+    }
+
     @Override
     public void ping() {
         try {
@@ -157,7 +164,7 @@ public final class StandardConnection implements McpConnection {
                                         Boolean.TRUE.equals(argument.required())))
                                 .toList()));
             }
-            cursor = page.nextCursor();
+            cursor = next(cursor, page.nextCursor());
         } while (cursor != null);
         return prompts;
     }

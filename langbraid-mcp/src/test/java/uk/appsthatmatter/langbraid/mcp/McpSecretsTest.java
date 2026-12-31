@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static uk.appsthatmatter.langbraid.mcp.LocalMcpServer.MODERN;
 import static uk.appsthatmatter.langbraid.mcp.LocalMcpServer.STANDARD;
@@ -185,6 +186,69 @@ class McpSecretsTest {
                 IllegalStateException.class, () -> mcp.tools("local"));
         assertTrue(e.getMessage().contains("HTTP 400 (invalid_client)"), e.getMessage());
         assertHidden(e);
+    }
+
+    @Test
+    void aTokenEndpointThatStallsDoesNotHoldRunsUp() {
+        LocalMcpServer server = server(STANDARD);
+        server.tokenStalls = true;
+        McpServers mcp = build(to(server).oauth("local", client(server))
+                .timeout(Duration.ofSeconds(1)));
+        IllegalStateException e = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertThrows(IllegalStateException.class, () -> mcp.tools("local")));
+        assertTrue(e.getMessage().contains("can't be reached"), e.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {MODERN, STANDARD})
+    void aCallWithoutATokenWasNotSent(String revision) throws Exception {
+        LocalMcpServer server = server(revision);
+        server.tokenSeconds = 1;
+        McpServers mcp = build(to(server).oauth("local", client(server)));
+        Tool act = mcp.tools("local").getFirst();
+        server.tokenStatus = 503;
+        Thread.sleep(1100);
+        RuntimeException expired = assertThrows(
+                RuntimeException.class, () -> act.call("{}", null));
+        assertTrue(expired.getMessage().contains("token endpoint"), expired.getMessage());
+        assertFalse(expired.getMessage().contains("isn't known"), expired.getMessage());
+
+        server.tokenStatus = 200;
+        server.tokenSeconds = 3600;
+        act.call("{}", null);
+        server.accepted.removeIf(header -> header.startsWith("Bearer"));
+        server.tokenStatus = 503;
+        RuntimeException refused = assertThrows(
+                RuntimeException.class, () -> act.call("{}", null));
+        assertFalse(refused.getMessage().contains("isn't known"), refused.getMessage());
+        assertEquals(1, server.calls.size());
+    }
+
+    @Test
+    void agentsOfAUserCanHaveTheirOwnClients() throws Exception {
+        LocalMcpServer server = server(STANDARD);
+        McpServers mcp = build(to(server).oauth("local",
+                run -> OAuthClient.of(server.tokenUri(), run.agentName(), SECRET)));
+        for (int i = 0; i < 3; i++) {
+            mcp.tools("local", run("acme", "ana", "reader"));
+            mcp.tools("local", run("acme", "ana", "writer"));
+        }
+        assertEquals(2, server.tokenRequests.size());
+        assertEquals(2, server.connections());
+    }
+
+    /** Only what may be secret in an address is taken out of what the server sends. */
+    @Test
+    void anAddressCanNameTools() throws Exception {
+        LocalMcpServer server = server(STANDARD);
+        server.tools.add("get_code_context_exa");
+        server.resourceText = "s3cr3tKey1 and 2025-11-25";
+        McpServers mcp = build(McpServers.builder().http("local", URI.create(server.uri()
+                + "?tools=get_code_context_exa&v=2025-11-25&api_key=s3cr3tKey1"))
+                .allow("local", "get_code_context_exa").allowResources("local", "docs://a"));
+        assertEquals("get_code_context_exa",
+                mcp.tools("local").getFirst().spec().name());
+        assertEquals("[redacted] and 2025-11-25", mcp.resource("local", "docs://a"));
     }
 
     @ParameterizedTest

@@ -38,6 +38,8 @@ It is sent with every request to that server and nowhere else: redirects are not
 
 The parts of a header such as `Custom env="production", token="..."` are replaced too, wherever they appear. In doubt, a part counts as a secret. A part is left alone if it has fewer than 8 characters, or if it has fewer than 16, looks like an ordinary word, and its name doesn't suggest a secret. So the word `production` stays in the server's results and schemas. If a tool's schema had to be changed, a warning is logged.
 
+A secret in the query of a server's address is hidden in the same way: a value of 8 or more characters if its name suggests a secret, such as `api_key`, and otherwise one of 16 or more that doesn't look like words. Errors never show the query.
+
 A whole credential that is only a short word or number, such as `Bearer dev`, is replaced in results, but not in field names or in what the MCP SDK logs, since the protocol may use the same word. Don't use such credentials outside development.
 
 ## Credentials for each tenant
@@ -123,6 +125,8 @@ A lost connection or an expired session is opened again when the server is next 
 - A call that certainly never reached the tool is sent again.
 - A call whose answer was lost is sent again once if the tool is rated `READ_ONLY` or `IDEMPOTENT`. For any other tool, the model is told that it isn't known whether the call took effect. The run doesn't pause for that.
 - A call that timed out is never sent again.
+
+A call to an `IDEMPOTENT` tool has the field `uk.appsthatmatter.langbraid/idempotency-key` in its `_meta`, with the same value when the call is sent again. Give a tool that rating only if the server uses that value, or if the same call has no further effect anyway.
 
 A run keeps the tools it started with. If the server's list changes, runs that start later see the new one, with `toolProvider`.
 

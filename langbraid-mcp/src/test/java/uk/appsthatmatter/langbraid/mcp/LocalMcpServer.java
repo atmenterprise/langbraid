@@ -58,6 +58,12 @@ final class LocalMcpServer implements AutoCloseable {
     volatile boolean echoesInSchema;
     volatile boolean acceptsNewTokens = true;
     volatile long callMillis;
+    /** Refuses calls with this status, before they take effect. */
+    volatile int refusal;
+    volatile boolean endsListsWithAnEmptyCursor;
+    /** Sends only the headers of an answer to a request for a token. */
+    volatile boolean tokenStalls;
+    final List<JsonNode> metas = new CopyOnWriteArrayList<>();
     volatile int tokenStatus = 200;
     volatile long tokenSeconds = 3600;
     volatile long tokenMillis;
@@ -129,6 +135,12 @@ final class LocalMcpServer implements AutoCloseable {
             String sent = exchange.getRequestHeaders().getFirst("Authorization");
             tokenRequests.add(new TokenRequest(sent, form));
             pause(tokenMillis);
+            if (tokenStalls) {
+                exchange.sendResponseHeaders(200, 100);
+                exchange.getResponseBody().flush();
+                pause(30_000);
+                return;
+            }
             if (tokenStatus != 200) {
                 reply(exchange, tokenStatus, JSON.writeValueAsString(Map.of(
                         "error", "invalid_client", "error_description", "You sent " + sent
@@ -191,6 +203,11 @@ final class LocalMcpServer implements AutoCloseable {
             exchange.getResponseHeaders().set("Mcp-Session-Id", session);
         }
         if (name.equals("tools/call")) {
+            metas.add(message.at("/params/_meta"));
+            if (refusal != 0) {
+                reply(exchange, refusal, "{\"error\":\"No\"}");
+                return;
+            }
             calls.add(message.at("/params/name").asText() + " for " + sent);
             pause(callMillis);
             if (drops.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
@@ -219,7 +236,7 @@ final class LocalMcpServer implements AutoCloseable {
             case "initialize" -> modern ? null : Map.of(
                     "protocolVersion", STANDARD, "capabilities", capabilities,
                     "serverInfo", Map.of("name", "local", "version", "1"));
-            case "tools/list" -> cacheable(Map.of("tools", listed(sent)));
+            case "tools/list" -> page(Map.of("tools", listed(sent)));
             case "tools/call" -> Map.of("content", List.of(Map.of("type", "text", "text",
                     message.at("/params/name").asText() + " for " + sent)));
             case "resources/read" -> cacheable(Map.of("contents", List.of(
@@ -228,7 +245,7 @@ final class LocalMcpServer implements AutoCloseable {
                                     "blob", "AAAA")
                             : Map.of("uri", message.at("/params/uri").asText(),
                                     "text", resourceText))));
-            case "prompts/list" -> cacheable(Map.of("prompts", List.of(Map.of(
+            case "prompts/list" -> page(Map.of("prompts", List.of(Map.of(
                     "name", "review", "description", "Reviews code", "arguments", List.of(
                             Map.of("name", "language", "description", "Which language",
                                     "required", true))))));
@@ -249,6 +266,14 @@ final class LocalMcpServer implements AutoCloseable {
                                 Map.of(sent, Map.of("type", "string")))
                         : Map.of("type", "object"))));
         return result;
+    }
+
+    private Map<String, Object> page(Map<String, Object> result) {
+        Map<String, Object> page = cacheable(result);
+        if (endsListsWithAnEmptyCursor) {
+            page.put("nextCursor", "");
+        }
+        return page;
     }
 
     private static Map<String, Object> cacheable(Map<String, Object> result) {

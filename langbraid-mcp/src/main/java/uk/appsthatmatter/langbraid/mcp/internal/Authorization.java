@@ -36,16 +36,19 @@ public final class Authorization {
 
     /** Shorter secrets are only replaced as whole words, so that other text stays intact. */
     private static final int DISTINCTIVE = 16;
+    /** Shorter parts of a header or address are too likely to appear in other text. */
+    private static final int SHORTEST = 8;
     /** The name and value of a parameter, as in {@code Token token="<value>"}. */
     private static final Pattern PARAMETER =
             // From the start of a name only, or a long header would take very long.
-            Pattern.compile("(?<![^\",\\s=])([^\",\\s=]*+)\\s*+=\\s*+\"?([^\",\\s=]{8,})");
+            Pattern.compile("(?<![^\",\\s=])([^\",\\s=]*+)\\s*+=\\s*+\"?([^\",\\s=]{"
+                    + SHORTEST + ",})");
     /** Parameters with such names hold secrets, even if the value looks like a word. */
     private static final Pattern SECRET_NAME = Pattern.compile(
             "(?i).*(token|key|secret|pass|pwd|auth|cred|sig|response|code|jwt|session).*");
-    /** Ordinary words. Letters in mixed case are more likely to be encoded. */
-    private static final Pattern WORDS = Pattern.compile(
-            "([A-Z]?[a-z]+|[A-Z]+)([-_.:/]([A-Z]?[a-z]+|[A-Z]+))*");
+    /** Ordinary words, or a date. Letters in mixed case are more likely to be encoded. */
+    private static final Pattern WORDS = Pattern.compile("\\d{4}-\\d\\d-\\d\\d|"
+            + "([A-Z]?[a-z]+|[A-Z]+)([-_.:/]([A-Z]?[a-z]+|[A-Z]+))*");
 
     private final String value;
     /** Where the header comes from if it changes, or null. */
@@ -69,21 +72,33 @@ public final class Authorization {
         this.secrets = longestFirst(found);
     }
 
-    /** The long parts of the query, since short ones are likely to be ordinary words. */
+    /**
+     * The parts of the query that look secret or whose names do, as in a header. Others, such as
+     * {@code tools=search_tickets}, may be needed in what the server sends.
+     */
     private static Set<String> secretsIn(URI address) {
         Set<String> found = new LinkedHashSet<>();
-        for (String part : new String[] {address.getRawQuery(), address.getRawUserInfo()}) {
-            if (part == null) {
-                continue;
-            }
-            found.add(part);
-            for (String parameter : part.split("[&:]")) {
-                String raw = parameter.substring(parameter.indexOf('=') + 1);
-                found.add(raw);
-                found.add(decoded(raw));
+        String query = address.getRawQuery();
+        if (query != null) {
+            for (String parameter : query.split("&")) {
+                int equals = parameter.indexOf('=');
+                String name = equals < 0 ? "" : parameter.substring(0, equals);
+                String raw = parameter.substring(equals + 1);
+                String value = decoded(raw);
+                if (SECRET_NAME.matcher(name).matches()
+                        || value.length() >= DISTINCTIVE && !WORDS.matcher(value).matches()) {
+                    found.add(raw);
+                    found.add(value);
+                }
             }
         }
-        found.removeIf(secret -> secret.length() < DISTINCTIVE);
+        if (address.getRawUserInfo() != null) {
+            String password = address.getRawUserInfo()
+                    .substring(address.getRawUserInfo().indexOf(':') + 1);
+            found.add(password);
+            found.add(decoded(password));
+        }
+        found.removeIf(secret -> secret.length() < SHORTEST);
         return found;
     }
 

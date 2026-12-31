@@ -6,11 +6,11 @@ package uk.appsthatmatter.langbraid.mcp.internal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -21,6 +21,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
@@ -177,14 +181,9 @@ final class AccessTokens {
                 .map(field -> form(field.getKey()) + "=" + form(field.getValue()))
                 .collect(Collectors.joining("&"));
         try {
-            HttpResponse<InputStream> response = http.send(
-                    request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),
-                    HttpResponse.BodyHandlers.ofInputStream());
-            byte[] bytes;
-            try (InputStream in = response.body()) {
-                bytes = in.readNBytes(LARGEST_ANSWER);
-            }
-            JsonNode answer = read(bytes);
+            HttpResponse<byte[]> response = send(
+                    request.POST(HttpRequest.BodyPublishers.ofString(body)).build());
+            JsonNode answer = read(response.body());
             if (response.statusCode() != 200) {
                 String error = answer.path("error").asText();
                 throw failure("answered HTTP " + response.statusCode()
@@ -200,6 +199,24 @@ final class AccessTokens {
         }
     }
 
+    /** The request's own timeout ends with the headers, so this one covers the body too. */
+    private HttpResponse<byte[]> send(HttpRequest request)
+            throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<byte[]>> sent =
+                http.sendAsync(request, headers -> new BoundedBody(LARGEST_ANSWER));
+        try {
+            return sent.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof IOException failure
+                    ? failure
+                    : new IOException(e.getCause());
+        } catch (TimeoutException e) {
+            throw new HttpTimeoutException("No answer in time");
+        } finally {
+            sent.cancel(true);
+        }
+    }
+
     private static JsonNode read(byte[] bytes) {
         try {
             JsonNode answer = JSON.readTree(bytes);
@@ -210,9 +227,10 @@ final class AccessTokens {
         }
     }
 
-    private IllegalStateException failure(String what) {
-        return new IllegalStateException(
-                "The token endpoint " + Addresses.shown(settings.tokenEndpoint()) + " " + what);
+    /** Without a token, the request that needs it is never sent. */
+    private NotSentException failure(String what) {
+        return new NotSentException("The token endpoint "
+                + Addresses.shown(settings.tokenEndpoint()) + " " + what, null, false);
     }
 
     private String basic() {

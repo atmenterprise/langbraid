@@ -647,7 +647,12 @@ public final class McpServers implements AutoCloseable {
         /**
          * Allows a tool and gives it the application's rating, for example
          * {@link ToolEffect#READ_ONLY} for a tool known only to read. The rating decides
-         * whether the tool runs again when a run resumes after a crash.
+         * whether the tool runs again when a run resumes after a crash, and whether a call is
+         * sent again if its answer was lost.
+         *
+         * <p>Rate a tool {@link ToolEffect#IDEMPOTENT} only if the same call has no further
+         * effect. The server gets the same value in the call's {@code _meta} each time, as
+         * {@code uk.appsthatmatter.langbraid/idempotency-key}.
          */
         public Builder rate(String server, String tool, ToolEffect effect) {
             allowed(server).tools.put(Objects.requireNonNull(tool, "tool"),

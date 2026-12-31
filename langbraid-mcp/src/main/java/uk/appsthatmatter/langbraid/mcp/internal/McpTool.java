@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.mcp.internal;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
@@ -18,6 +19,9 @@ public final class McpTool implements Tool {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<Map<String, Object>> ARGUMENTS = new TypeReference<>() { };
+
+    /** Lets a server recognise a call that is sent again. MCP has no field of its own for it. */
+    private static final String IDEMPOTENCY_KEY = "uk.appsthatmatter.langbraid/idempotency-key";
 
     private final String server;
     private final String name;
@@ -47,7 +51,7 @@ public final class McpTool implements Tool {
     @Override
     public ToolOutput call(String argumentsJson, ToolContext context) throws Exception {
         Map<String, Object> arguments = JSON.readValue(argumentsJson, ARGUMENTS);
-        Map<String, Object> fields = meta();
+        Map<String, Object> fields = meta(context);
         McpConnection.CallResult result = connections.use(server, context,
                 spec.effect() != ToolEffect.SIDE_EFFECT, "the call to " + spec.name(),
                 connection -> connection.call(name, arguments, fields));
@@ -55,9 +59,16 @@ public final class McpTool implements Tool {
     }
 
     /** Asked on the calling thread, where the tool call's span is current. */
-    private Map<String, Object> meta() {
-        Map<String, ?> fields = meta.get();
-        return fields == null ? Map.of() : Map.copyOf(fields);
+    private Map<String, Object> meta(ToolContext context) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (spec.effect() == ToolEffect.IDEMPOTENT && context != null) {
+            fields.put(IDEMPOTENCY_KEY, context.idempotencyKey());
+        }
+        Map<String, ?> given = meta.get();
+        if (given != null) {
+            fields.putAll(given);
+        }
+        return Map.copyOf(fields);
     }
 
     @Override

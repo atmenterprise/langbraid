@@ -20,7 +20,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
@@ -42,6 +44,7 @@ public final class ConnectionPool implements AutoCloseable {
     /** How many users' latest credentials are remembered, to notice when one is replaced. */
     private static final int REMEMBERED = 10_000;
     private static final int LONGEST_MESSAGE = 2_000;
+    private static final Duration LONGEST_CHECK = Duration.ofSeconds(10);
     private static final Duration LONGEST_TOKEN_WAIT = Duration.ofSeconds(30);
 
     /**
@@ -133,6 +136,11 @@ public final class ConnectionPool implements AutoCloseable {
                     + ", so it isn't known whether it took effect. Check before trying again. ("
                     + message + ")", failure);
         }
+        if (outcome == Outcome.SESSION_LOST) {
+            // The SDK reports HTTP 400 in the same way, and doesn't pass on what the server said.
+            return new IllegalStateException("MCP server " + server + " refused " + what
+                    + " with HTTP 400 or 404, also in a new session", failure);
+        }
         return Objects.equals(message, failure.getMessage())
                 ? failure
                 : new IllegalStateException(message, failure);
@@ -151,7 +159,7 @@ public final class ConnectionPool implements AutoCloseable {
         Key key = new Key(server, endpoint.isHttp() && run != null ? run.tenant() : null,
                 hash(credential.identity()));
         Holder holder = endpoint.credentials().perRun()
-                ? new Holder(server, run.tenant(), run.user())
+                ? new Holder(server, run.tenant(), run.user(), run.agentName())
                 : null;
         while (true) {
             Link link;
@@ -321,7 +329,7 @@ public final class ConnectionPool implements AutoCloseable {
     private boolean check(Link link, CompletableFuture<Boolean> ready) {
         boolean works = false;
         try {
-            link.connection.ping();
+            ping(link.connection);
             works = true;
         } catch (RuntimeException e) {
             if (Thread.currentThread().isInterrupted()) {
@@ -338,6 +346,28 @@ public final class ConnectionPool implements AutoCloseable {
             ready.complete(works);
         }
         return works;
+    }
+
+    /**
+     * Pings with a short timeout of its own, since the SDK doesn't notice at once that a server's
+     * process has ended.
+     */
+    private void ping(McpConnection connection) {
+        FutureTask<Void> ping = new FutureTask<>(connection::ping, null);
+        Thread thread = Thread.ofVirtual().name("langbraid-mcp-check").start(ping);
+        try {
+            ping.get(shorter(limits.timeout(), LONGEST_CHECK).toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            thread.interrupt();
+            throw interrupted();
+        } catch (TimeoutException e) {
+            thread.interrupt();
+            throw new IllegalStateException("The server didn't answer a check", e);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException failure
+                    ? failure
+                    : new IllegalStateException(e.getCause());
+        }
     }
 
     /** Waits for another thread that connects or checks. */
@@ -360,7 +390,7 @@ public final class ConnectionPool implements AutoCloseable {
 
     private void failed(Link link, Outcome outcome) {
         switch (outcome) {
-            case ANSWERED -> { }
+            case ANSWERED, NOT_TRIED -> { }
             case SESSION_LOST -> discard(link);
             case NOT_SENT, TIMED_OUT, UNKNOWN -> suspect(link);
         }
@@ -526,7 +556,8 @@ public final class ConnectionPool implements AutoCloseable {
         }
     }
 
-    private record Holder(String server, String tenant, String user) {}
+    /** Whose credential it is, as far as an application is likely to tell runs apart. */
+    private record Holder(String server, String tenant, String user, String agent) {}
 
     /** A server as one tenant with one credential sees it. Guarded by the lock. */
     private static final class Entry {

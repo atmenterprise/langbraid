@@ -35,7 +35,11 @@ final class McpTestRuns {
     }
 
     static ToolContext run(String tenant, String user) {
-        return new Call(RunId.random(), "test", new Cancellation(), tenant, user);
+        return run(tenant, user, "test");
+    }
+
+    static ToolContext run(String tenant, String user, String agent) {
+        return new Call(RunId.random(), agent, new Cancellation(), tenant, user);
     }
 
     static void eventually(String what, BooleanSupplier condition) throws InterruptedException {
