@@ -3,6 +3,7 @@
 
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -10,10 +11,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
+import uk.appsthatmatter.langbraid.core.run.Usage;
 
 /** Converts between journal events and stored entries. */
 public final class JournalCodec {
@@ -48,8 +53,11 @@ public final class JournalCodec {
     private static final Map<Class<?>, String> NAMES = TYPES.entrySet().stream()
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));
 
-    private static final ObjectMapper MAPPER =
-            JsonMapper.builder().addMixIn(Part.class, PartTypes.class).build();
+    private static final ObjectMapper MAPPER = JsonMapper.builder()
+            .addMixIn(Part.class, PartTypes.class)
+            .addMixIn(Usage.class, UsageFields.class)
+            .addMixIn(ChatRequest.class, ChatRequestFields.class)
+            .build();
 
     /** Adds type names to message parts without annotating the public API. */
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
@@ -61,6 +69,26 @@ public final class JournalCodec {
         @JsonSubTypes.Type(value = Part.Opaque.class, name = "opaque")
     })
     private interface PartTypes {}
+
+    /**
+     * Leaves out what 0.1.1 didn't write unless it is used, because 0.1.1 can't read an entry
+     * with a field it doesn't know.
+     */
+    private interface UsageFields {
+
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+        long cacheReadInputTokens();
+
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+        long cacheWriteInputTokens();
+    }
+
+    /** Like {@link UsageFields}. */
+    private interface ChatRequestFields {
+
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        List<ToolAddition> toolAdditions();
+    }
 
     private JournalCodec() {}
 

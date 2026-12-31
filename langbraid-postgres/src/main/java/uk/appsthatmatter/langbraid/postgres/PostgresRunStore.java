@@ -86,9 +86,15 @@ public final class PostgresRunStore implements RunStore {
 
     /** Creates the table if it doesn't exist yet. */
     public void createTableIfMissing() {
-        try (Connection connection = dataSource.getConnection();
-                Statement statement = connection.createStatement()) {
-            statement.execute(createTableSql());
+        try (Connection connection = dataSource.getConnection()) {
+            // Pools can hand out connections that don't commit by themselves.
+            boolean autoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(true);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(createTableSql());
+            } finally {
+                connection.setAutoCommit(autoCommit);
+            }
         } catch (SQLException e) {
             throw new RunStoreException("Cannot create table " + table, e);
         }

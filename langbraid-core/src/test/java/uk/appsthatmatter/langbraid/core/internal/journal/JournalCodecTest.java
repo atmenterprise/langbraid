@@ -164,6 +164,27 @@ class JournalCodecTest {
                 JournalCodec.decode(finished));
     }
 
+    /** 0.1.1 can't read an entry with a field that it doesn't know. */
+    @Test
+    void storesExactlyWhat011DidWhenNothingNewIsUsed() {
+        JournalEvent finished = new JournalEvent.ModelCallFinished("r/1",
+                new ChatResponse(new Message(Message.Role.ASSISTANT, List.of()),
+                        StopReason.COMPLETE, new Usage(1, 2), "m"),
+                new JournalEvent.ModelCost("p", "m", "USD", new BigDecimal("3"),
+                        new BigDecimal("15"), new BigDecimal("0.5"), null, null));
+        JournalEvent attempt = new JournalEvent.ModelAttemptStarted("r/1",
+                new ChatRequest("Be brief", List.of(), List.of(), null, 9));
+
+        assertEquals("{\"callId\":\"r/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\","
+                + "\"parts\":[]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":1,"
+                + "\"outputTokens\":2},\"model\":\"m\"},\"cost\":{\"provider\":\"p\",\"model\":\"m\","
+                + "\"currency\":\"USD\",\"inputPerMillionTokens\":3,\"outputPerMillionTokens\":15,"
+                + "\"amount\":0.5}}", JournalCodec.encode(0, Instant.EPOCH, finished).dataJson());
+        assertEquals("{\"callId\":\"r/1\",\"changedRequest\":{\"instructions\":\"Be brief\","
+                + "\"messages\":[],\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":9}}",
+                JournalCodec.encode(0, Instant.EPOCH, attempt).dataJson());
+    }
+
     @Test
     void readsAndWritesToolsAddedToAChangedRequest() {
         JournalEntry old = new JournalEntry(0, Instant.EPOCH, 1, "model_attempt_started", """

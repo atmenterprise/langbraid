@@ -98,6 +98,7 @@ public sealed interface JournalEvent {
      * @param provider the model that answered, which may be a fallback
      * @param cacheReadPerMillionTokens the price of input read from a cache, or null if it cost
      *     the same as other input. The same applies to {@code cacheWritePerMillionTokens}.
+     *     Neither is stored when null.
      */
     record ModelCost(
             String provider,
@@ -106,8 +107,8 @@ public sealed interface JournalEvent {
             BigDecimal inputPerMillionTokens,
             BigDecimal outputPerMillionTokens,
             BigDecimal amount,
-            BigDecimal cacheReadPerMillionTokens,
-            BigDecimal cacheWritePerMillionTokens) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal cacheReadPerMillionTokens,
+            @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal cacheWritePerMillionTokens) {}
 
     record ToolRequested(String callId, String modelCallId, Part.ToolCall call, ToolEffect effect)
             implements JournalEvent {}

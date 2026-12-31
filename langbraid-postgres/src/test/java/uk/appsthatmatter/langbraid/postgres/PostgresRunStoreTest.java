@@ -84,6 +84,20 @@ class PostgresRunStoreTest extends RunStoreContract {
         assertEquals(List.of(), store.read(run));
     }
 
+    @Test
+    void createsItsTableThroughAConnectionWithoutAutoCommit() {
+        DataSource manual = (DataSource) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {DataSource.class},
+                (proxy, method, arguments) -> {
+                    Connection connection = dataSource.getConnection();
+                    connection.setAutoCommit(false);
+                    return connection;
+                });
+        String table = "langbraid_test.manual_journal";
+        new PostgresRunStore(manual, table).createTableIfMissing();
+        assertFalse(new PostgresRunStore(dataSource, table).exists(RunId.random()));
+    }
+
     /** Pools can hand out connections that don't commit by themselves. */
     @Test
     void deletesThroughAConnectionWithoutAutoCommit() {
