@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -14,7 +15,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.appsthatmatter.langbraid.core.content.ContentRef;
@@ -33,21 +33,22 @@ class PostgresContentStoreTest extends ContentStoreContract {
     private static final String TABLE = "langbraid_test.content";
 
     private static PostgreSQLContainer database;
-    private static PGSimpleDataSource dataSource;
+    /** Pooled, as in an application: opening a connection takes far longer than using one. */
+    private static HikariDataSource dataSource;
     private static PostgresContentStore store;
 
     @BeforeAll
     static void startDatabase() throws SQLException {
-        dataSource = new PGSimpleDataSource();
+        dataSource = new HikariDataSource();
         String url = System.getenv("LANGBRAID_POSTGRES_URL");
         if (url != null) {
-            dataSource.setUrl(url);
+            dataSource.setJdbcUrl(url);
         } else {
             assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "Docker is not running");
             database = new PostgreSQLContainer("postgres:17-alpine");
             database.start();
-            dataSource.setUrl(database.getJdbcUrl());
-            dataSource.setUser(database.getUsername());
+            dataSource.setJdbcUrl(database.getJdbcUrl());
+            dataSource.setUsername(database.getUsername());
             dataSource.setPassword(database.getPassword());
         }
         try (Connection connection = dataSource.getConnection()) {
@@ -60,6 +61,9 @@ class PostgresContentStoreTest extends ContentStoreContract {
 
     @AfterAll
     static void stopDatabase() {
+        if (dataSource != null) {
+            dataSource.close();
+        }
         if (database != null) {
             database.stop();
         }

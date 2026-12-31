@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -21,7 +22,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
@@ -38,21 +38,22 @@ class PostgresRunStoreTest extends RunStoreContract {
     private static PostgreSQLContainer database;
     private static final String TABLE = "langbraid_test.journal";
 
-    private static PGSimpleDataSource dataSource;
+    /** Pooled, as in an application: opening a connection takes far longer than using one. */
+    private static HikariDataSource dataSource;
     private static PostgresRunStore store;
 
     @BeforeAll
     static void startDatabase() {
-        dataSource = new PGSimpleDataSource();
+        dataSource = new HikariDataSource();
         String url = System.getenv("LANGBRAID_POSTGRES_URL");
         if (url != null) {
-            dataSource.setUrl(url);
+            dataSource.setJdbcUrl(url);
         } else {
             assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "Docker is not running");
             database = new PostgreSQLContainer("postgres:17-alpine");
             database.start();
-            dataSource.setUrl(database.getJdbcUrl());
-            dataSource.setUser(database.getUsername());
+            dataSource.setJdbcUrl(database.getJdbcUrl());
+            dataSource.setUsername(database.getUsername());
             dataSource.setPassword(database.getPassword());
         }
         store = new PostgresRunStore(dataSource, TABLE);
@@ -66,6 +67,9 @@ class PostgresRunStoreTest extends RunStoreContract {
 
     @AfterAll
     static void stopDatabase() {
+        if (dataSource != null) {
+            dataSource.close();
+        }
         if (database != null) {
             database.stop();
         }
@@ -163,7 +167,7 @@ class PostgresRunStoreTest extends RunStoreContract {
 
     @Test
     void refusesTableNamesThatArentPlainIdentifiers() {
-        PGSimpleDataSource unused = new PGSimpleDataSource();
+        HikariDataSource unused = new HikariDataSource();
         assertThrows(IllegalArgumentException.class,
                 () -> new PostgresRunStore(unused, "journal; drop table x"));
     }
