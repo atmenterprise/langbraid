@@ -3,6 +3,7 @@
 
 package uk.appsthatmatter.langbraid.core.prompt;
 
+import java.time.Duration;
 import java.util.Collection;
 
 /**
@@ -58,6 +59,18 @@ public interface Prompts {
     /** Must not include stack traces, or anything else the model shouldn't see. */
     default String toolFailed(String toolName, Exception failure) {
         return toolName + " failed: " + failure.getMessage();
+    }
+
+    /** Sent when a tool that is safe to repeat runs for longer than its timeout. */
+    default String toolTimedOut(String toolName, Duration timeout) {
+        return toolName + " did not finish within " + timeout.toMillis() + " ms and was stopped,"
+                + " so it may or may not have taken effect";
+    }
+
+    /** Sent instead of calling a tool that has failed too many times in a row. */
+    default String toolUnavailable(String toolName) {
+        return toolName + " was not called, because it has failed several times in a row."
+                + " Continue without it, or try again later.";
     }
 
     /** Sent when an agent called as a tool stops without an answer. */

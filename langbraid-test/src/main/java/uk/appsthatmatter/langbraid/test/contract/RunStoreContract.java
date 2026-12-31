@@ -63,6 +63,7 @@ import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 import uk.appsthatmatter.langbraid.test.ScriptedModel;
 import uk.appsthatmatter.langbraid.test.ScriptedReply;
@@ -709,7 +710,9 @@ public abstract class RunStoreContract {
                     List<Decision> decisions = new ArrayList<>();
                     for (PendingDecision pending : waiting.pending()) {
                         if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
-                            unknown++;
+                            assertTrue(wasStarted(store, pending.callId()),
+                                    pending + " never started, so its outcome is known");
+                            unknown += pending.toolName().equals("send") ? 1 : 0;
                             decisions.add(pending.reject("tester", "it may have been sent"));
                         } else {
                             decisions.add(pending.approve("tester"));
@@ -725,6 +728,15 @@ public abstract class RunStoreContract {
             }
         }
         throw new AssertionError("The run did not complete after a crash");
+    }
+
+    /** Whether the journal of the call's run says that the call started. */
+    private static boolean wasStarted(RunStore store, String callId) {
+        RunId run = new RunId(callId.substring(0, callId.lastIndexOf('/')));
+        return store.read(run).stream()
+                .filter(entry -> entry.type().equals("tool_started")
+                        || entry.type().equals("step_started"))
+                .anyMatch(entry -> Effects.data(entry).path("callId").asText().equals(callId));
     }
 
     /** The agents that the crash tests run. */
@@ -747,22 +759,36 @@ public abstract class RunStoreContract {
          * A graph, used as a tool, upserts and then sends, and sending needs approval. The
          * graph's run pauses, and the calling run pauses with it.
          */
-        NESTED_GRAPH;
+        NESTED_GRAPH,
+        /**
+         * Sending takes effect but doesn't return in time, so the run asks a person what
+         * happened without a crash.
+         */
+        TIMED_OUT,
+        /**
+         * A side-effect tool fails and its circuit breaker opens, so the next call to it is
+         * refused. That call never started, so nobody may be asked about it.
+         */
+        BREAKER_OPEN;
 
         Agent<String> agent(RunStore store, Effects effects) {
             return switch (this) {
                 case GROUPED_APPENDS -> groupedAgent(store, effects);
                 case NESTED -> nestedAgent(store, effects);
                 case NESTED_GRAPH -> nestedGraphAgent(store, effects);
+                case TIMED_OUT -> timedOutAgent(store, effects);
+                case BREAKER_OPEN -> breakerAgent(store, effects);
                 default -> RunStoreContract.agent(store, effects, this == WITH_APPROVAL);
             };
         }
 
         /** What the finished model calls used, however often the run was resumed. */
         Usage usage() {
-            return this == NESTED
-                    ? CACHED.plus(CACHED).plus(CACHED).plus(CACHED)
-                    : CACHED.plus(CACHED);
+            return switch (this) {
+                case NESTED -> CACHED.plus(CACHED).plus(CACHED).plus(CACHED);
+                case BREAKER_OPEN -> CACHED.plus(CACHED).plus(CACHED);
+                default -> CACHED.plus(CACHED);
+            };
         }
     }
 
@@ -822,6 +848,45 @@ public abstract class RunStoreContract {
                         ScriptedReply.text(ANSWER).withUsage(CACHED)))
                 .tools(effects.tool("lookup", ToolEffect.READ_ONLY), worker.asTool("Does the work"))
                 .store(store)
+                .build();
+    }
+
+    private static Agent<String> timedOutAgent(RunStore store, Effects effects) {
+        Tool send = Tools.of("send", "Does send", Item.class, ToolEffect.SIDE_EFFECT,
+                (item, context) -> {
+                    effects.record("send", context);
+                    new CountDownLatch(1).await();
+                    return "never";
+                });
+        return Agent.builder("crash-test")
+                .model(toolsThenAnswer())
+                .tools(effects.tool("lookup", ToolEffect.READ_ONLY),
+                        effects.tool("upsert", ToolEffect.IDEMPOTENT), send)
+                .toolPolicy("send", ToolPolicy.none().withTimeout(Duration.ofMillis(50)))
+                .store(store)
+                .build();
+    }
+
+    private static Agent<String> breakerAgent(RunStore store, Effects effects) {
+        Tool broken = Tools.of("broken", "Always fails", Item.class, ToolEffect.SIDE_EFFECT,
+                (item, context) -> {
+                    effects.record("broken", context);
+                    throw new IllegalStateException("broken");
+                });
+        ScriptedModel model = ScriptedModel.byTurn(
+                ScriptedReply.toolCalls(ScriptedReply.toolCall("x", "broken", "{\"id\":\"1\"}"))
+                        .withUsage(CACHED),
+                ScriptedReply.toolCalls(
+                        ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("b", "upsert", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("d", "broken", "{\"id\":\"1\"}"))
+                        .withUsage(CACHED),
+                ScriptedReply.text(ANSWER).withUsage(CACHED));
+        return agentBuilder(store, effects, model)
+                .tools(broken)
+                .toolPolicy("broken", ToolPolicy.none()
+                        .withCircuitBreaker(1, Duration.ofHours(1)))
                 .build();
     }
 

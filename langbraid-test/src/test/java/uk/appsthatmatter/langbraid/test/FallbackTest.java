@@ -28,9 +28,11 @@ import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.ModelLimiter;
 import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
+import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 
@@ -153,21 +155,88 @@ class FallbackTest {
                 () -> FallbackModel.of(unable, broken).countTokens(request));
     }
 
-    @Test
-    void aRetryWaitsForTheModelThatAskedForLongest() {
-        ScriptedReply busy = (request, onDelta) -> {
-            throw new ModelException("busy", true, Duration.ofSeconds(60), null);
+    private static ScriptedReply busy(Duration retryAfter) {
+        return (request, onDelta) -> {
+            throw new ModelException("busy", true, retryAfter, null);
         };
-        ScriptedModel first = ScriptedModel.of(busy);
-        ScriptedModel second = ScriptedModel.of(failure(true));
+    }
+
+    @Test
+    void aRetryWaitsOnlyForTheModelThatIsReadyFirst() {
         ChatRequest request =
                 new ChatRequest("", List.of(Message.user("Hi")), List.of(), null, 9);
+        ScriptedModel first = ScriptedModel.of(busy(Duration.ofSeconds(60)));
 
-        ModelException failed = assertThrows(ModelException.class,
-                () -> FallbackModel.of(first, second).chat(request, delta -> { }));
+        ModelException failed = assertThrows(ModelException.class, () -> FallbackModel.of(
+                first, ScriptedModel.of(busy(Duration.ofSeconds(5))))
+                .chat(request, delta -> { }));
+        Duration wait = failed.retryAfter().orElseThrow();
+        assertTrue(wait.compareTo(Duration.ofSeconds(5)) <= 0, wait::toString);
+        assertTrue(wait.compareTo(Duration.ofSeconds(1)) > 0, wait::toString);
 
+        failed = assertThrows(ModelException.class, () -> FallbackModel.of(
+                ScriptedModel.of(busy(Duration.ofSeconds(60))), ScriptedModel.of(failure(true)))
+                .chat(request, delta -> { }));
         assertEquals("scripted failure", failed.getMessage());
-        assertEquals(Duration.ofSeconds(60), failed.retryAfter().orElseThrow());
+        assertTrue(failed.retryAfter().isEmpty(), "the second didn't ask for a wait");
+    }
+
+    /** The first model asks for longer than the run may take, but the second can still answer. */
+    @Test
+    void aLongWaitOfOneModelDoesNotEndARunThatAnotherCanServe() {
+        ScriptedModel first = ScriptedModel.of(busy(Duration.ofHours(1)), text("too early"))
+                .withName("one", "first");
+        ScriptedModel second = ScriptedModel.of(busy(Duration.ofMillis(20)), text("Hello"))
+                .withName("two", "second");
+        Agent<String> agent = agent(FallbackModel.of(first, second));
+
+        RunResult<String> result = agent.run("Hi");
+
+        assertEquals("Hello", ((RunResult.Completed<String>) result).output());
+        assertEquals(1, first.requests().size());
+        JsonNode call = Spec.record(agent, result.run()).at("/operations/0");
+        assertEquals("two", call.get("provider").asText());
+        assertEquals("first", call.at("/fallbacks/1/from/model").asText());
+        assertTrue(call.at("/fallbacks/1/reason/value").asText().startsWith("Not called"));
+    }
+
+    /** The first model is broken, and the second is ready only after the quick retries. */
+    @Test
+    void theLastAttemptWaitsForAModelThatWillBeReady() {
+        ScriptedModel broken = ScriptedModel.of(failure(true), failure(true), failure(true));
+        ScriptedModel second = ScriptedModel.of(busy(Duration.ofMillis(300)), text("Hello"));
+        assertEquals("Hello", agent(FallbackModel.of(broken, second)).call("Hi"));
+        assertEquals(3, broken.requests().size());
+
+        // There is no time to wait, so the first model is tried again instead.
+        ScriptedModel recovers = ScriptedModel.of(failure(true), failure(true), text("Back"));
+        assertEquals("Back", agent(FallbackModel.of(
+                recovers, ScriptedModel.of(busy(Duration.ofHours(1))))).call("Hi"));
+    }
+
+    @Test
+    void aModelThatIsPassedOverIsNotCountedAsACall() {
+        ScriptedModel first = ScriptedModel.of(busy(Duration.ofHours(1)));
+        FallbackModel model = FallbackModel.of(first, ScriptedModel.byTurn(text("Hello")));
+        assertEquals("Hello", agent(model).call("Hi"));
+        Agent<String> oneCall = Agent.builder("a").model(model)
+                .limits(Limits.defaults().withMaxModelCalls(1)).build();
+        RunResult<String> result = oneCall.run("Hi");
+        assertEquals("Hello", ((RunResult.Completed<String>) result).output());
+        Spec.record(oneCall, result.run());
+    }
+
+    @Test
+    void passesOverALimitedModelWhoseProviderAskedAnotherAgentToWait() {
+        ModelLimiter limiter = ModelLimiter.builder().build();
+        Agent<String> other = Agent.builder("b").retryPolicy(RetryPolicy.none())
+                .model(limiter.limit(ScriptedModel.of(busy(Duration.ofHours(1))))).build();
+        assertThrows(AgentException.class, () -> other.run("Hi"));
+        ScriptedModel first = ScriptedModel.of(text("too early"));
+
+        assertEquals("Hello", agent(FallbackModel.of(
+                limiter.limit(first), ScriptedModel.of(text("Hello")))).call("Hi"));
+        assertEquals(List.of(), first.requests());
     }
 
     private interface Counter {

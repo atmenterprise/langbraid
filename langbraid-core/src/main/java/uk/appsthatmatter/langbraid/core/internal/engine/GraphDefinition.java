@@ -40,12 +40,14 @@ public final class GraphDefinition<S extends Record> {
     private final Map<String, GraphExit<S>> exits;
     private final Set<String> approvalRequired;
     private final int maxSteps;
+    private final int maxParallelBranches;
     private final Limits limits;
     private final RunObserver observer;
     private final RunStore store;
 
     /**
      * @param maxSteps the most steps a run may take, or 0 for no limit
+     * @param maxParallelBranches the most branches a run may run at once, or 0 for no limit
      * @throws IllegalArgumentException if the state type is not supported, or the graph is not
      *     valid
      */
@@ -57,6 +59,7 @@ public final class GraphDefinition<S extends Record> {
             Map<String, GraphExit<S>> exits,
             Set<String> approvalRequired,
             int maxSteps,
+            int maxParallelBranches,
             Limits limits,
             RunObserver observer,
             RunStore store) {
@@ -70,6 +73,7 @@ public final class GraphDefinition<S extends Record> {
         this.exits = Map.copyOf(exits);
         this.approvalRequired = Set.copyOf(approvalRequired);
         this.maxSteps = maxSteps;
+        this.maxParallelBranches = maxParallelBranches;
         this.limits = limits;
         this.observer = observer;
         this.store = store;
@@ -103,6 +107,11 @@ public final class GraphDefinition<S extends Record> {
 
     public int maxSteps() {
         return maxSteps;
+    }
+
+    /** The most branches a run may run at once, or 0 for no limit. */
+    int maxParallelBranches() {
+        return maxParallelBranches;
     }
 
     public Limits limits() {

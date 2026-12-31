@@ -12,6 +12,8 @@ import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
  *
  * @param call the call, with the arguments that a person may have replaced
  * @param tool the tool, or null if there is none with that name
+ * @param startedBefore whether the tool already started in an earlier segment of the run
  */
 record ToolRequest(
-        CallScope scope, String modelCallId, Part.ToolCall call, Tool tool, ToolEffect effect) {}
+        CallScope scope, String modelCallId, Part.ToolCall call, Tool tool, ToolEffect effect,
+        boolean startedBefore) {}

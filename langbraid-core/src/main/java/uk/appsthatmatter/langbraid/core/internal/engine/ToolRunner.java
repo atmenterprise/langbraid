@@ -3,13 +3,19 @@
 
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
@@ -19,16 +25,24 @@ import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.internal.schema.SchemaValidator;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
+import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.tool.FatalToolException;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
 /** Runs the tools that a model asked for, each on its own virtual thread. */
 final class ToolRunner {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ToolRunner.class);
+
     private final AgentDefinition<?> agent;
     private final RunScope run;
     private final List<String> toolNames;
     private final Map<String, List<PendingDecision>> waiting = new ConcurrentHashMap<>();
+    /** The arguments of side-effect calls that timed out, by call ID. */
+    private final Map<String, String> unknownOutcomes = new ConcurrentHashMap<>();
+    /** The calls whose tool this runner has started. */
+    private final Set<String> started = ConcurrentHashMap.newKeySet();
 
     ToolRunner(AgentDefinition<?> agent, RunScope run, List<String> toolNames) {
         this.agent = agent;
@@ -45,7 +59,17 @@ final class ToolRunner {
     }
 
     /**
-     * Returns the outputs in the order of the requests, with null for a call that is waiting.
+     * The side-effect calls that timed out, so that nobody knows whether they took effect, by
+     * call ID, with the arguments they started with. Their outputs are null, and a person must
+     * decide what happens to them.
+     */
+    Map<String, String> unknownOutcomes() {
+        return unknownOutcomes;
+    }
+
+    /**
+     * Returns the outputs in the order of the requests, with null for a call that is waiting for
+     * a decision.
      *
      * <p>If the run is stopped, running tools are interrupted but not waited for. The journal
      * then shows that they started and not how they ended.
@@ -109,6 +133,14 @@ final class ToolRunner {
                     ? ToolOutput.error(
                             agent.prompts().unknownTool(request.call().name(), toolNames))
                     : callTool(request);
+            if (unknownOutcomes.containsKey(callId)) {
+                // Whatever an interceptor made of it, only a person can say what happened.
+                output = null;
+                failure = new ToolTimedOut(
+                        request.call().name(), guard(request).policy().timeout());
+                run.control().checkStopped();
+                return null;
+            }
         } catch (NestedRunWaiting e) {
             // The call isn't finished: it continues when the run resumes.
             waiting.put(callId, e.pending());
@@ -144,6 +176,10 @@ final class ToolRunner {
         } catch (Exception e) {
             // An interrupted tool usually throws, which is not a failure of the tool.
             run.control().checkStopped();
+            if (e instanceof ToolTimedOut) {
+                return ToolOutput.error(agent.prompts().toolTimedOut(
+                        request.call().name(), guard(request).policy().timeout()));
+            }
             return ToolOutput.error(agent.prompts().toolFailed(request.call().name(), e));
         }
     }
@@ -161,12 +197,158 @@ final class ToolRunner {
         if (!call.argumentsJson().equals(request.call().argumentsJson())) {
             checkArguments(request, call);
         }
+        ToolGuard guard = guard(request);
+        CallScope scope = request.scope();
+        if (unknownOutcomes.containsKey(scope.callId())) {
+            // An interceptor is trying again, but the first try may have taken effect.
+            throw new ToolTimedOut(request.call().name(), guard.policy().timeout());
+        }
+        ToolOutput cached =
+                request.startedBefore() ? null : guard.cached(call.argumentsJson(), scope);
+        if (cached != null) {
+            started(request, call);
+            return cached;
+        }
+        ToolGuard.Start start = guard.start(request.startedBefore());
+        if (start == null) {
+            return refused(request);
+        }
+        try {
+            started(request, call);
+        } catch (RuntimeException | Error e) {
+            start.undecided();
+            start.ended();
+            throw e;
+        }
+        try {
+            ToolOutput output = guard.policy().timeout() == null
+                    ? callHere(request, call, start)
+                    : callInTime(request, call, start, guard.policy().timeout());
+            guard.keep(call.argumentsJson(), scope, output);
+            if (output == null) {
+                start.failed();
+            } else {
+                start.succeeded();
+            }
+            return output;
+        } catch (Exception | Error e) {
+            if (saysNothingAboutTheTool(e)) {
+                start.undecided();
+            } else {
+                start.failed();
+            }
+            throw e;
+        }
+    }
+
+    private ToolGuard guard(ToolRequest request) {
+        return agent.toolGuards().of(request.call().name());
+    }
+
+    private void started(ToolRequest request, Part.ToolCall call) {
         CallScope scope = request.scope();
         run.journal().append(new JournalEvent.ToolStarted(
                 scope.callId(), call.argumentsJson(), scope.idempotencyKey()));
+        started.add(scope.callId());
         run.events().toolStarted(
                 scope.callId(), request.modelCallId(), request.call().name());
-        return request.tool().call(call.argumentsJson(), scope);
+    }
+
+    /** The call isn't started, so the journal must not say that it was. */
+    private ToolOutput refused(ToolRequest request) {
+        if (started.contains(request.scope().callId())) {
+            // An interceptor tried again. The model must not be told that the tool never ran.
+            throw new IllegalStateException("it keeps failing, so it was not tried again");
+        }
+        return ToolOutput.error(agent.prompts().toolUnavailable(request.call().name()));
+    }
+
+    /** Whether a call ended for a reason other than its tool failing. */
+    private boolean saysNothingAboutTheTool(Throwable failure) {
+        return failure instanceof InvalidJsonException
+                || failure instanceof NestedRunWaiting
+                || run.control().isStopped();
+    }
+
+    private static ToolOutput callHere(
+            ToolRequest request, Part.ToolCall call, ToolGuard.Start start) throws Exception {
+        try {
+            return request.tool().call(call.argumentsJson(), request.scope());
+        } finally {
+            start.ended();
+        }
+    }
+
+    /**
+     * Runs the tool on another thread, so that this one can go on without it. A tool that ran out
+     * of time is interrupted but not waited for, and what it returns later is dropped.
+     */
+    private ToolOutput callInTime(
+            ToolRequest request, Part.ToolCall call, ToolGuard.Start start, Duration timeout)
+            throws Exception {
+        String callId = request.scope().callId();
+        Cancellation stop = new Cancellation();
+        CallScope scope = request.scope().stoppedBy(stop);
+        ToolCallObservation observed = run.toolObservation(callId);
+        FutureTask<ToolOutput> task = new FutureTask<>(() -> {
+            ToolCallObservation.Scope current = observed.makeCurrent();
+            try {
+                return request.tool().call(call.argumentsJson(), scope);
+            } finally {
+                current.close();
+            }
+        });
+        Cancellation.Registration stopsWithRun = run.cancellation().onCancel(stop::cancel);
+        Thread.ofVirtual().name("langbraid-timed-tool-" + request.call().name()).start(() -> {
+            try {
+                task.run();
+            } finally {
+                stopsWithRun.close();
+                start.ended();
+            }
+        });
+        try {
+            return result(task, timeout);
+        } catch (TimeoutException e) {
+            if (!task.cancel(true)) {
+                // It finished just in time, or threw this exception itself.
+                return result(task, timeout);
+            }
+            cancel(stop);
+            run.control().checkStopped();
+            if (request.effect() == ToolEffect.SIDE_EFFECT) {
+                unknownOutcomes.put(callId, call.argumentsJson());
+            }
+            throw new ToolTimedOut(request.call().name(), timeout);
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            cancel(stop);
+            throw e;
+        }
+    }
+
+    private static ToolOutput result(FutureTask<ToolOutput> task, Duration timeout)
+            throws Exception {
+        try {
+            return task.get(Nanos.of(timeout), TimeUnit.NANOSECONDS);
+        } catch (ExecutionException e) {
+            switch (e.getCause()) {
+                case Exception cause -> throw cause;
+                case Error cause -> throw cause;
+                default -> throw new IllegalStateException(e.getCause());
+            }
+        }
+    }
+
+    /** On another thread, because what the tool does to stop may be slow or fail. */
+    private static void cancel(Cancellation stop) {
+        Thread.ofVirtual().name("langbraid-tool-stop").start(() -> {
+            try {
+                stop.cancel();
+            } catch (RuntimeException e) {
+                LOG.warn("A tool that timed out failed to stop. The run continues.", e);
+            }
+        });
     }
 
     private static void checkArguments(ToolRequest request, Part.ToolCall call) {

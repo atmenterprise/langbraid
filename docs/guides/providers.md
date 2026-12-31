@@ -32,6 +32,8 @@ ChatModel model = FallbackModel.of(
 
 A failure after output has started ends the attempt instead, and the agent's `RetryPolicy` starts again with the first model. A permanent error, such as a bad request, is never passed to the next model. The fallback offers only the capabilities that every model has.
 
+If a provider asks for a wait, its model is passed over until then while another model is ready sooner. When every model fails, the next attempt waits only for the one that is ready first.
+
 The run record shows each move: the model left, the model tried next, and the error that was the reason. Each attempt sent to a fallback names its model, and the call's `provider` and `model` are those of the model that answered.
 
 ## Costs and cost limits

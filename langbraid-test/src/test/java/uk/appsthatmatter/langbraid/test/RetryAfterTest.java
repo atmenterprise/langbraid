@@ -5,16 +5,21 @@ package uk.appsthatmatter.langbraid.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static uk.appsthatmatter.langbraid.test.ScriptedReply.text;
+import static uk.appsthatmatter.langbraid.test.ScriptedReply.toolCall;
+import static uk.appsthatmatter.langbraid.test.ScriptedReply.toolCalls;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.run.AgentException;
 import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
@@ -38,13 +43,35 @@ class RetryAfterTest {
     }
 
     @Test
-    void theTimeLimitEndsTheWait() {
-        RunResult<String> result = agent(Duration.ZERO, Duration.ofSeconds(Long.MAX_VALUE))
+    void theTimeLimitEndsTheRetryPolicysWait() {
+        RunResult<String> result = agent(Duration.ofDays(1), null)
                 .limits(Limits.defaults().withMaxDuration(Duration.ofMillis(100)))
                 .build().run("Hi");
 
         assertEquals(Limit.DURATION,
                 assertInstanceOf(RunResult.LimitReached.class, result).limit());
+    }
+
+    @Test
+    void failsAtOnceIfTheProviderAsksForLongerThanTheRunHasLeft() {
+        for (Duration asked : List.of(
+                Duration.ofMinutes(11), Duration.ofSeconds(Long.MAX_VALUE))) {
+            AgentException e = assertThrows(AgentException.class,
+                    () -> agent(Duration.ZERO, asked).build().run("Hi"));
+            assertEquals("busy", assertInstanceOf(ModelException.class, e.getCause()).getMessage());
+        }
+    }
+
+    @Test
+    void aNestedRunAlsoCountsTheTimeOfTheRunThatCalledIt() {
+        Agent<String> inner = agent(Duration.ZERO, Duration.ofMinutes(5)).build();
+        Agent<String> outer = Agent.builder("outer")
+                .model(ScriptedModel.of(
+                        toolCalls(toolCall("1", "a", "{\"input\":\"x\"}")), text("Done")))
+                .tools(inner.asTool("Inner"))
+                .limits(Limits.defaults().withMaxDuration(Duration.ofMinutes(1)))
+                .build();
+        assertEquals("Done", outer.call("Hi"));
     }
 
     @Test

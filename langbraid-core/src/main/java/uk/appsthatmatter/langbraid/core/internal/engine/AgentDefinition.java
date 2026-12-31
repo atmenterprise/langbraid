@@ -36,6 +36,7 @@ public record AgentDefinition<T>(
         List<ModelInterceptor> modelInterceptors,
         List<ToolInterceptor> toolInterceptors,
         Set<String> approvalRequired,
+        ToolGuards toolGuards,
         RunObserver observer,
         RunStore store) {
 
