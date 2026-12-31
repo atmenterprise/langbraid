@@ -13,7 +13,8 @@ public interface Tool {
 
     /**
      * Runs the tool. An exception is reported to the model as an error, except for
-     * {@link FatalToolException}, which fails the run.
+     * {@link FatalToolException}, which fails the run, and of a side effect's
+     * {@link OutcomeUnknownException}, which pauses it.
      *
      * <p>The thread is interrupted if the run is stopped.
      *

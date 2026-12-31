@@ -27,7 +27,7 @@ To write a tool by hand, implement `Tool`: `spec()` returns its name, descriptio
 
 **Effects.** `READ_ONLY` and `IDEMPOTENT` tools may run again after a crash; an `IDEMPOTENT` tool gets the same `context.idempotencyKey()` each time, so pass it to the system that makes the change. A `SIDE_EFFECT` tool is never repeated without asking a person.
 
-**Errors.** An exception becomes an error result that the model sees, without a stack trace, so the model can try again. Say what to do next in the message: small models in particular recover much better. Throw `FatalToolException` to stop the run instead.
+**Errors.** An exception becomes an error result that the model sees, without a stack trace, so the model can try again. Say what to do next in the message: small models in particular recover much better. Throw `FatalToolException` to stop the run instead. If a tool that makes a change can't tell whether the change happened, for example because the connection was lost, throw `OutcomeUnknownException`: a `SIDE_EFFECT` tool then pauses the run with `OUTCOME_UNKNOWN`, and a person decides whether it runs again.
 
 **Another agent as a tool.** `agent.asTool("description")` turns an agent into a tool. It shares the caller's limits and its events stream into the caller's callback. If it pauses for approval, the caller's run pauses too: `pending()` lists the agent's calls, with `askedBy` naming the agent, and resuming the caller with decisions for them resumes the agent's run. This works however deep the agents are nested.
 

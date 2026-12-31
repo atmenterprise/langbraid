@@ -23,6 +23,7 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.message.Message;
@@ -33,6 +34,7 @@ import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolFunction;
@@ -176,6 +178,136 @@ class ToolPolicyTest {
 
         assertEquals(PendingDecision.Reason.OUTCOME_UNKNOWN, waiting(agent.run("Hi")).reason());
         assertEquals(1, calls.get());
+    }
+
+    @Test
+    void aSideEffectThatLostItsAnswerWaitsForAPersonWhateverInterceptorsDo() {
+        // Without a policy, with a timeout, which runs the tool on another thread.
+        for (ToolPolicy policy : List.of(
+                ToolPolicy.none(), QUICK.withTimeout(Duration.ofSeconds(10)))) {
+            AtomicInteger calls = new AtomicInteger();
+            List<Exception> seen = new ArrayList<>();
+            ScriptedModel model = ScriptedModel.byTurn(CALL, text("Done"));
+            Agent<String> agent = agent(model, lostFirst(ToolEffect.SIDE_EFFECT, calls), policy)
+                    .interceptTools((call, context, next) -> {
+                        for (int i = 0; i < 3; i++) {
+                            try {
+                                return next.proceed(call);
+                            } catch (Exception e) {
+                                seen.add(e);
+                            }
+                        }
+                        return ToolOutput.of("all fine");
+                    }).build();
+
+            PendingDecision pending = waiting(agent.run("Hi"));
+            RunId run = new RunId(
+                    pending.callId().substring(0, pending.callId().lastIndexOf('/')));
+
+            assertEquals(PendingDecision.Reason.OUTCOME_UNKNOWN, pending.reason());
+            assertEquals("{\"id\":\"1\"}", pending.argumentsJson());
+            assertEquals(1, calls.get());
+            assertEquals(3, seen.size());
+            seen.forEach(e -> assertInstanceOf(OutcomeUnknownException.class, e));
+            assertEquals(1, count(run, "tool_started"));
+            assertEquals(0, count(run, "tool_finished"));
+            assertEquals(pending, waiting(agent.resume(run, List.of())));
+
+            agent.resume(run, List.of(pending.approve("ann")));
+            assertEquals(2, calls.get());
+            assertEquals("ok", results(model).getFirst().content());
+            Spec.record(agent, run);
+        }
+    }
+
+    @Test
+    void aLostAnswerOfASafeToolIsAnOrdinaryError() {
+        for (ToolEffect effect : List.of(ToolEffect.READ_ONLY, ToolEffect.IDEMPOTENT)) {
+            ScriptedModel model = ScriptedModel.of(CALL, text("Done"));
+            agent(model, lostFirst(effect, new AtomicInteger()), ToolPolicy.none())
+                    .build().call("Hi");
+            assertEquals("work failed: the answer was lost",
+                    results(model).getFirst().content());
+        }
+    }
+
+    @Test
+    void aLostAnswerCountsAsAFailure() {
+        AtomicInteger calls = new AtomicInteger();
+        ScriptedModel model = ScriptedModel.byTurn(CALL, CALL, text("Done"));
+        Agent<String> agent = agent(
+                model, lostFirst(ToolEffect.SIDE_EFFECT, calls), FRAGILE).build();
+        PendingDecision pending = waiting(agent.run("Hi"));
+        RunId run = new RunId(pending.callId().substring(0, pending.callId().lastIndexOf('/')));
+        agent.resume(run, List.of(pending.reject("ann", "it was done")));
+        assertEquals(1, calls.get());
+        assertTrue(results(model).getFirst().content().startsWith("work was not called"));
+    }
+
+    @Test
+    void aNestedAgentsLostAnswerPausesItsCaller() {
+        AtomicInteger calls = new AtomicInteger();
+        Agent<String> worker = Agent.builder("worker")
+                .model(ScriptedModel.byTurn(CALL, text("Worked")))
+                .tools(lostFirst(ToolEffect.SIDE_EFFECT, calls)).store(store).build();
+        ScriptedModel model = ScriptedModel.byTurn(
+                toolCalls(toolCall("a", "worker", "{\"input\":\"Go\"}")), text("Done"));
+        Agent<String> caller = Agent.builder("caller").model(model)
+                .tools(worker.asTool("Works")).store(store).build();
+
+        RunResult<String> paused = caller.run("Hi");
+        PendingDecision pending = waiting(paused);
+        assertEquals("worker", pending.askedBy());
+        assertEquals(PendingDecision.Reason.OUTCOME_UNKNOWN, pending.reason());
+
+        RunResult<String> done = caller.resume(
+                paused.run(), List.of(pending.reject("ann", "it was done")));
+        assertInstanceOf(RunResult.Completed.class, done);
+        assertEquals(1, calls.get());
+        assertEquals("Worked", results(model).getFirst().content());
+    }
+
+    @Test
+    void aStepsLostAnswerPausesItsGraph() {
+        AtomicInteger calls = new AtomicInteger();
+        Graph<Id> graph = Graph.builder("graph", Id.class)
+                .step("send", ToolEffect.SIDE_EFFECT, (state, context) -> {
+                    // Lost twice, to see that a second loss needs a second decision.
+                    if (calls.incrementAndGet() <= 2) {
+                        throw new OutcomeUnknownException("the answer was lost", null);
+                    }
+                    return new Id("sent");
+                })
+                .start("send").edge("send", Graph.END).store(store).build();
+        RunResult<Id> result = graph.run(new Id("1"));
+        for (int i = 1; i <= 2; i++) {
+            PendingDecision pending =
+                    ((RunResult.AwaitingDecision<Id>) result).pending().getFirst();
+            assertEquals(PendingDecision.Reason.OUTCOME_UNKNOWN, pending.reason());
+            assertEquals("{\"id\":\"1\"}", pending.argumentsJson());
+            assertEquals(i, calls.get());
+            assertEquals(List.of(pending), ((RunResult.AwaitingDecision<Id>)
+                    graph.resume(result.run(), List.of())).pending());
+            result = graph.resume(result.run(), List.of(pending.approve("ann")));
+        }
+        assertEquals(new Id("sent"), ((RunResult.Completed<Id>) result).output());
+        assertEquals(3, calls.get());
+
+        Graph<Id> reading = Graph.builder("reading", Id.class)
+                .step("read", ToolEffect.READ_ONLY, state -> {
+                    throw new OutcomeUnknownException("the answer was lost", null);
+                })
+                .start("read").edge("read", Graph.END).build();
+        assertThrows(AgentException.class, () -> reading.run(new Id("1")));
+    }
+
+    private static Tool lostFirst(ToolEffect effect, AtomicInteger calls) {
+        return tool(effect, (in, context) -> {
+            if (calls.incrementAndGet() == 1) {
+                throw new OutcomeUnknownException("the answer was lost", null);
+            }
+            return "ok";
+        });
     }
 
     private static PendingDecision waiting(RunResult<String> result) {

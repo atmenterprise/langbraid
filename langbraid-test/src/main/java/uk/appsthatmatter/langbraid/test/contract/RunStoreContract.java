@@ -60,6 +60,7 @@ import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
@@ -398,8 +399,8 @@ public abstract class RunStoreContract {
     }
 
     /**
-     * Runs a graph with a loop and two parallel branches, one of which needs approval, and
-     * crashes at every append in turn, until a run completes without crashing.
+     * Runs a graph with a loop and two parallel branches, one of which may wait for a
+     * decision, and crashes at every append in turn, until a run completes without crashing.
      */
     @ParameterizedTest(name = "{0}, crash {1}")
     @MethodSource("graphCrashPoints")
@@ -637,13 +638,15 @@ public abstract class RunStoreContract {
         /** Sending is a step of the graph that needs approval. */
         STEPS,
         /** Sending is a tool of an agent that needs approval, so the agent's run pauses. */
-        AGENT;
+        AGENT,
+        /** Sending takes effect but its answer is lost, so the graph asks a person. */
+        LOST_ANSWER;
 
         /** Steps that have no effect themselves. */
         Set<String> quietSteps() {
-            return this == STEPS
-                    ? Set.of("fanout", "check")
-                    : Set.of("fanout", "check", "send");
+            return this == AGENT
+                    ? Set.of("fanout", "check", "send")
+                    : Set.of("fanout", "check");
         }
 
         /**
@@ -677,6 +680,11 @@ public abstract class RunStoreContract {
                     effects.record("send", context);
                     return job;
                 }).requireApproval("send");
+            } else if (this == LOST_ANSWER) {
+                builder.step("send", ToolEffect.SIDE_EFFECT, (job, context) -> {
+                    effects.record("send", context);
+                    throw new OutcomeUnknownException("The answer was lost", null);
+                });
             } else {
                 Agent<String> sender = Agent.builder("sender")
                         .model(ScriptedModel.byTurn(
