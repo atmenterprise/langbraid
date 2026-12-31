@@ -228,6 +228,48 @@ class McpAuthorizationTest {
     }
 
     @Test
+    void findsAValueUsedAsAKey() throws Exception {
+        String json = "{\"" + TOKEN + "\":{\"a\":[{\"x " + TOKEN + "\":1}]},\"plain\":2}";
+        ObjectMapper reader = Authorization.of(HEADER).reader();
+        Map<String, Object> expected = Map.of(
+                "[redacted]", Map.of("a", List.of(Map.of("x [redacted]", 1))), "plain", 2);
+        assertEquals(expected, reader.readValue(json, Map.class));
+        assertEquals(expected, reader.readValue(
+                json.getBytes(StandardCharsets.UTF_8), Object.class));
+        assertHidden(reader.readTree(json).toString());
+    }
+
+    /** Ordinary words of a header stay in results and schemas, unless they may be secret. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "Custom env=\"production\", token=\"abcdefgh12\" | production abcdefgh12 | "
+                + "production [redacted]",
+        "Custom token=\"production\" | in production | in [redacted]",
+        "Custom env=\"a-long-ordinary-text\" | a-long-ordinary-text | [redacted]",
+        "Custom a=\"QwErTyUiOp\" | QwErTyUiOp | [redacted]",
+        "Custom env=\"production\" | Custom env=\"production\" | [redacted]",
+    })
+    void leavesOrdinaryWords(String header, String sent, String expected) throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ObjectMapper reader = Authorization.of(header).reader();
+        assertEquals(Map.of("text", List.of(expected)), reader.readValue(
+                json.writeValueAsString(Map.of("text", List.of(sent))), Map.class));
+    }
+
+    @Test
+    void aShortWordDoesNotBreakTheProtocol() throws Exception {
+        LocalMcpServer server = new LocalMcpServer(LocalMcpServer.STANDARD);
+        for (String word : List.of("name", "tools", "1", "result")) {
+            try (McpServers mcp = McpServers.builder().http("local", server.uri())
+                    .authorization("local", "Bearer " + word).allow("local", "whoami").build()) {
+                assertEquals(ToolOutput.of("whoami for [redacted]"),
+                        mcp.tools("local").getFirst().call("{}", null), word);
+            }
+        }
+        server.close();
+    }
+
+    @Test
     void refusesAMissingCredential() {
         assertThrows(IllegalArgumentException.class,
                 () -> McpServers.builder().authorization("a", "Bearer " + null));
