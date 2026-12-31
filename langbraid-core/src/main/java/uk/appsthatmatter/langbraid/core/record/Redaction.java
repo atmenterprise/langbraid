@@ -5,7 +5,10 @@ package uk.appsthatmatter.langbraid.core.record;
 
 import java.util.Optional;
 
-/** Decides what to leave out of an exported run record. The journal itself is not changed. */
+/**
+ * Decides what to leave out of an exported run record. The journal itself is not changed. Names and
+ * IDs always stay, including the run's user and tenant and who made a decision.
+ */
 @FunctionalInterface
 public interface Redaction {
 

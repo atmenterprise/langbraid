@@ -13,6 +13,7 @@ import uk.appsthatmatter.langbraid.core.internal.engine.GraphDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphDrawing;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphTool;
+import uk.appsthatmatter.langbraid.core.internal.engine.Identity;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
@@ -106,7 +107,8 @@ public final class Graph<S extends Record> {
     /** Runs the graph with extra settings. */
     public RunResult<S> run(S input, RunOptions options) {
         Objects.requireNonNull(input, "input");
-        return GraphRun.start(definition, input, options.runId(), options.onEvent(),
+        return GraphRun.start(definition, input, options.runId(),
+                new Identity(options.user(), options.tenant()), options.onEvent(),
                 options.cancellation());
     }
 
@@ -123,7 +125,7 @@ public final class Graph<S extends Record> {
     /**
      * Continues a run that is waiting for decisions, or that stopped because its process ended.
      * Steps that finished are not repeated: the graph follows the states and routes recorded
-     * for them.
+     * for them. The run keeps the user and tenant it started with.
      *
      * <p>A step that was running when the process ended runs again only if it is read-only or
      * idempotent, with the same idempotency key. Otherwise the run waits for a person to decide.

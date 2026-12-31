@@ -354,6 +354,8 @@ public final class Runs {
         LiveRun running = new LiveRun(run.info(), log);
         live.put(id, running);
         RunOptions options = RunOptions.defaults()
+                // The owner, not whoever sent this request. A resumed run keeps its user anyway.
+                .withUser(run.info().owner())
                 .withEvents(running::add)
                 .withCancellation(running.cancellation());
         Runnable body = () -> {

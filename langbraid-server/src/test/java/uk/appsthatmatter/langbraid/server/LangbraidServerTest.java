@@ -160,6 +160,36 @@ class LangbraidServerTest {
     }
 
     @Test
+    void aRunWorksForItsOwnerWhoeverApprovesIt() {
+        RunAccess everyone = new RunAccess() {
+            @Override
+            public boolean canRead(String user, RunInfo run) {
+                return true;
+            }
+
+            @Override
+            public boolean canDecide(String user, RunInfo run) {
+                return true;
+            }
+        };
+        LangbraidServer server = start(new Orders(store, 0), store, everyone);
+        Http alice = new Http(server.uri(), "alice-token");
+        Http bob = new Http(server.uri(), "bob-token");
+        String run = alice.post("/v1/runs",
+                ORDER.replaceFirst("\\{", "{\"user\":\"mallory\",")).json().path("id").asText();
+        JsonNode paused = awaitStatus(alice, run, "awaiting_decision");
+
+        bob.post("/v1/runs/" + run + "/decisions", "{\"decisions\":[{\"callId\":\""
+                + paused.at("/pending/0/callId").asText() + "\",\"outcome\":\"approve\"}]}");
+        awaitStatus(alice, run, "completed");
+
+        Http.Response record = alice.get("/v1/runs/" + run + "/record");
+        assertEquals("alice", record.json().at("/run/user").asText(), record.body());
+        assertTrue(record.body().contains("\"decidedBy\":\"bob\""), record.body());
+        assertFalse(record.body().contains("mallory"), record.body());
+    }
+
+    @Test
     void aReconnectingClientGetsTheRestWithCompletedTextOnce() {
         LangbraidServer server = start(new Orders(store, 300), store, RunAccess.OWNER_ONLY);
         Http alice = new Http(server.uri(), "alice-token");
