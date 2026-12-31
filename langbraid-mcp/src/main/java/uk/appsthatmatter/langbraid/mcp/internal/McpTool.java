@@ -9,24 +9,31 @@ import java.util.Map;
 import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
+import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
-/** A tool that an MCP server runs. */
+/** A tool that an MCP server runs. Each call uses the connection of the run that makes it. */
 public final class McpTool implements Tool {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<Map<String, Object>> ARGUMENTS = new TypeReference<>() { };
 
     private final String server;
-    private final McpConnection connection;
+    private final String name;
+    private final ConnectionPool connections;
     private final ToolSpec spec;
     private final Supplier<? extends Map<String, ?>> meta;
 
-    public McpTool(String server, McpConnection connection, ToolSpec spec,
+    /**
+     * @param name the server's name for the tool
+     * @param spec what the model is told, where the name may have a prefix
+     */
+    public McpTool(String server, String name, ConnectionPool connections, ToolSpec spec,
             Supplier<? extends Map<String, ?>> meta) {
         this.server = server;
-        this.connection = connection;
+        this.name = name;
+        this.connections = connections;
         this.spec = spec;
         this.meta = meta;
     }
@@ -40,7 +47,10 @@ public final class McpTool implements Tool {
     @Override
     public ToolOutput call(String argumentsJson, ToolContext context) throws Exception {
         Map<String, Object> arguments = JSON.readValue(argumentsJson, ARGUMENTS);
-        McpConnection.CallResult result = connection.call(spec.name(), arguments, meta());
+        Map<String, Object> fields = meta();
+        McpConnection.CallResult result = connections.use(server, context,
+                spec.effect() != ToolEffect.SIDE_EFFECT, "the call to " + spec.name(),
+                connection -> connection.call(name, arguments, fields));
         return result.error() ? ToolOutput.error(result.text()) : ToolOutput.of(result.text());
     }
 
@@ -52,6 +62,6 @@ public final class McpTool implements Tool {
 
     @Override
     public String toString() {
-        return server + "/" + spec.name();
+        return server + "/" + name;
     }
 }

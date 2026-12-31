@@ -7,18 +7,23 @@ import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.client.transport.StdioClientTransport;
+import io.modelcontextprotocol.client.transport.customizer.McpHttpClientTransportAuthorizationErrorHandler;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpClientTransport;
+import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 /** Speaks the revision that the SDK's standard client negotiates, such as 2025-11-25. */
 public final class StandardConnection implements McpConnection {
+
+    private static final int MOST_PAGES = 1000;
 
     private final McpSyncClient client;
     private final String protocolVersion;
@@ -62,15 +67,23 @@ public final class StandardConnection implements McpConnection {
         HttpClientStreamableHttpTransport.Builder builder =
                 HttpClientStreamableHttpTransport.builder(base)
                         // Absolute, since a path that starts with // would name another host.
-                        .endpoint(base + path)
+                        .endpoint(base + path
+                                + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery()))
                         .jsonMapper(json)
-                        // A redirect could take the authorization header to another host.
-                        .customizeClient(client ->
-                                client.followRedirects(HttpClient.Redirect.NEVER));
+                        .clientBuilder(RedactingHttpClient.builder(http.authorization()));
         Authorization authorization = http.authorization();
         if (authorization.isPresent()) {
-            builder.addHttpRequestCustomizer((request, method, endpoint, body, context) ->
-                    request.setHeader(Authorization.HEADER, authorization.value()));
+            // Asking for a token blocks, which the threads of an HTTP client must not.
+            builder.addAsyncHttpRequestCustomizer((request, method, endpoint, body, context) ->
+                    Mono.fromCallable(() -> request.setHeader(
+                                    Authorization.HEADER, authorization.value()))
+                            .subscribeOn(Schedulers.boundedElastic()));
+            // The SDK sends the request once more if this gives another header.
+            builder.authorizationErrorHandler(
+                    McpHttpClientTransportAuthorizationErrorHandler.fromSync(
+                            (request, response, context) -> authorization.refused(
+                                    response.statusCode(), request.headers()
+                                            .firstValue(Authorization.HEADER).orElse(""))));
         }
         return builder.build();
     }
@@ -84,7 +97,9 @@ public final class StandardConnection implements McpConnection {
     public List<ListedTool> listTools() {
         List<ListedTool> tools = new ArrayList<>();
         String cursor = null;
+        int pages = 0;
         do {
+            checkPages(pages++);
             McpSchema.ListToolsResult page = client.listTools(cursor);
             for (McpSchema.Tool tool : page.tools()) {
                 tools.add(new ListedTool(tool.name(), tool.description(), tool.inputSchema()));
@@ -107,6 +122,76 @@ public final class StandardConnection implements McpConnection {
                     : "[" + content.type() + " content]");
         }
         return new CallResult(String.join("\n", parts), Boolean.TRUE.equals(result.isError()));
+    }
+
+    /** @throws IllegalStateException if the server seems to list without end */
+    static void checkPages(int page) {
+        if (page >= MOST_PAGES) {
+            throw new IllegalStateException(
+                    "The server's list has more than " + MOST_PAGES + " pages");
+        }
+    }
+
+    @Override
+    public void ping() {
+        try {
+            client.ping();
+        } catch (McpError e) {
+            // An error is an answer too.
+        }
+    }
+
+    @Override
+    public List<ListedPrompt> listPrompts() {
+        List<ListedPrompt> prompts = new ArrayList<>();
+        String cursor = null;
+        int pages = 0;
+        do {
+            checkPages(pages++);
+            McpSchema.ListPromptsResult page = client.listPrompts(cursor);
+            for (McpSchema.Prompt prompt : page.prompts()) {
+                prompts.add(new ListedPrompt(prompt.name(), prompt.description(),
+                        prompt.arguments() == null ? null : prompt.arguments().stream()
+                                .map(argument -> new ListedPrompt.Argument(argument.name(),
+                                        argument.description(),
+                                        Boolean.TRUE.equals(argument.required())))
+                                .toList()));
+            }
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        return prompts;
+    }
+
+    @Override
+    public Text readResource(String uri) {
+        TextParts parts = new TextParts();
+        client.readResource(McpSchema.ReadResourceRequest.builder(uri).build()).contents()
+                .forEach(contents -> add(parts, contents));
+        return parts.joined("\n");
+    }
+
+    @Override
+    public Text getPrompt(String name, Map<String, String> arguments) {
+        List<McpSchema.PromptMessage> messages = client.getPrompt(McpSchema.GetPromptRequest
+                .builder(name).arguments(Map.copyOf(arguments)).build()).messages();
+        TextParts parts = new TextParts();
+        for (McpSchema.PromptMessage message : messages) {
+            parts.speaker(messages.size() > 1 ? message.role().name() : null);
+            switch (message.content()) {
+                case McpSchema.TextContent text -> parts.text(text.text());
+                case McpSchema.EmbeddedResource embedded -> add(parts, embedded.resource());
+                default -> parts.other(message.content().type());
+            }
+        }
+        return parts.joined("\n\n");
+    }
+
+    private static void add(TextParts parts, McpSchema.ResourceContents contents) {
+        if (contents instanceof McpSchema.TextResourceContents text) {
+            parts.text(text.text());
+        } else {
+            parts.other(contents.mimeType());
+        }
     }
 
     @Override

@@ -5,14 +5,15 @@ package uk.appsthatmatter.langbraid.mcp.internal;
 
 import io.modelcontextprotocol.client.transport.ServerParameters;
 import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.modern.McpException;
 import io.modelcontextprotocol.modern.McpSchema;
 import io.modelcontextprotocol.modern.client.McpClient;
 import io.modelcontextprotocol.modern.client.McpSyncClient;
 import io.modelcontextprotocol.modern.client.transport.HttpClientMcpTransport;
 import io.modelcontextprotocol.modern.client.transport.McpClientTransport;
+import io.modelcontextprotocol.modern.client.transport.McpHttpAuthorizationErrorHandler;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import io.modelcontextprotocol.modern.client.transport.StdioMcpClientTransport;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -75,13 +76,17 @@ public final class ModernConnection implements McpConnection {
     private static McpClientTransport http(Address.Http http, McpJsonMapper json) {
         HttpClientMcpTransport.Builder builder = HttpClientMcpTransport.builder(http.uri())
                 .jsonMapper(json)
-                // A redirect could take the authorization header to another host.
-                .customizeClient(client -> client.followRedirects(HttpClient.Redirect.NEVER));
+                .clientBuilder(RedactingHttpClient.builder(http.authorization()));
         Authorization authorization = http.authorization();
         if (authorization.isPresent()) {
             builder.requestCustomizer(McpHttpRequestCustomizer.fromSync(
                     (request, headers, context) ->
                             headers.set(Authorization.HEADER, authorization.value())));
+            // The SDK sends the request once more if this gives another header.
+            builder.authorizationErrorHandler(McpHttpAuthorizationErrorHandler.fromSync(
+                    (request, response, context) -> authorization.refused(
+                            response.statusCode(), request.headers()
+                                    .firstValue(Authorization.HEADER).orElse(""))));
         }
         return builder.build();
     }
@@ -120,6 +125,70 @@ public final class ModernConnection implements McpConnection {
                     : "[" + content.type() + " content]");
         }
         return new CallResult(String.join("\n", parts), Boolean.TRUE.equals(result.isError()));
+    }
+
+    /** Lists one page of tools, since this revision has no ping and discovery may be cached. */
+    @Override
+    public void ping() {
+        try {
+            client.tools().callTimeout(timeout).list();
+        } catch (McpException e) {
+            // An error is an answer too.
+        }
+    }
+
+    @Override
+    public List<ListedPrompt> listPrompts() {
+        List<ListedPrompt> prompts = new ArrayList<>();
+        String cursor = null;
+        int pages = 0;
+        do {
+            StandardConnection.checkPages(pages++);
+            McpSchema.ListPromptsResult page = 
+                    client.prompts().cursor(cursor).callTimeout(timeout).list();
+            for (McpSchema.Prompt prompt : page.prompts()) {
+                prompts.add(new ListedPrompt(prompt.name(), prompt.description(),
+                        prompt.arguments() == null ? null : prompt.arguments().stream()
+                                .map(argument -> new ListedPrompt.Argument(argument.name(),
+                                        argument.description(),
+                                        Boolean.TRUE.equals(argument.required())))
+                                .toList()));
+            }
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        return prompts;
+    }
+
+    @Override
+    public Text readResource(String uri) {
+        TextParts parts = new TextParts();
+        client.resource(uri).callTimeout(timeout).read().contents()
+                .forEach(contents -> add(parts, contents));
+        return parts.joined("\n");
+    }
+
+    @Override
+    public Text getPrompt(String name, Map<String, String> arguments) {
+        List<McpSchema.PromptMessage> messages = 
+                client.prompt(name).arguments(arguments).callTimeout(timeout).get().messages();
+        TextParts parts = new TextParts();
+        for (McpSchema.PromptMessage message : messages) {
+            parts.speaker(messages.size() > 1 ? message.role().name() : null);
+            switch (message.content()) {
+                case McpSchema.TextContent text -> parts.text(text.text());
+                case McpSchema.EmbeddedResource embedded -> add(parts, embedded.resource());
+                default -> parts.other(message.content().type());
+            }
+        }
+        return parts.joined("\n\n");
+    }
+
+    private static void add(TextParts parts, McpSchema.ResourceContents contents) {
+        if (contents instanceof McpSchema.TextResourceContents text) {
+            parts.text(text.text());
+        } else {
+            parts.other(contents.mimeType());
+        }
     }
 
     @Override

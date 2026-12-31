@@ -3,17 +3,14 @@
 
 package uk.appsthatmatter.langbraid.mcp.internal;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer;
-import com.fasterxml.jackson.databind.deser.std.StringDeserializer;
-import com.fasterxml.jackson.databind.module.SimpleModule;
 import io.modelcontextprotocol.modern.client.transport.McpHttpStatusException;
-import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -22,38 +19,99 @@ import java.util.regex.Pattern;
 
 /**
  * The {@code Authorization} header sent on every request of one connection, or
- * {@link #NONE}. It also takes the header's value out of what comes back, because a server
- * may repeat what it was sent, and results and errors are journalled.
+ * {@link #NONE}. The header is fixed, or holds an access token that is replaced in time. This
+ * also takes the header's value, and any secret in the server's address, out of what comes back,
+ * because a server may repeat what it was sent, and results and errors are journalled.
  */
 public final class Authorization {
 
     public static final String HEADER = "Authorization";
 
     /** Sends no header. */
-    public static final Authorization NONE = new Authorization(null);
+    public static final Authorization NONE = new Authorization(null, null, null);
 
-    private static final String REDACTED = "[redacted]";
+    /** Stands where a secret was. */
+    public static final String REDACTED = "[redacted]";
     private static final int LONGEST_BODY = 500;
 
     /** Shorter secrets are only replaced as whole words, so that other text stays intact. */
     private static final int DISTINCTIVE = 16;
-    /** The value of a parameter, as in {@code Token token="<value>"}. */
-    private static final Pattern PARAMETER = Pattern.compile("=\\s*\"?([^\",\\s=]{8,})");
+    /** The name and value of a parameter, as in {@code Token token="<value>"}. */
+    private static final Pattern PARAMETER =
+            // From the start of a name only, or a long header would take very long.
+            Pattern.compile("(?<![^\",\\s=])([^\",\\s=]*+)\\s*+=\\s*+\"?([^\",\\s=]{8,})");
+    /** Parameters with such names hold secrets, even if the value looks like a word. */
+    private static final Pattern SECRET_NAME = Pattern.compile(
+            "(?i).*(token|key|secret|pass|pwd|auth|cred|sig|response|code|jwt|session).*");
+    private static final Pattern WORDS = Pattern.compile("[A-Za-z]+([-_.:/][A-Za-z]+)*");
 
     private final String value;
-    /** The whole value first, then its credentials alone. Empty if there is no header. */
-    private final Set<String> secrets;
+    /** Where the header comes from if it changes, or null. */
+    private final AccessTokens tokens;
+    /** The address of the server, whose query may hold a secret too, or null. */
+    private final URI address;
+    /** The fixed secrets: the whole header, its credentials alone, and those of the address. */
+    private final List<String> secrets;
 
-    private Authorization(String value) {
+    private Authorization(String value, AccessTokens tokens, URI address) {
         this.value = value;
-        this.secrets = value == null ? Set.of() : secrets(value.strip());
+        this.tokens = tokens;
+        this.address = address;
+        Set<String> found = new LinkedHashSet<>();
+        if (value != null) {
+            found.addAll(secrets(value.strip()));
+        }
+        if (address != null) {
+            found.addAll(secretsIn(address));
+        }
+        this.secrets = longestFirst(found);
+    }
+
+    /** The long parts of the query, since short ones are likely to be ordinary words. */
+    private static Set<String> secretsIn(URI address) {
+        Set<String> found = new LinkedHashSet<>();
+        for (String part : new String[] {address.getRawQuery(), address.getRawUserInfo()}) {
+            if (part == null) {
+                continue;
+            }
+            found.add(part);
+            for (String parameter : part.split("[&:]")) {
+                String raw = parameter.substring(parameter.indexOf('=') + 1);
+                found.add(raw);
+                found.add(decoded(raw));
+            }
+        }
+        found.removeIf(secret -> secret.length() < DISTINCTIVE);
+        return found;
+    }
+
+    private static String decoded(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return raw;
+        }
     }
 
     private static Set<String> secrets(String whole) {
         String credentials = credentials(whole);
         Set<String> found = new LinkedHashSet<>(List.of(whole, credentials));
-        PARAMETER.matcher(credentials).results().forEach(match -> found.add(match.group(1)));
+        PARAMETER.matcher(credentials).results()
+                .filter(match -> isSecret(match.group(1), match.group(2)))
+                .forEach(match -> found.add(match.group(2)));
         return found;
+    }
+
+    /**
+     * Whether a parameter's value is taken out wherever it appears. In doubt it is. Only a value
+     * that looks like an ordinary word, such as {@code env="production"}, is left alone, unless
+     * it is long or its name says that it is a secret: tool schemas and results may use the
+     * word too, and would be spoilt. The header as a whole is always taken out.
+     */
+    private static boolean isSecret(String name, String value) {
+        return value.length() >= DISTINCTIVE
+                || SECRET_NAME.matcher(name).matches()
+                || !WORDS.matcher(value).matches();
     }
 
     private static String credentials(String whole) {
@@ -79,16 +137,52 @@ public final class Authorization {
             throw new IllegalArgumentException("The authorization header's credentials are"
                     + " \"null\". Is a setting or environment variable missing?");
         }
-        return new Authorization(value);
+        return new Authorization(value, null, null);
+    }
+
+    /** A header whose token is replaced when it expires or is refused. */
+    static Authorization of(AccessTokens tokens) {
+        return new Authorization(null, tokens, null);
+    }
+
+    /** The same header, for a server whose address may hold a secret in its query. */
+    public Authorization at(URI server) {
+        return server.getRawQuery() == null && server.getRawUserInfo() == null
+                ? this
+                : new Authorization(value, tokens, server);
     }
 
     public boolean isPresent() {
-        return value != null;
+        return value != null || tokens != null;
     }
 
-    /** The secret itself, only for the request that sends it. */
+    /** Whether anything has to be kept out of results and errors. */
+    public boolean hidesSomething() {
+        return isPresent() || address != null;
+    }
+
+    /** The secret itself, only for the request that sends it. This may ask for a new token. */
     String value() {
-        return value;
+        return tokens == null ? value : tokens.header();
+    }
+
+    /**
+     * Told that the server refused a request.
+     *
+     * @param sent the header it was sent with
+     * @return whether the request should be sent again, with another header
+     */
+    boolean refused(int status, String sent) {
+        return tokens != null && status == 401 && tokens.refused(sent);
+    }
+
+    /** @throws IllegalArgumentException if others could read a header sent there */
+    public static void checkSafeFor(URI uri) {
+        if (!isSafeFor(uri)) {
+            throw new IllegalArgumentException("An authorization header needs https, or http to"
+                    + " localhost, but the server is at " + uri.getScheme() + "://"
+                    + uri.getHost());
+        }
     }
 
     /** Whether the header can be sent there unread: over TLS, or without leaving the machine. */
@@ -113,13 +207,25 @@ public final class Authorization {
     }
 
     String redact(String text) {
-        if (text == null || secrets.isEmpty()) {
+        return redact(text, hidden());
+    }
+
+    /** Leaves out short numbers, which could be the numbers of a protocol message. */
+    String redactRaw(String text) {
+        return redact(text, hidden().stream()
+                .filter(secret -> secret.length() >= DISTINCTIVE
+                        || !secret.chars().allMatch(Character::isDigit))
+                .toList());
+    }
+
+    private static String redact(String text, List<String> hidden) {
+        if (text == null || hidden.isEmpty()) {
             return text;
         }
         StringBuilder result = new StringBuilder(text.length());
         int at = 0;
         while (at < text.length()) {
-            int end = endOfSecret(text, at);
+            int end = endOfSecret(hidden, text, at);
             if (end > at) {
                 result.append(REDACTED);
                 at = end;
@@ -130,9 +236,24 @@ public final class Authorization {
         return result.toString();
     }
 
+    /** Everything to take out now, the longest first, since one may start with another. */
+    private List<String> hidden() {
+        if (tokens == null) {
+            return secrets;
+        }
+        Set<String> all = new LinkedHashSet<>(secrets);
+        all.addAll(tokens.secrets());
+        return longestFirst(all);
+    }
+
+    private static List<String> longestFirst(Set<String> values) {
+        return values.stream()
+                .sorted(Comparator.comparingInt(String::length).reversed()).toList();
+    }
+
     /** Where a secret that starts here ends, or -1 if none does. */
-    private int endOfSecret(String text, int start) {
-        for (String secret : secrets) {
+    private static int endOfSecret(List<String> hidden, String text, int start) {
+        for (String secret : hidden) {
             int end = endOf(secret, text, start);
             if (end >= 0 && (secret.length() >= DISTINCTIVE
                     || !isWord(text, start - 1) && !isWord(text, end))) {
@@ -168,16 +289,14 @@ public final class Authorization {
     }
 
     /**
-     * Reads JSON from the server with the header's value taken out of every string. The SDK
+     * Reads JSON from the server with the header's value taken out of every string and field
+     * name. The SDK
      * gets only the result, so its own logs don't hold the value either.
      */
     public ObjectMapper reader() {
-        ObjectMapper mapper = new ObjectMapper();
-        if (isPresent()) {
-            mapper.registerModule(new SimpleModule().addDeserializer(
-                    String.class, new RedactingDeserializer(this)));
-        }
-        return mapper;
+        return hidesSomething()
+                ? new ObjectMapper(new RedactingJsonFactory(this))
+                : new ObjectMapper();
     }
 
     /**
@@ -185,7 +304,7 @@ public final class Authorization {
      * request's headers, so none of them is kept, only their names, messages and stack traces.
      */
     public RuntimeException redact(RuntimeException failure) {
-        return isPresent() ? copy(failure) : failure;
+        return hidesSomething() ? copy(failure) : failure;
     }
 
     private RedactedException copy(Throwable failure) {
@@ -202,14 +321,22 @@ public final class Authorization {
                 ? redacted.original
                 : failure.getClass().getName();
         return new RedactedException(
-                name, redact(message), cleanCause, failure.getStackTrace());
+                name, redact(withoutQuery(message)), cleanCause, failure.getStackTrace(),
+                Outcome.of(failure));
+    }
+
+    /** However short the query is, no error shows it. */
+    private String withoutQuery(String message) {
+        return message == null || address == null || address.getRawQuery() == null
+                ? message
+                : message.replace("?" + address.getRawQuery(), "");
     }
 
     private String message(Throwable failure) {
         if (failure instanceof McpHttpStatusException status) {
             // Its own message may cut the body short in the middle of the value.
             String body = redact(status.body());
-            return "HTTP " + status.statusCode() + " from " + status.uri()
+            return "HTTP " + status.statusCode() + " from " + Addresses.shown(status.uri())
                     + (body.isEmpty() ? "" : ": " + (body.length() > LONGEST_BODY
                             ? body.substring(0, LONGEST_BODY) + "..."
                             : body));
@@ -222,37 +349,25 @@ public final class Authorization {
         return isPresent() ? REDACTED : "none";
     }
 
-    private static final class RedactingDeserializer extends StdScalarDeserializer<String> {
-
-        private static final long serialVersionUID = 1L;
-
-        private final transient Authorization authorization;
-
-        RedactingDeserializer(Authorization authorization) {
-            super(String.class);
-            this.authorization = authorization;
-        }
-
-        @Override
-        public String deserialize(JsonParser parser, DeserializationContext context)
-                throws IOException {
-            return authorization.redact(
-                    StringDeserializer.instance.deserialize(parser, context));
-        }
-    }
-
     /** Stands in for an exception that may have held the header's value. */
-    private static final class RedactedException extends RuntimeException {
+    static final class RedactedException extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
 
         private final String original;
+        private final Outcome outcome;
 
         RedactedException(String original, String message, RedactedException cause,
-                StackTraceElement[] stackTrace) {
+                StackTraceElement[] stackTrace, Outcome outcome) {
             super(message, cause);
             this.original = original;
+            this.outcome = outcome;
             setStackTrace(stackTrace);
+        }
+
+        /** What the original exception said about the request. */
+        Outcome outcome() {
+            return outcome;
         }
 
         @Override

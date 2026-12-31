@@ -8,9 +8,9 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * A connection that sends an authorization header, whose value never comes back out of it.
- * Results are read with {@link Authorization#reader()}; this covers failures, which the SDK can
- * build from a response's raw body.
+ * A connection that sends a secret, in an authorization header or in the server's address, which
+ * never comes back out of it. Results are read with {@link Authorization#reader()}; this covers
+ * failures, which the SDK can build from a response's raw body.
  */
 public final class AuthorizedConnection implements McpConnection {
 
@@ -35,6 +35,29 @@ public final class AuthorizedConnection implements McpConnection {
     @Override
     public CallResult call(String tool, Map<String, Object> arguments, Map<String, Object> meta) {
         return redacting(() -> connection.call(tool, arguments, meta));
+    }
+
+    @Override
+    public void ping() {
+        redacting(() -> {
+            connection.ping();
+            return null;
+        });
+    }
+
+    @Override
+    public List<ListedPrompt> listPrompts() {
+        return redacting(connection::listPrompts);
+    }
+
+    @Override
+    public Text readResource(String uri) {
+        return redacting(() -> connection.readResource(uri));
+    }
+
+    @Override
+    public Text getPrompt(String name, Map<String, String> arguments) {
+        return redacting(() -> connection.getPrompt(name, arguments));
     }
 
     @Override

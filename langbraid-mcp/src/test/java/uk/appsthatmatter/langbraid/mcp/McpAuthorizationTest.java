@@ -228,6 +228,18 @@ class McpAuthorizationTest {
     }
 
     @Test
+    void findsAValueUsedAsAKey() throws Exception {
+        String json = "{\"" + TOKEN + "\":{\"a\":[{\"x " + TOKEN + "\":1}]},\"plain\":2}";
+        ObjectMapper reader = Authorization.of(HEADER).reader();
+        Map<String, Object> expected = Map.of(
+                "[redacted]", Map.of("a", List.of(Map.of("x [redacted]", 1))), "plain", 2);
+        assertEquals(expected, reader.readValue(json, Map.class));
+        assertEquals(expected, reader.readValue(
+                json.getBytes(StandardCharsets.UTF_8), Object.class));
+        assertHidden(reader.readTree(json).toString());
+    }
+
+    @Test
     void refusesAMissingCredential() {
         assertThrows(IllegalArgumentException.class,
                 () -> McpServers.builder().authorization("a", "Bearer " + null));
