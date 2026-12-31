@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Apps That Matter
 
-/** A run store that keeps journals in PostgreSQL. */
+/** Keeps run journals and large content in PostgreSQL. */
 package uk.appsthatmatter.langbraid.postgres;

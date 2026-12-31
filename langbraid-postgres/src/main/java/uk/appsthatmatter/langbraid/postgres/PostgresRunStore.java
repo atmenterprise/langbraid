@@ -58,10 +58,15 @@ public final class PostgresRunStore implements RunStore {
      */
     public PostgresRunStore(DataSource dataSource, String table) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
+        this.table = checkTableName(table);
+    }
+
+    /** Table names become part of the SQL, so only plain identifiers are safe. */
+    static String checkTableName(String table) {
         if (!TABLE_NAME.matcher(table).matches()) {
             throw new IllegalArgumentException("Not a plain table name: " + table);
         }
-        this.table = table;
+        return table;
     }
 
     /**
