@@ -64,6 +64,7 @@
         <module>langbraid-mcp</module>
         <module>langbraid-server</module>
         <module>examples</module>
+        <module>langbraid-bench</module>
     </modules>
 
     <properties>
@@ -84,6 +85,7 @@
         <json-schema-validator.version>2.0.8</json-schema-validator.version>
         <junit.version>6.1.3</junit.version>
         <postgresql.version>42.7.15</postgresql.version>
+        <hikaricp.version>7.1.0</hikaricp.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <opentelemetry.version>1.69.0</opentelemetry.version>
         <mcp.version>2.2.1</mcp.version>
@@ -352,7 +354,7 @@
 
     <profiles>
         <!--
-            Publishes every module except the examples to Maven Central:
+            Publishes every module except the examples and benchmarks to Maven Central:
             mvn -P release deploy
             Needs a signing key for GPG and a Central Portal token in settings.xml under the
             server ID "central". See docs/guides/releasing.md.
@@ -402,6 +404,7 @@
                             <autoPublish>false</autoPublish>
                             <excludeArtifacts>
                                 <artifact>langbraid-examples</artifact>
+                                <artifact>langbraid-bench</artifact>
                             </excludeArtifacts>
                         </configuration>
                     </plugin>

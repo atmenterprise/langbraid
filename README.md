@@ -295,6 +295,7 @@ ScriptedModel model = ScriptedModel.of(
 | `langbraid-test` | Scripted model, record and replay, and contract tests |
 | `langbraid-bom` | Matching versions of every module, to import in your build |
 | `examples` | Runnable examples, never published |
+| `langbraid-bench` | [Benchmarks](langbraid-bench/README.md) with recorded results, never published |
 
 Outside the Maven build:
 

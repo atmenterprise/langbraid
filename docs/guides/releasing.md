@@ -38,7 +38,7 @@ For maintainers. Releases go to Maven Central through the Central Portal, under 
    mvn versions:set -DnewVersion=0.1.0 -DprocessAllModules=true -DgenerateBackupPoms=false
    ```
    Also update the version in the README badge and the quickstart, and set `project.build.outputTimestamp` in the parent POM to the release time. The timestamp is written into every jar, so anyone can rebuild the tag and get the same bytes.
-3. Commit, tag `0.1.0` and push the tag. The `Release` workflow builds, tests, signs and uploads every module except the examples. To release from your own machine instead:
+3. Commit, tag `0.1.0` and push the tag. The `Release` workflow builds, tests, signs and uploads every module except the examples and benchmarks. To release from your own machine instead:
    ```sh
    MAVEN_GPG_PASSPHRASE=... mvn -P release deploy
    ```
