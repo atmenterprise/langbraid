@@ -118,7 +118,7 @@ ChatModel model = OllamaModel.builder("qwen3:1.7b").thinking(true).build();
 | `thinking` | The model's own | |
 | `temperature`, `seed` | The model's own | Set both for repeatable answers |
 
-Structured output uses Ollama's `format` field. Small local models often call tools badly; the [M0 findings](../design/M0-FINDINGS.md) explain how tool errors that say what to do next help.
+Structured output uses Ollama's `format` field. Small local models often call tools badly. Tool errors that say what to do next help them recover.
 
 ## Hugging Face
 

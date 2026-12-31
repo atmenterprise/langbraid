@@ -11,5 +11,3 @@
 | [Server](server.md) | Serve agents and graphs over HTTP, and use them from Python or any other language |
 | [Plugins](plugins.md) | Add tools, interceptors, model providers, run stores and observers |
 | [Releasing](releasing.md) | Publish LangBraid to Maven Central (maintainers only) |
-
-The design and its reasons are in [docs/design](../design/PLAN.md).

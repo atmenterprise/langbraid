@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Apps That Matter
-"""The v0.2.0 M3 exit scenario, against a running server.
+"""The v0.1.1 M3 exit scenario, against a running server.
 
 A Python program starts a graph, streams it, loses its connection, reconnects, approves a step
 and reads the run record, without duplicating the run. Another user can't read or approve the

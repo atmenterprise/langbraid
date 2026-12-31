@@ -7,7 +7,7 @@ mvn install -DskipTests
 sh compat/run-v0.1.0.sh
 ```
 
-One 0.1.0 test is left out, because v0.2.0 changed what it checks on purpose. `ApprovalTest#checksApprovalSettings` expected that an agent that needs approval can't be used as a tool. Since v0.2.0 it can be one, and its pause pauses the calling run.
+One 0.1.0 test is left out, because v0.1.1 changed what it checks on purpose. `ApprovalTest#checksApprovalSettings` expected that an agent that needs approval can't be used as a tool. Since v0.1.1 it can be one, and its pause pauses the calling run.
 
 Two other checks run with the usual build:
 

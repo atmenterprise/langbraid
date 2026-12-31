@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LangBraid server",
-    "version": "0.2.0-draft",
+    "version": "0.1.2-draft",
     "description": "Runs an application's agents and graphs for clients in any language. A client starts a run, streams its events, decides on the calls that wait for approval, and reads the run record.\n\nEvery route but this description needs authentication, which the application chooses; most use a bearer token. The user who makes a request is the one recorded as starting a run or deciding on a call: a `decidedBy` in a body is ignored.\n\nA user who may not see a run gets 404, as for a run that doesn't exist. Disconnecting never cancels a run.",
     "license": {
       "name": "Apache-2.0",

@@ -5,7 +5,7 @@ Thank you for helping. LangBraid is in early development, so the API may still c
 ## Before you start
 
 - **Small fixes** (typos, documentation, clear bugs with a test) can go straight to a pull request.
-- **Larger changes** (a new module, a change to a public API, the journal or the resume rules) should start with an issue, so we can agree the approach before you spend time on it. Check [PLAN.md](docs/design/PLAN.md) and the [release plans](docs/design/PLAN-v0.1.0.md) first: some features are deliberately left for later.
+- **Larger changes** (a new module, a change to a public API, the journal or the resume rules) should start with an issue, so we can agree the approach before you spend time on it. Some features are deliberately left for later, so ask first.
 - **Security problems** should not be reported in a public issue. Contact the maintainers privately and give us time to fix them before they are disclosed.
 
 ## Setting up
@@ -39,7 +39,7 @@ mvn -B -P release verify -DskipTests -Dgpg.skip
 
 ## Rules the code follows
 
-These come from [PLAN.md](docs/design/PLAN.md). Pull requests that break them will be asked to change.
+Pull requests that break these rules will be asked to change.
 
 - **`langbraid-core` stays small.** It depends only on SLF4J and Jackson. Anything that needs another library belongs in its own module.
 - **No provider or JSON library types in public signatures.** JSON is passed as strings.

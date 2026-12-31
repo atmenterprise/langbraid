@@ -19,7 +19,7 @@ import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 
-/** The first example in docs/design/PLAN.md, run offline. */
+/** A typed agent with one tool, run offline. */
 class FirstExampleTest {
 
     record SearchInput(String query) {}

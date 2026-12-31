@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21%2B-orange" alt="Java 21 or later">
-  <img src="https://img.shields.io/badge/version-0.1.0-green" alt="Version 0.1.0">
+  <img src="https://img.shields.io/badge/version-0.1.2--SNAPSHOT-yellow" alt="Version 0.1.2-SNAPSHOT">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
 </p>
 
@@ -24,7 +24,7 @@ LangBraid is a Java framework for building LLM agents that are easy to write, sa
 - **Observable.** OpenTelemetry traces and metrics go to any exporter or Collector, and one trace can follow a request across languages. Each run can also be exported as a versioned JSON record, a readable timeline or a graph.
 - **Testable.** A scripted model, record and replay, and shared contract tests let you test agents and providers offline.
 
-> **Status:** early development. Version 0.1.0 is published to Maven Central. The next release, 0.1.1, is in development and adds graphs, MCP, model fallback, cost limits, the server, the Python client and Collector setups. Code and stored runs from 0.1.0 work with it unchanged; see [compat/](compat/README.md).
+> **Status:** early development. Version 0.1.1 is published to Maven Central. The next release, 0.1.2, is in development and adds conversations that continue over many runs. Code and stored runs from 0.1.0 work with 0.1.1 unchanged; see [compat/](compat/README.md).
 
 **New here?** Start with the [quickstart](docs/guides/quickstart.md), then the other [guides](docs/guides/README.md).
 
@@ -40,7 +40,7 @@ LangBraid is built for that layer:
 - **No lock-in to one telemetry backend.** Standard OTLP, with tested Collector setups. Changing or adding a destination is configuration, not code.
 - **Plain Java.** Records, virtual threads and JDBC, with a small core that has few dependencies.
 
-LangBraid is an agent framework. It is not a data pipeline, an ETL engine or a catalogue of integrations. Planned work on context budgets, compaction, skills, many MCP servers, retrieval and memory is described in [the v0.1.2 plan](docs/design/PLAN-v0.1.2.md).
+LangBraid is an agent framework, not a data pipeline or an ETL engine. Conversations are coming in 0.1.2. Context management, skills, vector databases, retrieval, memory and guardrails are planned for later releases.
 
 ## Architecture
 
@@ -50,7 +50,7 @@ LangBraid is a library you embed in your Java service, not a hosted platform. Yo
   <img src="docs/static/architecture.svg" alt="LangBraid architecture. Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls Claude, OpenAI, Gemini, Ollama and Hugging Face through their own SDKs or APIs, and calls Java tools, other agents and MCP servers. It writes its journal to PostgreSQL or memory, sends OpenTelemetry traces to Jaeger, Tempo or any OTLP backend, and is tested with scripted and recorded models." width="100%">
 </p>
 
-Solid boxes work today. Dashed boxes are planned in [the v0.1.2 plan](docs/design/PLAN-v0.1.2.md): serving LangBraid agents over MCP, retrieval and memory, and context budgets and skills.
+Solid boxes work today. Dashed boxes are planned: serving LangBraid agents over MCP, retrieval and memory, and context budgets and skills.
 
 ## Requirements
 
