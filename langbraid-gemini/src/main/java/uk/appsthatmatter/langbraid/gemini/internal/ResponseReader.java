@@ -144,12 +144,16 @@ final class ResponseReader {
         return last.path("promptFeedback").path("blockReason").asText("");
     }
 
-    /** Output includes thinking, which Gemini counts separately. */
+    /**
+     * Output includes thinking, which Gemini counts separately. The prompt count already
+     * includes cached tokens.
+     */
     private static Usage usage(JsonNode usage) {
         return new Usage(
                 usage.path("promptTokenCount").asLong()
                         + usage.path("toolUsePromptTokenCount").asLong(),
                 usage.path("candidatesTokenCount").asLong()
-                        + usage.path("thoughtsTokenCount").asLong());
+                        + usage.path("thoughtsTokenCount").asLong(),
+                usage.path("cachedContentTokenCount").asLong(), 0);
     }
 }

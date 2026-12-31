@@ -95,8 +95,7 @@ final class ResponseReader {
         }
         JsonNode counts = chunk.path("usage");
         if (counts.isObject()) {
-            usage = new Usage(counts.path("prompt_tokens").asLong(),
-                    counts.path("completion_tokens").asLong());
+            usage = usage(counts);
         }
         for (JsonNode choice : chunk.path("choices")) {
             JsonNode delta = choice.path("delta");
@@ -123,6 +122,14 @@ final class ResponseReader {
                 finishReason = choice.get("finish_reason").asText();
             }
         }
+    }
+
+    /** Prompt tokens include the cached ones, which not every provider reports. */
+    private static Usage usage(JsonNode counts) {
+        long input = counts.path("prompt_tokens").asLong();
+        long cached = counts.path("prompt_tokens_details").path("cached_tokens").asLong();
+        return new Usage(input, counts.path("completion_tokens").asLong(),
+                Math.min(cached, input), 0);
     }
 
     private ChatResponse response() throws ModelException {

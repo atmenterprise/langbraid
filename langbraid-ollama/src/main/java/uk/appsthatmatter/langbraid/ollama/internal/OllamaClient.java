@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
@@ -31,6 +32,10 @@ public final class OllamaClient {
 
     public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
             throws ModelException {
+        if (!request.toolAdditions().isEmpty()) {
+            throw new ModelException("Cannot send this request to Ollama: it doesn't support "
+                    + "tools added during a conversation", false, null);
+        }
         HttpRequest post = HttpRequest.newBuilder(chatUri)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(RequestBody.of(settings, request)))
@@ -40,7 +45,7 @@ public final class OllamaClient {
                     http.send(post, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
                 if (response.statusCode() != 200) {
-                    throw httpError(response.statusCode(), body);
+                    throw httpError(response, body);
                 }
                 return new ResponseReader(settings.model(), request.messages().size())
                         .read(body, onDelta);
@@ -57,11 +62,14 @@ public final class OllamaClient {
         }
     }
 
-    private static ModelException httpError(int status, InputStream body) throws IOException {
+    private static ModelException httpError(HttpResponse<?> response, InputStream body)
+            throws IOException {
+        int status = response.statusCode();
         String text = new String(body.readAllBytes(), StandardCharsets.UTF_8);
         boolean temporary = status == 408 || status == 429 || status >= 500;
         return new ModelException(
-                "Ollama returned " + status + ": " + ResponseReader.errorText(text), temporary, null);
+                "Ollama returned " + status + ": " + ResponseReader.errorText(text), temporary,
+                RetryAfter.of(response.headers(), Instant.now()), null);
     }
 
     private static ModelException interrupted(Exception cause) {

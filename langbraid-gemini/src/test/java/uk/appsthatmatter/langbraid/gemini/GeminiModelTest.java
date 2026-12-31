@@ -5,23 +5,31 @@ package uk.appsthatmatter.langbraid.gemini;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatModel;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
@@ -174,6 +182,152 @@ class GeminiModelTest {
             assertFalse(server.requests().getFirst().path("generationConfig")
                     .has("thinkingConfig"));
         }
+    }
+
+    @Test
+    void reportsTheContextWindowItWasGiven() {
+        try (HttpCassette server = HttpCassette.hanging()) {
+            assertNull(model(server, GeminiModel.builder("m")).info().contextWindow());
+            assertEquals(1_048_576, model(server, GeminiModel.builder("m")
+                    .contextWindow(1_048_576)).info().contextWindow());
+            assertThrows(IllegalArgumentException.class,
+                    () -> GeminiModel.builder("m").contextWindow(0));
+            assertEquals(List.of(), server.requests());
+        }
+    }
+
+    @Test
+    void readsCachedTokens() throws Exception {
+        String cached = chunk("{\"candidates\":[{\"finishReason\":\"STOP\"}],"
+                + "\"usageMetadata\":{\"promptTokenCount\":50,\"cachedContentTokenCount\":40,"
+                + "\"candidatesTokenCount\":3}}");
+        try (HttpCassette server = HttpCassette.always(200, SSE, cached)) {
+            assertEquals(new Usage(50, 3, 40, 0),
+                    model(server, GeminiModel.builder("m")).chat(hi(), d -> { }).usage());
+        }
+    }
+
+    @Test
+    void carriesHowLongToWait() {
+        assertEquals(Optional.of(Duration.ofMillis(34_500)), retryAfter(
+                "{\"@type\":\"type.googleapis.com/google.rpc.Help\"},"
+                + "{\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\","
+                + "\"retryDelay\":\"34.5s\"}"));
+        assertEquals(Optional.empty(), retryAfter(
+                "{\"@type\":\"type.googleapis.com/google.rpc.RetryInfo\","
+                + "\"retryDelay\":\"soon\"}"));
+        assertEquals(Optional.empty(), retryAfter(""));
+    }
+
+    private static Optional<Duration> retryAfter(String details) {
+        String error = "{\"error\":{\"code\":429,\"message\":\"Quota exceeded\","
+                + "\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[" + details + "]}}";
+        try (HttpCassette server = HttpCassette.always(429, "application/json", error)) {
+            ModelException e = assertThrows(ModelException.class,
+                    () -> model(server, GeminiModel.builder("m")).chat(hi(), d -> { }));
+            assertTrue(e.retryable());
+            assertEquals(1, server.requests().size());
+            return e.retryAfter();
+        }
+    }
+
+    @Test
+    void refusesToolsAddedDuringAConversation() throws Exception {
+        ChatRequest request = new ChatRequest("", List.of(Message.user("Hi")), List.of(), null,
+                100, List.of(new ToolAddition(1, List.of(find()))));
+        try (HttpCassette server = HttpCassette.hanging()) {
+            GeminiModel model = model(server, GeminiModel.builder("m"));
+            ModelException e = assertThrows(ModelException.class,
+                    () -> model.chat(request, d -> { }));
+            assertFalse(e.retryable());
+            assertTrue(e.getMessage().contains("tools added during a conversation"));
+            assertEquals(OptionalLong.empty(), model.countTokens(request));
+            assertEquals(List.of(), server.requests());
+            assertFalse(model.info().supports(ModelInfo.Capability.TOOL_ADDITIONS));
+        }
+    }
+
+    @Test
+    void countsTheMessagesItWouldSend() throws Exception {
+        try (HttpCassette server = counting()) {
+            GeminiModel model = model(server, GeminiModel.builder("m"));
+            assertEquals(OptionalLong.of(31), model.countTokens(hi()));
+            assertEquals(JSON.readTree(
+                    "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Hi\"}]}]}"),
+                    server.requests().getFirst());
+        }
+    }
+
+    @Test
+    void theDeveloperApiCannotCountAnythingElse() throws Exception {
+        List<Message> hi = List.of(Message.user("Hi"));
+        try (HttpCassette server = counting()) {
+            GeminiModel model = model(server, GeminiModel.builder("m"));
+            assertEquals(OptionalLong.empty(), model.countTokens(
+                    new ChatRequest("Be brief", hi, List.of(), null, 100)));
+            assertEquals(OptionalLong.empty(), model.countTokens(
+                    new ChatRequest("", hi, List.of(find()), null, 100)));
+            assertEquals(OptionalLong.empty(), model.countTokens(
+                    new ChatRequest("", hi, List.of(), "{\"type\":\"object\"}", 100)));
+            assertEquals(List.of(), server.requests());
+        }
+    }
+
+    @Test
+    void vertexCountsTheWholeRequest() throws Exception {
+        ChatRequest request = new ChatRequest("Be brief", List.of(Message.user("Hi")),
+                List.of(find()), "{\"type\":\"object\"}", 100);
+        try (HttpCassette counting = counting();
+                HttpCassette chatting = HttpCassette.always(200, SSE, DONE)) {
+            assertEquals(OptionalLong.of(31), vertex(counting).countTokens(request));
+            vertex(chatting).chat(request, d -> { });
+
+            JsonNode counted = counting.requests().getFirst();
+            JsonNode sent = chatting.requests().getFirst();
+            for (String field : List.of("contents", "systemInstruction", "tools")) {
+                assertTrue(sent.has(field), field);
+                assertEquals(sent.get(field), counted.get(field));
+            }
+            assertEquals(sent.path("generationConfig").path("responseJsonSchema"),
+                    counted.path("generationConfig").path("responseJsonSchema"));
+            assertTrue(counted.path("generationConfig").has("responseJsonSchema"));
+        }
+    }
+
+    @Test
+    void aFailedCountMakesOneAttempt() {
+        try (HttpCassette server = HttpCassette.always(503, "application/json",
+                "{\"error\":{\"code\":503,\"message\":\"overloaded\"}}")) {
+            ModelException e = assertThrows(ModelException.class,
+                    () -> model(server, GeminiModel.builder("m")).countTokens(hi()));
+            assertTrue(e.retryable());
+            assertEquals(1, server.requests().size());
+        }
+    }
+
+    @Test
+    void countingStopsWhenInterrupted() {
+        try (HttpCassette server = HttpCassette.hanging()) {
+            GeminiModel model = model(server, GeminiModel.builder("m"));
+            Thread.currentThread().interrupt();
+            ModelException e = assertThrows(ModelException.class, () -> model.countTokens(hi()));
+            assertFalse(e.retryable());
+            assertTrue(Thread.interrupted());
+        }
+    }
+
+    private static HttpCassette counting() {
+        return HttpCassette.always(200, "application/json", "{\"totalTokens\":31}");
+    }
+
+    private static ToolSpec find() {
+        return new ToolSpec("find", "Find", "{\"type\":\"object\"}", ToolEffect.READ_ONLY);
+    }
+
+    private static GeminiModel vertex(HttpCassette server) {
+        return GeminiModel.builder("m").client(Client.builder().enterprise(true).apiKey("test")
+                .httpOptions(HttpOptions.builder().baseUrl(server.uri().toString()).build())
+                .build()).build();
     }
 
     private static ChatRequest hi() {

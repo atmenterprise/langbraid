@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
@@ -36,6 +37,10 @@ public final class RouterClient {
 
     public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
             throws ModelException {
+        if (!request.toolAdditions().isEmpty()) {
+            throw new ModelException("Cannot send this request to Hugging Face: it doesn't support "
+                    + "tools added during a conversation", false, null);
+        }
         HttpRequest.Builder post = HttpRequest.newBuilder(chatUri)
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
@@ -48,7 +53,7 @@ public final class RouterClient {
                     http.send(post.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
                 if (response.statusCode() != 200) {
-                    throw httpError(response.statusCode(), body);
+                    throw httpError(response, body);
                 }
                 return new ResponseReader(settings.model(), request.messages().size())
                         .read(body, onDelta);
@@ -65,11 +70,14 @@ public final class RouterClient {
         }
     }
 
-    private static ModelException httpError(int status, InputStream body) throws IOException {
+    private static ModelException httpError(HttpResponse<?> response, InputStream body)
+            throws IOException {
+        int status = response.statusCode();
         String text = new String(body.readAllBytes(), StandardCharsets.UTF_8);
         boolean temporary = status == 408 || status == 429 || status >= 500;
         return new ModelException("Hugging Face returned " + status + ": "
-                + ResponseReader.errorText(text), temporary, null);
+                + ResponseReader.errorText(text), temporary,
+                RetryAfter.of(response.headers(), Instant.now()), null);
     }
 
     private static ModelException interrupted(Exception cause) {
