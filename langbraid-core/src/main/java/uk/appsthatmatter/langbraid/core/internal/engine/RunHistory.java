@@ -33,8 +33,7 @@ final class RunHistory {
     private long size;
     private int lastCallNumber;
     private int modelCalls;
-    private long inputTokens;
-    private long outputTokens;
+    private Usage usage = Usage.NONE;
     private long cost;
     private List<String> causes = List.of();
     private String responseCallId;
@@ -93,8 +92,7 @@ final class RunHistory {
             case JournalEvent.ModelAttemptStarted e -> modelCalls++;
             case JournalEvent.ModelCallFinished e -> {
                 messages.add(e.response().message());
-                inputTokens += e.response().usage().inputTokens();
-                outputTokens += e.response().usage().outputTokens();
+                usage = usage.plus(e.response().usage());
                 if (e.cost() != null) {
                     cost += RunControl.micros(e.cost().amount());
                 }
@@ -143,16 +141,14 @@ final class RunHistory {
             // A graph used as a tool.
             GraphHistory graph = GraphHistory.of(store, child, journal);
             modelCalls += graph.modelCalls();
-            inputTokens += graph.usage().inputTokens();
-            outputTokens += graph.usage().outputTokens();
+            usage = usage.plus(graph.usage());
             cost += graph.cost();
             return;
         }
         RunHistory history = new RunHistory(child);
         journal.forEach(entry -> history.add(store, JournalCodec.decode(entry)));
         modelCalls += history.modelCalls;
-        inputTokens += history.inputTokens;
-        outputTokens += history.outputTokens;
+        usage = usage.plus(history.usage);
         cost += history.cost;
     }
 
@@ -200,7 +196,7 @@ final class RunHistory {
     }
 
     Usage usage() {
-        return new Usage(inputTokens, outputTokens);
+        return usage;
     }
 
     /** Millionths of the prices' currency, including what the runs it called spent. */

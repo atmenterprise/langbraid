@@ -15,6 +15,7 @@ import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.observe.ModelCallObservation;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
@@ -74,7 +75,7 @@ final class ModelCaller {
                 if (!e.retryable() || attempt >= agent.retryPolicy().maxAttempts()) {
                     throw e;
                 }
-                waitAfter(attempt);
+                waitAfter(attempt, e);
             }
         }
     }
@@ -179,9 +180,9 @@ final class ModelCaller {
                 };
             }
         }
-        for (ToolSpec tool : request.tools()) {
-            characters += tool.name().length() + tool.description().length()
-                    + tool.inputSchemaJson().length();
+        characters += characters(request.tools());
+        for (ToolAddition addition : request.toolAdditions()) {
+            characters += characters(addition.tools());
         }
         if (request.outputSchemaJson() != null) {
             characters += request.outputSchemaJson().length();
@@ -189,8 +190,21 @@ final class ModelCaller {
         return (characters + CHARACTERS_PER_TOKEN - 1) / CHARACTERS_PER_TOKEN;
     }
 
-    private void waitAfter(int attempt) throws InterruptedException {
-        Duration delay = agent.retryPolicy().delayAfter(attempt);
+    private static long characters(List<ToolSpec> tools) {
+        long characters = 0;
+        for (ToolSpec tool : tools) {
+            characters += tool.name().length() + tool.description().length()
+                    + tool.inputSchemaJson().length();
+        }
+        return characters;
+    }
+
+    /** Waits as long as the retry policy says, or longer if the provider asked for that. */
+    private void waitAfter(int attempt, ModelException failure) throws InterruptedException {
+        Duration policy = agent.retryPolicy().delayAfter(attempt);
+        Duration delay = failure.retryAfter()
+                .filter(asked -> asked.compareTo(policy) > 0)
+                .orElse(policy);
         Interruptible.run(run.cancellation(), () -> {
             Thread.sleep(delay);
             return null;

@@ -205,8 +205,7 @@ final class RunRecordWriter {
         }
         ChatRequest changed = e.changedRequest();
         if (changed != null) {
-            attempt.set("changedRequest", conversations.write(
-                    changed.instructions(), changed.tools(), changed.messages()));
+            attempt.set("changedRequest", conversations.write(changed));
         } else if (changedTo != null) {
             // The run resumed with a changed agent, so the record's instructions weren't sent.
             int count = operation(e.callId()).path("request").path("messageCount").asInt();
@@ -248,11 +247,7 @@ final class RunRecordWriter {
             operation(e.callId()).put("provider", answered.get("provider").asText());
         }
         if (e.cost() != null) {
-            operation(e.callId()).set("cost", Json.object()
-                    .put("currency", e.cost().currency())
-                    .put("amount", e.cost().amount())
-                    .put("inputPerMillionTokens", e.cost().inputPerMillionTokens())
-                    .put("outputPerMillionTokens", e.cost().outputPerMillionTokens()));
+            operation(e.callId()).set("cost", cost(e.cost()));
         }
         ObjectNode call = operation(e.callId())
                 .put(STATUS, "succeeded")
@@ -261,9 +256,7 @@ final class RunRecordWriter {
                 .put("responseMessage", messages.size())
                 .put("stopReason", ConversationWriter.lowerCase(e.response().stopReason()));
         call.set("usage", usage(e.response().usage()));
-        usage = new Usage(
-                usage.inputTokens() + e.response().usage().inputTokens(),
-                usage.outputTokens() + e.response().usage().outputTokens());
+        usage = usage.plus(e.response().usage());
         messages.add(e.response().message());
     }
 
@@ -455,8 +448,31 @@ final class RunRecordWriter {
     }
 
     private static ObjectNode usage(Usage usage) {
-        return Json.object()
+        ObjectNode json = Json.object()
                 .put("inputTokens", usage.inputTokens())
                 .put("outputTokens", usage.outputTokens());
+        if (usage.cacheReadInputTokens() > 0) {
+            json.put("cacheReadInputTokens", usage.cacheReadInputTokens());
+        }
+        if (usage.cacheWriteInputTokens() > 0) {
+            json.put("cacheWriteInputTokens", usage.cacheWriteInputTokens());
+        }
+        return json;
+    }
+
+    /** A model call's cost, and the prices it was calculated with. */
+    private static ObjectNode cost(JournalEvent.ModelCost cost) {
+        ObjectNode json = Json.object()
+                .put("currency", cost.currency())
+                .put("amount", cost.amount())
+                .put("inputPerMillionTokens", cost.inputPerMillionTokens())
+                .put("outputPerMillionTokens", cost.outputPerMillionTokens());
+        if (cost.cacheReadPerMillionTokens() != null) {
+            json.put("cacheReadPerMillionTokens", cost.cacheReadPerMillionTokens());
+        }
+        if (cost.cacheWritePerMillionTokens() != null) {
+            json.put("cacheWritePerMillionTokens", cost.cacheWritePerMillionTokens());
+        }
+        return json;
     }
 }

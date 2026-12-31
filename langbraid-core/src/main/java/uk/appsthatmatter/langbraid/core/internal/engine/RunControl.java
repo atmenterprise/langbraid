@@ -34,8 +34,7 @@ final class RunControl implements AutoCloseable {
     private final Cancellation cancellation = new Cancellation();
     private final AtomicReference<Stop> stop = new AtomicReference<>();
     private final AtomicInteger modelCalls = new AtomicInteger();
-    private final AtomicLong inputTokens = new AtomicLong();
-    private final AtomicLong outputTokens = new AtomicLong();
+    private final AtomicReference<Usage> used = new AtomicReference<>(Usage.NONE);
     private final Cancellation.Registration stopsWith;
     private final Thread deadline;
 
@@ -87,8 +86,7 @@ final class RunControl implements AutoCloseable {
             Usage earlierUsage, long earlierCost) {
         RunControl control = child(childLimits, childPrices);
         control.modelCalls.set(earlierModelCalls);
-        control.inputTokens.set(earlierUsage.inputTokens());
-        control.outputTokens.set(earlierUsage.outputTokens());
+        control.used.set(earlierUsage);
         control.spentCost.set(earlierCost);
         return control;
     }
@@ -117,7 +115,7 @@ final class RunControl implements AutoCloseable {
         Price price = prices.find(model).orElseThrow(() -> new IllegalStateException(
                 "A cost limit applies, but there is no price for model " + model.provider()
                         + "/" + model.model()));
-        long reserved = micros(price.cost(estimatedInputTokens, maxOutputTokens));
+        long reserved = micros(price.highestCost(estimatedInputTokens, maxOutputTokens));
         for (RunControl run = this; run != null; run = run.parent) {
             long used = run.spentCost.get() + run.reservedCost.addAndGet(reserved);
             BigDecimal allowed = run.limits.maxCost();
@@ -154,7 +152,8 @@ final class RunControl implements AutoCloseable {
             run.spentCost.addAndGet(spent);
         }
         return new JournalEvent.ModelCost(model.provider(), model.model(), prices.currency(),
-                price.inputPerMillionTokens(), price.outputPerMillionTokens(), amount);
+                price.inputPerMillionTokens(), price.outputPerMillionTokens(), amount,
+                price.cacheReadPerMillionTokens(), price.cacheWritePerMillionTokens());
     }
 
     /** What the run has cost so far, or null if it has no prices and spent nothing. */
@@ -188,7 +187,7 @@ final class RunControl implements AutoCloseable {
 
     /** Includes usage by the runs below this one. */
     Usage usage() {
-        return new Usage(inputTokens.get(), outputTokens.get());
+        return used.get();
     }
 
     boolean isStopped() {
@@ -237,8 +236,7 @@ final class RunControl implements AutoCloseable {
 
     void addUsage(Usage usage) {
         for (RunControl run = this; run != null; run = run.parent) {
-            run.inputTokens.addAndGet(usage.inputTokens());
-            run.outputTokens.addAndGet(usage.outputTokens());
+            run.used.accumulateAndGet(usage, Usage::plus);
         }
     }
 

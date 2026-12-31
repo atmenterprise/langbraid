@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Timeout;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.Price;
 import uk.appsthatmatter.langbraid.core.model.Prices;
@@ -29,6 +30,7 @@ import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
@@ -71,6 +73,91 @@ class CostTest {
         assertTrue(timeline.contains("0.00021 USD"), timeline);
         RunGraph.Node node = RunGraph.of(agent.runRecord(result.run())).nodes().getFirst();
         assertEquals(new BigDecimal("0.000105"), node.cost());
+    }
+
+    /** Costs 0.000825 with {@link #CACHE_PRICES}: 100 uncached, 900 read and 20 of output. */
+    private static final Usage CACHED = new Usage(1000, 20, 900, 0);
+    /** Costs 0.00375. */
+    private static final Usage CACHING = new Usage(1000, 0, 0, 1000);
+    private static final Prices CACHE_PRICES = Prices.builder("USD")
+            .price("test", "scripted", Price.perMillionTokens("3", "15")
+                    .withCacheReads("0.25").withCacheWrites("3.75"))
+            .build();
+
+    @Test
+    void recordsCachedTokensAndTheirPrices() {
+        Agent<String> agent = Agent.builder("a")
+                .model(ScriptedModel.of(LOOK.withUsage(CACHING), text("Done").withUsage(CACHED)))
+                .tools(look)
+                .prices(CACHE_PRICES)
+                .build();
+
+        RunResult<String> result = agent.run("Hi");
+
+        assertEquals(CACHING.plus(CACHED), result.usage());
+        JsonNode record = Spec.record(agent, result.run());
+        assertEquals(new BigDecimal("0.00375"),
+                record.at("/operations/0/cost/amount").decimalValue());
+        assertEquals(1000, record.at("/operations/0/usage/cacheWriteInputTokens").asInt());
+        assertFalse(record.at("/operations/0/usage").has("cacheReadInputTokens"));
+        JsonNode cost = record.at("/operations/2/cost");
+        assertEquals(new BigDecimal("0.000825"), cost.get("amount").decimalValue());
+        assertEquals(new BigDecimal("0.25"), cost.get("cacheReadPerMillionTokens").decimalValue());
+        assertEquals(new BigDecimal("3.75"), cost.get("cacheWritePerMillionTokens").decimalValue());
+        assertEquals(2000, record.at("/run/usage/inputTokens").asInt());
+        assertEquals(900, record.at("/run/usage/cacheReadInputTokens").asInt());
+        assertEquals(1000, record.at("/run/usage/cacheWriteInputTokens").asInt());
+        assertEquals(new BigDecimal("0.004575"), record.at("/run/cost/amount").decimalValue());
+        String timeline = RunTimeline.render(agent.runRecord(result.run()));
+        assertTrue(timeline.contains("1000 tokens in (900 read from cache), 20 out"), timeline);
+        assertTrue(timeline.contains(
+                "at 3 in, 0.25 cache read, 3.75 cache write and 15 out per million"), timeline);
+    }
+
+    @Test
+    void countsCachedTokensOfEarlierSegmentsAndNestedAgents() {
+        InMemoryRunStore store = new InMemoryRunStore();
+        Agent<String> helper = Agent.builder("helper")
+                .model(ScriptedModel.byTurn(LOOK.withUsage(CACHING), text("Found").withUsage(CACHED)))
+                .tools(look)
+                .requireApproval("look")
+                .store(store)
+                .build();
+        Agent<String> agent = Agent.builder("main")
+                .model(ScriptedModel.byTurn(
+                        toolCalls(toolCall("1", "helper", "{\"input\":\"x\"}")).withUsage(CACHING),
+                        text("Done").withUsage(CACHED)))
+                .tools(helper.asTool("Helps"))
+                .prices(CACHE_PRICES)
+                .store(store)
+                .build();
+
+        RunResult.AwaitingDecision<?> waiting =
+                assertInstanceOf(RunResult.AwaitingDecision.class, agent.run("Hi"));
+        assertEquals(CACHING.plus(CACHING), waiting.usage());
+        RunResult<String> done = agent.resume(waiting.run(),
+                List.of(waiting.pending().getFirst().approve("ana")));
+
+        assertEquals(new Usage(4000, 40, 1800, 2000), done.usage());
+        JsonNode record = Spec.record(agent, done.run());
+        assertEquals(new BigDecimal("0.00915"), record.at("/run/cost/amount").decimalValue());
+        RunId child = new RunId(record.at("/operations/1/childRunId").asText());
+        assertEquals(900,
+                Spec.record(helper, child).at("/run/usage/cacheReadInputTokens").asInt());
+    }
+
+    @Test
+    void reservesForInputThatMayBeWrittenToACache() {
+        ScriptedModel model = ScriptedModel.of(text("Done"));
+        // About 1,000 input tokens: 0.003 as ordinary input, but 0.00375 if they are cached.
+        AgentBuilder<String> builder = Agent.builder("a").model(model).maxOutputTokens(1)
+                .limits(Limits.defaults().withMaxCost("0.0035"));
+        String input = "word".repeat(1000);
+
+        assertEquals(Limit.COST, assertInstanceOf(RunResult.LimitReached.class,
+                builder.prices(CACHE_PRICES).build().run(input)).limit());
+        assertEquals(List.of(), model.requests());
+        assertInstanceOf(RunResult.Completed.class, builder.prices(PRICES).build().run(input));
     }
 
     @Test

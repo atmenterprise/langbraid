@@ -61,7 +61,14 @@ public final class ScriptedModel implements ChatModel {
     /** Creates a model with the same replies, limited to these capabilities. */
     public ScriptedModel withCapabilities(ModelInfo.Capability... capabilities) {
         return new ScriptedModel(
-                new ModelInfo(info.provider(), info.model(), Set.of(capabilities)), replies, byTurn);
+                new ModelInfo(info.provider(), info.model(), Set.of(capabilities),
+                        info.contextWindow()),
+                replies, byTurn);
+    }
+
+    /** Creates a model with the same replies and this context window, in tokens. */
+    public ScriptedModel withContextWindow(long tokens) {
+        return new ScriptedModel(info.withContextWindow(tokens), replies, byTurn);
     }
 
     /**
@@ -70,7 +77,8 @@ public final class ScriptedModel implements ChatModel {
      */
     public ScriptedModel withName(String provider, String model) {
         return new ScriptedModel(
-                new ModelInfo(provider, model, info.capabilities()), replies, byTurn);
+                new ModelInfo(provider, model, info.capabilities(), info.contextWindow()),
+                replies, byTurn);
     }
 
     @Override
