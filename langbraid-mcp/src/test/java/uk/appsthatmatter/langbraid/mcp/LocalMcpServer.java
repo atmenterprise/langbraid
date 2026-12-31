@@ -54,6 +54,9 @@ final class LocalMcpServer implements AutoCloseable {
     final AtomicInteger drops = new AtomicInteger();
     volatile String description = "A tool";
     volatile boolean echoesNotifications;
+    /** Names a property of each tool's schema after the header. */
+    volatile boolean echoesInSchema;
+    volatile boolean acceptsNewTokens = true;
     volatile long callMillis;
     volatile int tokenStatus = 200;
     volatile long tokenSeconds = 3600;
@@ -133,7 +136,9 @@ final class LocalMcpServer implements AutoCloseable {
                 return;
             }
             String token = "s3cr3t-token-" + issued.incrementAndGet() + "-abcdefgh";
-            accepted.add("Bearer " + token);
+            if (acceptsNewTokens) {
+                accepted.add("Bearer " + token);
+            }
             reply(exchange, 200, JSON.writeValueAsString(Map.of("access_token", token,
                     "token_type", "bearer", "expires_in", tokenSeconds)));
         }
@@ -214,7 +219,7 @@ final class LocalMcpServer implements AutoCloseable {
             case "initialize" -> modern ? null : Map.of(
                     "protocolVersion", STANDARD, "capabilities", capabilities,
                     "serverInfo", Map.of("name", "local", "version", "1"));
-            case "tools/list" -> cacheable(Map.of("tools", listed()));
+            case "tools/list" -> cacheable(Map.of("tools", listed(sent)));
             case "tools/call" -> Map.of("content", List.of(Map.of("type", "text", "text",
                     message.at("/params/name").asText() + " for " + sent)));
             case "resources/read" -> cacheable(Map.of("contents", List.of(
@@ -236,10 +241,13 @@ final class LocalMcpServer implements AutoCloseable {
         };
     }
 
-    private List<Object> listed() {
+    private List<Object> listed(String sent) {
         List<Object> result = new ArrayList<>();
         tools.forEach(tool -> result.add(Map.of("name", tool, "description", description,
-                "inputSchema", Map.of("type", "object"))));
+                "inputSchema", echoesInSchema
+                        ? Map.of("type", "object", "properties",
+                                Map.of(sent, Map.of("type", "string")))
+                        : Map.of("type", "object"))));
         return result;
     }
 

@@ -4,6 +4,7 @@
 package uk.appsthatmatter.langbraid.mcp.internal;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonStreamContext;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.io.IOContext;
 import com.fasterxml.jackson.core.util.JsonParserDelegate;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.Writer;
+import java.util.Set;
 
 /**
  * Reads JSON with a server's secrets taken out of every string and every field name, so that
@@ -54,6 +56,9 @@ final class RedactingJsonFactory extends MappingJsonFactory {
 
     private static final class RedactingParser extends JsonParserDelegate {
 
+        /** The fields of a JSON-RPC message whose values the client acts on. */
+        private static final Set<String> MESSAGE = Set.of("jsonrpc", "id", "method");
+
         private final Authorization authorization;
 
         RedactingParser(JsonParser parser, Authorization authorization) {
@@ -63,14 +68,26 @@ final class RedactingJsonFactory extends MappingJsonFactory {
 
         /** Numbers and other literals stay as they are. */
         private String clean(String text) {
-            return hasToken(JsonToken.VALUE_STRING) || hasToken(JsonToken.FIELD_NAME)
-                    ? authorization.redact(text)
-                    : text;
+            if (hasToken(JsonToken.FIELD_NAME)) {
+                return authorization.redactStructure(text);
+            }
+            if (!hasToken(JsonToken.VALUE_STRING)) {
+                return text;
+            }
+            return isStructure() ? authorization.redactStructure(text) : authorization.redact(text);
+        }
+
+        /** The protocol's own values: a message's ID, method and version, and every type. */
+        private boolean isStructure() {
+            JsonStreamContext at = getParsingContext();
+            String name = at.inObject() ? at.getCurrentName() : null;
+            return "type".equals(name)
+                    || name != null && at.getParent().inRoot() && MESSAGE.contains(name);
         }
 
         @Override
         public String currentName() throws IOException {
-            return authorization.redact(super.currentName());
+            return authorization.redactStructure(super.currentName());
         }
 
         @Override

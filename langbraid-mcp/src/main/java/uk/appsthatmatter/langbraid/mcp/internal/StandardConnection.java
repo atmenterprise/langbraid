@@ -42,7 +42,7 @@ public final class StandardConnection implements McpConnection {
                 stdioTransport.setStdErrorHandler(line -> { });
                 yield stdioTransport;
             }
-            case Address.Http http -> http(http, json);
+            case Address.Http http -> new PatientTransport(http(http, json));
         };
         McpSyncClient client = McpClient.sync(transport)
                 .requestTimeout(timeout)

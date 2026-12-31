@@ -43,7 +43,9 @@ public final class Authorization {
     /** Parameters with such names hold secrets, even if the value looks like a word. */
     private static final Pattern SECRET_NAME = Pattern.compile(
             "(?i).*(token|key|secret|pass|pwd|auth|cred|sig|response|code|jwt|session).*");
-    private static final Pattern WORDS = Pattern.compile("[A-Za-z]+([-_.:/][A-Za-z]+)*");
+    /** Ordinary words. Letters in mixed case are more likely to be encoded. */
+    private static final Pattern WORDS = Pattern.compile(
+            "([A-Z]?[a-z]+|[A-Z]+)([-_.:/]([A-Z]?[a-z]+|[A-Z]+))*");
 
     private final String value;
     /** Where the header comes from if it changes, or null. */
@@ -210,11 +212,16 @@ public final class Authorization {
         return redact(text, hidden());
     }
 
-    /** Leaves out short numbers, which could be the numbers of a protocol message. */
-    String redactRaw(String text) {
+    /**
+     * For field names and whole messages. A credential that is only a short word or number, such
+     * as {@code Bearer dev}, stays in them, since the protocol and the tools' schemas could use
+     * the same word, and wouldn't work without it.
+     */
+    String redactStructure(String text) {
         return redact(text, hidden().stream()
                 .filter(secret -> secret.length() >= DISTINCTIVE
-                        || !secret.chars().allMatch(Character::isDigit))
+                        || !WORDS.matcher(secret).matches()
+                        && !secret.chars().allMatch(Character::isDigit))
                 .toList());
     }
 
@@ -290,8 +297,7 @@ public final class Authorization {
 
     /**
      * Reads JSON from the server with the header's value taken out of every string and field
-     * name. The SDK
-     * gets only the result, so its own logs don't hold the value either.
+     * name. The SDK gets only the result, so its own logs don't hold the value either.
      */
     public ObjectMapper reader() {
         return hidesSomething()

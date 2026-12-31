@@ -33,8 +33,8 @@ import reactor.core.publisher.Flux;
  * Takes a server's secrets out of its responses before the MCP SDK sees them. The SDK logs some
  * responses as they came, also as warnings, and quotes them in errors.
  *
- * <p>A secret of only a few digits stays in the raw text, where it can't be told from a number
- * of the protocol. {@link Authorization#reader()} finds it in strings.
+ * <p>A credential that is only a short word or number stays in the raw text, where it can't be
+ * told from the protocol. {@link Authorization#reader()} finds it in strings.
  */
 final class RedactingHttpClient extends HttpClient {
 
@@ -222,7 +222,7 @@ final class RedactingHttpClient extends HttpClient {
             pending.reset();
             pending.write(all, length, all.length - length);
             String text = new String(all, 0, length, StandardCharsets.ISO_8859_1);
-            return List.of(ByteBuffer.wrap(authorization.redactRaw(text)
+            return List.of(ByteBuffer.wrap(authorization.redactStructure(text)
                     .getBytes(StandardCharsets.ISO_8859_1)));
         }
     }
