@@ -513,7 +513,7 @@
                   "earlierMessageCount": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "How many messages of earlier turns were sent before the run's own. Reasoning in them can have been left out. Absent if there were none."
+                    "description": "How many messages of earlier turns were sent before the run's own. Reasoning and tool calls in them can have been left out. Absent if there were none."
                   },
                   "maxOutputTokens": {
                     "type": "integer",

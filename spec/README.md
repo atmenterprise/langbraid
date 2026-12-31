@@ -15,7 +15,7 @@ Rules for readers:
 - Ignore unknown fields, operation types and event types.
 - A captured value is `recorded`, `redacted` or `not_recorded`. Never treat the last two as empty.
 - A model call sent the instructions, the tools and the first `messageCount` messages. This works because a conversation is only ever appended to. If an attempt has `changedRequest`, it sent that instead.
-- A run with `run.conversationId` is a turn of that conversation. Its record holds only its own messages. If it has `run.previousRunId`, the messages of that run, and of the turns it continues from in the same way, were sent first. The call's `earlierMessageCount` says how many. Their reasoning is left out if the instructions, tools, output or model had changed since.
+- A run with `run.conversationId` is a turn of that conversation. Its record holds only its own messages. If it has `run.previousRunId`, the messages of that run, and of the turns it continues from in the same way, were sent first. The call's `earlierMessageCount` says how many. Their reasoning is left out if the instructions, tools, output or model had changed since, and their tool calls if the agent has no tools.
 - `reasoning` is the model's own account, not verified evidence.
 - A graph's run has `run.graph`, and its operations are `step`s. It keeps `run.agent` with the graph's name and fingerprint, so readers of agent runs can still read it.
 - A step with `route` went to `next` because its route chose it from the step's `output`. Without `route`, `next` is the step's only edge.

@@ -127,6 +127,9 @@ public final class Agent<T> {
      * {@link ConflictException} and stops. Don't resume a run that is still running. Resuming a
      * run that has finished returns its result again, or throws if it failed.
      *
+     * <p>A turn of a conversation ends as cancelled if the options' cancellation is already
+     * cancelled, even if it waits for decisions, so that the conversation can go on without it.
+     *
      * @param decisions decisions about some or all of the pending calls. The run pauses again
      *     if any are left.
      * @throws IllegalArgumentException if the run is unknown, was started by another agent, or

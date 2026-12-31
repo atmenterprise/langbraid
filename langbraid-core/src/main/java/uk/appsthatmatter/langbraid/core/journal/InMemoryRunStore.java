@@ -4,11 +4,10 @@
 package uk.appsthatmatter.langbraid.core.journal;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
@@ -30,8 +29,10 @@ public final class InMemoryRunStore implements RunStore {
 
     private final int maxRuns;
     private final Map<RunId, List<JournalEntry>> runs = new LinkedHashMap<>();
-    /** The runs of conversations' turns, which are only forgotten with the conversation. */
-    private final Set<RunId> turns = new HashSet<>();
+    /**
+     * The log of each conversation, by the runs of its turns, which are only forgotten together.
+     */
+    private final Map<RunId, RunId> turns = new HashMap<>();
 
     public InMemoryRunStore() {
         this(DEFAULT_MAX_RUNS);
@@ -60,10 +61,18 @@ public final class InMemoryRunStore implements RunStore {
         List<JournalEntry> stored = runs.computeIfAbsent(run, id -> new ArrayList<>());
         stored.addAll(entries);
         if (isConversation(stored)) {
-            turns.addAll(turnsIn(entries));
-            // The oldest are looked at first, and this one is in use.
-            runs.remove(run);
-            runs.put(run, stored);
+            turnsIn(entries).forEach(turn -> turns.put(turn, run));
+            moveToEnd(run);
+        } else if (turns.containsKey(run)) {
+            moveToEnd(turns.get(run));
+        }
+    }
+
+    /** The oldest are looked at first, and this conversation is in use. */
+    private void moveToEnd(RunId log) {
+        List<JournalEntry> journal = runs.remove(log);
+        if (journal != null) {
+            runs.put(log, journal);
         }
     }
 
@@ -112,7 +121,7 @@ public final class InMemoryRunStore implements RunStore {
                     oldest.add(entry.getKey());
                     left -= its.size() + 1;
                 }
-            } else if (journal.getLast().endsRun() && !turns.contains(entry.getKey())) {
+            } else if (journal.getLast().endsRun() && !turns.containsKey(entry.getKey())) {
                 oldest.add(entry.getKey());
                 left--;
             }

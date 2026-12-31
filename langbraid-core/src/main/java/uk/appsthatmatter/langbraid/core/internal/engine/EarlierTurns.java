@@ -51,8 +51,11 @@ final class EarlierTurns {
         }
     }
 
-    /** @param origins what the turn's responses depended on, which can change if it resumed */
-    private record Completed(RunId previous, List<Message> messages, Set<Origin> origins) {}
+    /**
+     * @param origin what every response of the turn depended on, or null if they differ or
+     *     something else changed what was sent, so that its reasoning can't be sent again
+     */
+    private record Completed(RunId previous, List<Message> messages, Origin origin) {}
 
     /**
      * Follows the turns back from the last completed one.
@@ -75,6 +78,7 @@ final class EarlierTurns {
     private static Completed read(List<JournalEntry> journal) {
         List<Message> messages = new ArrayList<>();
         Set<Origin> origins = new HashSet<>();
+        boolean reusable = true;
         RunId previous = null;
         String fingerprint = null;
         ModelName called = null;
@@ -100,15 +104,20 @@ final class EarlierTurns {
                     // An attempt goes to the first model unless one just failed over.
                     answering = fallback == null ? called : fallback;
                     fallback = null;
+                    // An interceptor sent something other than the messages stored here.
+                    reusable &= e.changedRequest() == null;
                 }
                 case JournalEvent.ModelCallFinished e -> {
                     messages.add(e.response().message());
+                    // A fallback model was sent what suited the first model.
+                    reusable &= answering.equals(called);
                     origins.add(new Origin(fingerprint, answering.provider(), answering.model()));
                 }
                 default -> { }
             }
         }
-        return new Completed(previous, messages, origins);
+        return new Completed(previous, messages,
+                reusable && origins.size() == 1 ? origins.iterator().next() : null);
     }
 
     private record ModelName(String provider, String model) {}
@@ -120,11 +129,19 @@ final class EarlierTurns {
      * tools, output and model as the current ones, because a provider can reject it otherwise.
      * The rule depends on nothing else, so reasoning that is sent again always follows the same
      * messages as when it was written.
+     *
+     * @param hasTools whether the current agent has any tools. If not, earlier tool calls and
+     *     their results are left out too, because a provider can reject them, and an answer that
+     *     was submitted by a call becomes text.
      */
-    List<Message> messages(Origin current, Prompts prompts) {
+    List<Message> messages(Origin current, boolean hasTools, Prompts prompts) {
         List<Message> messages = new ArrayList<>();
         for (Completed turn : turns) {
-            add(messages, turn, turn.origins().equals(Set.of(current)), prompts);
+            if (hasTools) {
+                add(messages, turn, current.equals(turn.origin()), prompts);
+            } else {
+                addText(messages, turn, current.equals(turn.origin()));
+            }
         }
         return messages;
     }
@@ -151,6 +168,33 @@ final class EarlierTurns {
         }
     }
 
+    /** Adds a turn for an agent without tools. */
+    private static void addText(List<Message> messages, Completed turn, boolean keepReasoning) {
+        if (keepReasoning) {
+            // The turn had no tools either, so only its last answer could need leaving out.
+            add(messages, turn, true, Prompts.DEFAULTS);
+            return;
+        }
+        Message last = turn.messages().getLast();
+        for (Message message : turn.messages()) {
+            if (message.role() == Message.Role.TOOL) {
+                continue;
+            }
+            List<Part> parts = new ArrayList<>();
+            for (Part part : withoutReasoning(message).parts()) {
+                if (!(part instanceof Part.ToolCall call)) {
+                    parts.add(part);
+                } else if (message == last) {
+                    parts.add(new Part.Text(call.argumentsJson()));
+                }
+            }
+            Message sent = new Message(message.role(), parts);
+            if (!saysNothing(sent)) {
+                messages.add(sent);
+            }
+        }
+    }
+
     private static boolean saysNothing(Message message) {
         return message.role() == Message.Role.ASSISTANT
                 && message.toolCalls().isEmpty() && message.text().isBlank();
@@ -158,13 +202,21 @@ final class EarlierTurns {
 
     /**
      * Leaves out what only the provider understands. That includes the provider's own form of
-     * text and tool calls, which can refer to the reasoning or carry its signature.
+     * text and tool calls, which can refer to the reasoning or carry its signature. Blank text
+     * is left out too, because another provider can reject it.
      */
     private static Message withoutReasoning(Message message) {
+        if (message.role() == Message.Role.USER) {
+            return message;
+        }
         List<Part> parts = new ArrayList<>();
         for (Part part : message.parts()) {
             switch (part) {
-                case Part.Text text -> parts.add(new Part.Text(text.text()));
+                case Part.Text text -> {
+                    if (!text.text().isBlank()) {
+                        parts.add(new Part.Text(text.text()));
+                    }
+                }
                 case Part.ToolCall call -> parts.add(new Part.ToolCall(
                         call.id(), call.name(), call.argumentsJson(), null));
                 case Part.ToolResult result -> parts.add(result);

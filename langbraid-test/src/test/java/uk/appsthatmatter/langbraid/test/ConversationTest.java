@@ -14,6 +14,7 @@ import static uk.appsthatmatter.langbraid.test.ScriptedReply.toolCall;
 import static uk.appsthatmatter.langbraid.test.ScriptedReply.toolCalls;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
@@ -211,6 +213,47 @@ class ConversationTest {
     }
 
     @Test
+    void aPausedTurnCanBeGivenUp() {
+        ScriptedModel model = ScriptedModel.of(
+                toolCalls(toolCall("1", "save", "{\"id\":\"7\"}")), text("Two"));
+        Agent<String> agent = agent(model).tools(save()).requireApproval("save").build();
+        // A changed agent can give it up too, without being allowed to continue it.
+        Agent<String> changed = agent(model).instructions("Be brief").tools(save()).build();
+        RunId paused = agent.run("a", turn).run();
+
+        assertInstanceOf(RunResult.Cancelled.class, changed.resume(paused, List.of(), cancelled()));
+
+        Spec.record(agent, paused);
+        agent.run("b", turn);
+        assertEquals(List.of(Message.user("b")), model.requests().getLast().messages());
+    }
+
+    /** Resuming it would otherwise ask whether the tool took effect. */
+    @Test
+    void aTurnThatDiedInAToolCanBeGivenUp() {
+        Agent<String> dying = agent(ScriptedModel.of(
+                toolCalls(toolCall("1", "save", "{\"id\":\"7\"}")))).tools(save())
+                .store(dyingAt("tool_finished")).build();
+        assertThrows(Died.class, () -> dying.run("a", turn));
+        Agent<String> agent = agent(ScriptedModel.of(text("One"))).tools(save()).build();
+        RunId run = turns().getLast().run();
+
+        assertInstanceOf(RunResult.Cancelled.class, agent.resume(run, List.of(), cancelled()));
+        assertInstanceOf(RunResult.Completed.class, agent.run("b", turn));
+    }
+
+    /** Outside a conversation nothing has to be freed, so this works as it did before. */
+    @Test
+    void aPausedRunWithoutAConversationStaysPaused() {
+        Agent<String> agent = agent(ScriptedModel.of(
+                toolCalls(toolCall("1", "save", "{\"id\":\"7\"}")))).tools(save())
+                .requireApproval("save").build();
+        RunId paused = agent.run("a").run();
+        assertInstanceOf(RunResult.AwaitingDecision.class,
+                agent.resume(paused, List.of(), cancelled()));
+    }
+
+    @Test
     void aTurnThatNeverStartedDoesNotBlockTheNext() {
         ScriptedModel model = ScriptedModel.of(text("One"), text("Two"));
         Agent<String> agent = agent(model).build();
@@ -325,6 +368,73 @@ class ConversationTest {
         assertEquals(PLAIN, main.requests().getLast().messages().get(1));
     }
 
+    /** The fallback's reasoning followed messages that were prepared for the first model. */
+    @Test
+    void leavesOutReasoningOfAFallbackThatBecameTheMainModel() {
+        ScriptedModel backup = ScriptedModel.of(THOUGHT, text("Two")).withName("test", "b");
+        agent(FallbackModel.of(ScriptedModel.of(ScriptedReply.failure(true)), backup)).build()
+                .run("a", turn);
+        agent(backup).build().run("b", turn);
+        assertEquals(PLAIN, backup.requests().getLast().messages().get(1));
+    }
+
+    @Test
+    void leavesOutReasoningWrittenForAChangedRequest() {
+        ScriptedModel model = ScriptedModel.of(THOUGHT, text("Two"));
+        Agent<String> agent = agent(model).interceptModel((request, context, next) -> {
+            List<Message> messages = new ArrayList<>(request.messages());
+            messages.add(Message.user("Reminder"));
+            return next.proceed(new ChatRequest(request.instructions(), messages,
+                    request.tools(), request.outputSchemaJson(), request.maxOutputTokens()));
+        }).build();
+        agent.run("a", turn);
+        agent.run("b", turn);
+        assertEquals(PLAIN, model.requests().getLast().messages().get(1));
+    }
+
+    /** The turn's own reasoning must go on following the same messages. */
+    @Test
+    void aTurnResumedWithAnotherModelIsSentTheSameEarlierMessages() {
+        ScriptedReply save = toolCalls(toolCall("1", "save", "{\"id\":\"7\"}"));
+        ScriptedModel model = ScriptedModel.byTurn(THOUGHT, save);
+        ScriptedModel newer = ScriptedModel.byTurn(THOUGHT, save, text("Two"), text("Three"))
+                .withName("test", "newer");
+        Agent<String> before = agent(model).tools(save()).requireApproval("save").build();
+        Agent<String> after = agent(newer).tools(save()).requireApproval("save").build();
+        before.run("a", turn);
+        RunResult.AwaitingDecision<?> waiting =
+                assertInstanceOf(RunResult.AwaitingDecision.class, before.run("b", turn));
+        List<Message> first = model.requests().getLast().messages();
+
+        after.resume(waiting.run(), List.of(waiting.pending().getFirst().approve("ben")));
+        assertEquals(first, newer.requests().getLast().messages().subList(0, first.size()));
+
+        after.run("c", turn);
+        assertEquals(PLAIN, newer.requests().getLast().messages().get(1));
+    }
+
+    @Test
+    void anAgentWithoutToolsIsSentNoToolCalls() {
+        Agent<Item> typed = Agent.builder("typed").model(ScriptedModel.of(
+                ScriptedReply.message(StopReason.TOOL_CALLS, new Part.Text("\n"),
+                        toolCall("1", "save", "{\"id\":\"7\"}")),
+                toolCalls(toolCall("2", "submit_answer", "{\"id\":\"7\"}")))
+                .withCapabilities(ModelInfo.Capability.TOOLS))
+                .output(Item.class).tools(save()).store(store).build();
+        ScriptedModel plain = ScriptedModel.of(text("Two"), text("Three"));
+        ScriptedModel withTools = ScriptedModel.of(text("Four"));
+        typed.run("a", turn);
+        agent(plain).build().run("b", turn);
+        assertEquals(List.of(Message.user("a"), assistant("{\"id\":\"7\"}"), Message.user("b")),
+                plain.requests().getLast().messages());
+
+        agent(withTools).tools(save()).build().run("c", turn);
+        List<Message> sent = withTools.requests().getLast().messages();
+        assertEquals(8, sent.size());
+        assertEquals(List.of(toolCall("1", "save", "{\"id\":\"7\"}")), sent.get(1).parts(),
+                "without the blank text");
+    }
+
     /** The turn is resumed by an agent whose instructions changed while it was paused. */
     @Test
     void aTurnResumedWithAChangedAgentLeavesOutEarlierReasoning() {
@@ -358,7 +468,7 @@ class ConversationTest {
                 .store(store).build();
         ScriptedModel model = ScriptedModel.of(ScriptedReply.message(StopReason.COMPLETE,
                 new Part.Reasoning("Nothing to add", SIGNED)), text("Two"));
-        Agent<String> second = agent(model).build();
+        Agent<String> second = agent(model).tools(save()).build();
 
         assertEquals(new Item("7"), assertInstanceOf(
                 RunResult.Completed.class, first.run("a", turn)).output());
@@ -451,6 +561,26 @@ class ConversationTest {
         assertFalse(small.exists(waiting.run()));
     }
 
+    /** Resuming a turn uses its conversation, so older runs are forgotten first. */
+    @Test
+    void theInMemoryStoreCountsAResumeAsUse() {
+        InMemoryRunStore small = new InMemoryRunStore(4);
+        Agent<String> agent = agent(ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "save", "{\"id\":\"7\"}")), text("1")))
+                .tools(save()).requireApproval("save").store(small).build();
+        Agent<String> other = agent(ScriptedModel.byTurn(text("x"))).store(small).build();
+        RunResult.AwaitingDecision<?> waiting =
+                assertInstanceOf(RunResult.AwaitingDecision.class, agent.run("a", turn));
+        RunId older = other.run("other").run();
+        other.run("other");
+        agent.resume(waiting.run(), List.of(waiting.pending().getFirst().approve("ben")));
+
+        other.run("other");
+
+        assertFalse(small.exists(older));
+        assertTrue(small.exists(waiting.run()));
+    }
+
     @Test
     void optionsKeepTheConversation() {
         RunOptions options = turn.withUser("ana").withTenant("acme").withRunId(RunId.random())
@@ -461,6 +591,12 @@ class ConversationTest {
         assertNull(new RunOptions(event -> { }, new Cancellation(), false, null, "a", "b")
                 .conversation());
         assertThrows(IllegalArgumentException.class, () -> new ConversationId(" "));
+    }
+
+    private static RunOptions cancelled() {
+        Cancellation cancelled = new Cancellation();
+        cancelled.cancel();
+        return RunOptions.defaults().withCancellation(cancelled);
     }
 
     private AgentBuilder<String> agent(ChatModel model) {

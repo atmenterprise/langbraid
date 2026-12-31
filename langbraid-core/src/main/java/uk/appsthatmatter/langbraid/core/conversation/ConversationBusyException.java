@@ -13,8 +13,11 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  *
  * <p>If that turn's run {@linkplain #isPaused() is paused}, resume it with decisions. If not, it
  * is still running, or its process ended. The store can't tell which, so the application resumes
- * the run if it knows that the process ended. To give the turn up instead, resume it with a
- * {@code Cancellation} that is already cancelled.
+ * the run if it knows that the process ended.
+ *
+ * <p>To give the turn up instead, whether it is paused or its process ended, resume it with a
+ * {@code Cancellation} that is already cancelled. The run ends as cancelled, and the conversation
+ * goes on without it.
  */
 public final class ConversationBusyException extends ConflictException {
 

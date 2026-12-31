@@ -458,7 +458,8 @@ public abstract class RunStoreContract {
             assertEquals(TURNS, effects.keys("upsert").size(), at);
             assertEquals(Set.of("owner at acme"), effects.workedFor(), at);
             Conversation read = new Conversations(store).read(conversation).orElseThrow();
-            assertEquals(TURNS, startedTurns(store, conversation), at);
+            assertEquals(TURNS, read.turns().stream()
+                    .filter(ConversationTurn::started).count(), at);
             assertEquals(last, read.turns().getLast().run(), at);
             assertTrue(read.belongsTo("owner", "acme"), at);
             RunResult<String> result =
