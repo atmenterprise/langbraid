@@ -14,7 +14,8 @@ final class Usages {
     private Usages() {}
 
     /**
-     * Input includes tokens read from or written to the cache. When a fallback model answered,
+     * Claude reports cached tokens apart from the rest of the input, and LangBraid's input includes
+     * them. When a fallback model answered,
      * the top-level usage covers only its attempt, so every attempt in {@code iterations} is
      * added up instead.
      *
@@ -25,23 +26,22 @@ final class Usages {
                 ? null
                 : ObjectMappers.jsonMapper().valueToTree(iterations);
         if (attempts != null && attempts.isArray() && !attempts.isEmpty()) {
-            long input = 0;
-            long output = 0;
+            Usage total = Usage.NONE;
             for (JsonNode attempt : attempts) {
-                input += inputTokens(attempt);
-                output += attempt.path("output_tokens").asLong();
+                total = total.plus(usage(
+                        attempt.path("input_tokens").asLong(),
+                        attempt.path("output_tokens").asLong(),
+                        attempt.path("cache_read_input_tokens").asLong(),
+                        attempt.path("cache_creation_input_tokens").asLong()));
             }
-            return new Usage(input, output);
+            return total;
         }
-        long input = usage.inputTokens()
-                + usage.cacheReadInputTokens().orElse(0L)
-                + usage.cacheCreationInputTokens().orElse(0L);
-        return new Usage(input, usage.outputTokens());
+        return usage(usage.inputTokens(), usage.outputTokens(),
+                usage.cacheReadInputTokens().orElse(0L),
+                usage.cacheCreationInputTokens().orElse(0L));
     }
 
-    private static long inputTokens(JsonNode attempt) {
-        return attempt.path("input_tokens").asLong()
-                + attempt.path("cache_read_input_tokens").asLong()
-                + attempt.path("cache_creation_input_tokens").asLong();
+    private static Usage usage(long uncached, long output, long cacheRead, long cacheWrite) {
+        return new Usage(uncached + cacheRead + cacheWrite, output, cacheRead, cacheWrite);
     }
 }

@@ -8,6 +8,7 @@ import com.anthropic.core.ObjectMappers;
 import com.anthropic.models.messages.CacheControlEphemeral;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.JsonOutputFormat;
+import com.anthropic.models.messages.MessageCountTokensParams;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.OutputConfig;
@@ -19,6 +20,7 @@ import com.anthropic.models.messages.ToolUseBlockParam;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,11 +36,19 @@ final class RequestMapper {
 
     private static final ObjectMapper JSON = ObjectMappers.jsonMapper();
     private static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";
+    private static final List<String> NOT_COUNTED = List.of("max_tokens", "fallbacks");
 
     private RequestMapper() {}
 
-    /** @throws IllegalArgumentException if the request contains JSON that cannot be read */
+    /**
+     * @throws IllegalArgumentException if the request contains JSON that cannot be read, or tools
+     *     added during the conversation
+     */
     static MessageCreateParams params(RequestSettings settings, ChatRequest request) {
+        if (!request.toolAdditions().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "tools added during a conversation are not supported");
+        }
         MessageCreateParams.Builder params = MessageCreateParams.builder()
                 .model(settings.model())
                 .maxTokens(request.maxOutputTokens())
@@ -69,6 +79,27 @@ final class RequestMapper {
                     : MessageParam.ofUserOfContentBlockParams(blocks));
         }
         return params.build();
+    }
+
+    /**
+     * What {@link #params} would send, without the fields that token counting rejects. The beta
+     * header stays, because Claude reads the {@code fallback} blocks of earlier answers only
+     * with it.
+     *
+     * @throws IllegalArgumentException as {@link #params} does
+     */
+    static MessageCountTokensParams countParams(RequestSettings settings, ChatRequest request) {
+        MessageCreateParams params = params(settings, request);
+        ObjectNode body = JSON.valueToTree(params._body());
+        body.remove(NOT_COUNTED);
+        try {
+            return MessageCountTokensParams.builder()
+                    .body(JSON.treeToValue(body, MessageCountTokensParams.Body.class))
+                    .additionalHeaders(params._additionalHeaders())
+                    .build();
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException(e.getOriginalMessage(), e);
+        }
     }
 
     private static OutputConfig outputConfig(RequestSettings settings, ChatRequest request) {

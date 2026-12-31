@@ -7,6 +7,7 @@ import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
@@ -42,10 +43,12 @@ public final class OpenAiModel implements ChatModel {
 
     private final OpenAIClient client;
     private final Settings settings;
+    private final Long contextWindow;
 
-    private OpenAiModel(OpenAIClient client, Settings settings) {
+    private OpenAiModel(OpenAIClient client, Settings settings, Long contextWindow) {
         this.client = client;
         this.settings = settings;
+        this.contextWindow = contextWindow;
     }
 
     public static Builder builder(String model) {
@@ -55,13 +58,20 @@ public final class OpenAiModel implements ChatModel {
     @Override
     public ModelInfo info() {
         return new ModelInfo(PROVIDER, settings.model(),
-                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT));
+                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT),
+                contextWindow);
     }
 
     @Override
     public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
             throws ModelException {
         return OpenAiCall.run(client, settings, request, onDelta);
+    }
+
+    /** Asks OpenAI to count the tokens. */
+    @Override
+    public OptionalLong countTokens(ChatRequest request) throws ModelException {
+        return OptionalLong.of(OpenAiCall.countTokens(client, settings, request));
     }
 
     /** Configures an {@link OpenAiModel}. */
@@ -72,6 +82,7 @@ public final class OpenAiModel implements ChatModel {
         private boolean reasoning = true;
         private Effort effort;
         private Double temperature;
+        private Long contextWindow;
 
         private Builder(String model) {
             this.model = Objects.requireNonNull(model, "model");
@@ -108,6 +119,18 @@ public final class OpenAiModel implements ChatModel {
             return this;
         }
 
+        /**
+         * The most tokens a call to this model can hold, input and output together. Unset by
+         * default, which means unknown: LangBraid doesn't know the windows of models.
+         */
+        public Builder contextWindow(long tokens) {
+            if (tokens < 1) {
+                throw new IllegalArgumentException("The context window must be positive");
+            }
+            contextWindow = tokens;
+            return this;
+        }
+
         public OpenAiModel build() {
             if (effort != null && !reasoning) {
                 throw new IllegalStateException("An effort needs reasoning to be on");
@@ -118,7 +141,8 @@ public final class OpenAiModel implements ChatModel {
             return new OpenAiModel(configured.withOptions(options -> options.maxRetries(0)),
                     new Settings(model, reasoning,
                             effort == null ? null : effort.name().toLowerCase(Locale.ROOT),
-                            temperature));
+                            temperature),
+                    contextWindow);
         }
     }
 }

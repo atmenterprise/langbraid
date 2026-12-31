@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.openai.core.ObjectMappers;
 import com.openai.models.responses.ResponseCreateParams;
+import com.openai.models.responses.inputtokens.InputTokenCountParams;
+import java.util.List;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
@@ -26,9 +28,15 @@ final class RequestBody {
 
     private static final ObjectMapper JSON = ObjectMappers.jsonMapper();
 
+    private static final List<String> NOT_COUNTED =
+            List.of("store", "max_output_tokens", "temperature", "include");
+
     private RequestBody() {}
 
-    /** @throws IllegalArgumentException if the request contains JSON that cannot be read */
+    /**
+     * @throws IllegalArgumentException if the request contains JSON that cannot be read, or tools
+     *     added during the conversation
+     */
     static ResponseCreateParams params(Settings settings, ChatRequest request) {
         try {
             return ResponseCreateParams.builder()
@@ -39,7 +47,28 @@ final class RequestBody {
         }
     }
 
+    /**
+     * What {@link #params} would send, without the fields that token counting doesn't have.
+     *
+     * @throws IllegalArgumentException as {@link #params} does
+     */
+    static InputTokenCountParams countParams(Settings settings, ChatRequest request) {
+        ObjectNode body = json(settings, request);
+        body.remove(NOT_COUNTED);
+        try {
+            return InputTokenCountParams.builder()
+                    .body(JSON.treeToValue(body, InputTokenCountParams.Body.class))
+                    .build();
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException(e.getOriginalMessage(), e);
+        }
+    }
+
     static ObjectNode json(Settings settings, ChatRequest request) {
+        if (!request.toolAdditions().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "tools added during a conversation are not supported");
+        }
         ObjectNode body = JSON.createObjectNode()
                 .put("model", settings.model())
                 .put("store", false)

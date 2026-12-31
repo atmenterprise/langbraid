@@ -6,6 +6,7 @@ package uk.appsthatmatter.langbraid.anthropic;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.anthropic.internal.ClaudeCall;
@@ -40,10 +41,12 @@ public final class ClaudeModel implements ChatModel {
 
     private final AnthropicClient client;
     private final RequestSettings settings;
+    private final Long contextWindow;
 
-    private ClaudeModel(AnthropicClient client, RequestSettings settings) {
+    private ClaudeModel(AnthropicClient client, RequestSettings settings, Long contextWindow) {
         this.client = client;
         this.settings = settings;
+        this.contextWindow = contextWindow;
     }
 
     public static Builder builder(String model) {
@@ -53,13 +56,23 @@ public final class ClaudeModel implements ChatModel {
     @Override
     public ModelInfo info() {
         return new ModelInfo(PROVIDER, settings.model(),
-                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT));
+                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT),
+                contextWindow);
     }
 
     @Override
     public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
             throws ModelException {
         return ClaudeCall.run(client, settings, request, onDelta);
+    }
+
+    /**
+     * Asks Anthropic to count the tokens, which is free but has its own rate limit. The count is
+     * for this model, even if a fallback model would answer.
+     */
+    @Override
+    public OptionalLong countTokens(ChatRequest request) throws ModelException {
+        return OptionalLong.of(ClaudeCall.countTokens(client, settings, request));
     }
 
     /** Configures a {@link ClaudeModel}. */
@@ -71,6 +84,7 @@ public final class ClaudeModel implements ChatModel {
         private Reasoning reasoning = Reasoning.SUMMARIZED;
         private boolean promptCaching = true;
         private boolean refusalFallback = true;
+        private Long contextWindow;
 
         private Builder(String model) {
             this.model = Objects.requireNonNull(model, "model");
@@ -116,6 +130,18 @@ public final class ClaudeModel implements ChatModel {
             return this;
         }
 
+        /**
+         * The most tokens a call to this model can hold, input and output together. Unset by
+         * default, which means unknown: LangBraid doesn't know the windows of models.
+         */
+        public Builder contextWindow(long tokens) {
+            if (tokens < 1) {
+                throw new IllegalArgumentException("The context window must be positive");
+            }
+            contextWindow = tokens;
+            return this;
+        }
+
         public ClaudeModel build() {
             AnthropicClient configured = client == null
                     ? AnthropicOkHttpClient.builder().fromEnv().build()
@@ -123,7 +149,8 @@ public final class ClaudeModel implements ChatModel {
             return new ClaudeModel(
                     configured.withOptions(options -> options.maxRetries(0)),
                     new RequestSettings(model, effort.name(), reasoning == Reasoning.SUMMARIZED,
-                            promptCaching, refusalFallback && RequestSettings.hasFallback(model)));
+                            promptCaching, refusalFallback && RequestSettings.hasFallback(model)),
+                    contextWindow);
         }
     }
 }
