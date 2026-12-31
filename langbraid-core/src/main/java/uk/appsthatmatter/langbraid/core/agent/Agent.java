@@ -85,12 +85,18 @@ public final class Agent<T> {
         return run(input, RunOptions.defaults().withEvents(onEvent));
     }
 
-    /** Runs the agent with extra settings. */
+    /**
+     * Runs the agent with extra settings.
+     *
+     * @throws ConflictException if the store already has a run with the chosen ID, or the
+     *     conversation can't take the turn. See {@link RunOptions#withConversation}.
+     * @throws AgentException if the run fails
+     */
     public RunResult<T> run(String input, RunOptions options) {
         Objects.requireNonNull(input, "input");
         return AgentRun.start(definition, input, options.runId(),
-                new Identity(options.user(), options.tenant()), options.onEvent(),
-                options.cancellation());
+                new Identity(options.user(), options.tenant()), options.conversation(),
+                options.onEvent(), options.cancellation());
     }
 
     /**

@@ -35,6 +35,7 @@ import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
+import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.InvalidOutputException;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -65,20 +66,31 @@ public final class AgentRun<T> {
         this.output = agent.output();
     }
 
-    /** Runs the agent on the current thread. */
+    /**
+     * Runs the agent on the current thread.
+     *
+     * @param conversation the conversation that the run is the next turn of, or null
+     */
     public static <T> RunResult<T> start(
             AgentDefinition<T> agent,
             String input,
             RunId id,
             Identity identity,
+            ConversationId conversation,
             Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
+        RunId runId = id == null ? RunId.random() : id;
+        // A refused turn isn't a run, so it is neither recorded nor observed.
+        NewTurn newTurn = conversation == null
+                ? null
+                : NewTurn.check(agent.store(), conversation, runId, identity);
         try (RunControl control = RunControl.root(agent.limits(), agent.prices(), cancellation)) {
-            RunScope run = RunScope.root(id == null ? RunId.random() : id, agent.name(), identity,
+            RunScope run = RunScope.root(runId, agent.name(), identity,
                     control, agent.store(),
                     new EventSink(onEvent), agent.observer());
             AgentRun<T> agentRun = new AgentRun<>(agent, run);
-            return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));
+            return agentRun.execute(
+                    null, List.of(), tools -> agentRun.begin(tools, input, newTurn));
         }
     }
 
@@ -90,7 +102,7 @@ public final class AgentRun<T> {
             caller.run().journal().append(
                     new JournalEvent.AgentCalled(caller.callId(), run.runId().value()));
             AgentRun<T> agentRun = new AgentRun<>(agent, run);
-            return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));
+            return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input, null));
         }
     }
 
@@ -114,6 +126,7 @@ public final class AgentRun<T> {
             return new RunResult.AwaitingDecision<>(
                     id, history.pending(agent.store()), history.usage());
         }
+        EarlierTurns earlier = earlierTurns(agent.store(), history.started());
         try (RunControl control = RunControl.resumed(agent.limits(), agent.prices(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(history, agent.name(), control, agent.store(),
@@ -127,6 +140,7 @@ public final class AgentRun<T> {
                 throw new ChangedAgentException(id);
             }
             Checked checked = checkDecisions(history, decisions, tools, agent.store());
+            agentRun.continueFrom(earlier, fingerprint);
             return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
                     toolbox, history, fingerprint, changed, decisions, checked,
                     allowChangedAgent));
@@ -229,6 +243,20 @@ public final class AgentRun<T> {
             case FAILED, AWAITING_DECISION -> throw new AgentException(
                     id, "The run failed: " + finished.error(), null);
         };
+    }
+
+    /** The turns that a run continues from, or none if it isn't in a conversation. */
+    private static EarlierTurns earlierTurns(RunStore store, JournalEvent.RunStarted started) {
+        return started.previousRunId() == null
+                ? EarlierTurns.NONE
+                : EarlierTurns.load(store, new ConversationId(started.conversationId()),
+                        new RunId(started.previousRunId()));
+    }
+
+    /** Puts the messages of earlier turns before this run's own. */
+    private void continueFrom(EarlierTurns earlier, String fingerprint) {
+        conversation.startAfter(earlier.messages(
+                EarlierTurns.Origin.of(fingerprint, agent.model().info()), agent.prompts()));
     }
 
     private static String fingerprint(AgentDefinition<?> agent, Toolbox tools) {
@@ -341,14 +369,24 @@ public final class AgentRun<T> {
         }
     }
 
-    /** Starts a new run. */
-    private Turn begin(Toolbox tools, String input) {
+    /**
+     * Starts a new run.
+     *
+     * @param newTurn the run's place in a conversation, or null
+     */
+    private Turn begin(Toolbox tools, String input, NewTurn newTurn) {
         CallScope caller = run.caller();
         String outputSchema = output.requestSchemaJson();
         Message message = Message.user(input);
+        String fingerprint = fingerprint(agent, tools);
+        if (newTurn != null) {
+            continueFrom(newTurn.earlier(), fingerprint);
+            newTurn.log(agent.name());
+        }
+        RunId previous = newTurn == null ? null : newTurn.previous();
         run.journal().append(run.opening(new JournalEvent.RunStarted(
                 agent.name(),
-                fingerprint(agent, tools),
+                fingerprint,
                 caller == null ? null : caller.runId().value(),
                 caller == null ? null : caller.callId(),
                 agent.instructions(),
@@ -357,7 +395,12 @@ public final class AgentRun<T> {
                 agent.maxOutputTokens(),
                 message,
                 run.user(),
-                run.tenant())));
+                run.tenant(),
+                newTurn == null ? null : newTurn.conversation().value(),
+                previous == null ? null : previous.value())));
+        if (newTurn != null) {
+            newTurn.started();
+        }
         run.events().runStarted(agent.name(), false);
         conversation.add(message);
         return Turn.callModel(List.of());
@@ -452,7 +495,8 @@ public final class AgentRun<T> {
         ModelOutput stream = new ModelOutput(run.events(), call.callId(), agent.holdText());
         ModelInfo model = agent.model().info();
         append(new JournalEvent.ModelCallStarted(
-                call.callId(), causes, model.provider(), model.model(), conversation.size()));
+                call.callId(), causes, model.provider(), model.model(), conversation.size(),
+                conversation.earlierSize() == 0 ? null : conversation.earlierSize()));
         ChatRequest request = new ChatRequest(
                 agent.instructions(),
                 conversation.messages(),

@@ -61,6 +61,10 @@ final class RunHistory {
      * @throws IllegalArgumentException if it is not an agent's
      */
     static RunHistory of(RunStore store, RunId id, List<JournalEntry> journal) {
+        if (journal.getFirst().endsRun()) {
+            throw new IllegalArgumentException("Run " + id + " never started. Its conversation"
+                    + " has gone on without it.");
+        }
         if (!(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
             throw new IllegalArgumentException("Run " + id + " is not an agent's run");
         }

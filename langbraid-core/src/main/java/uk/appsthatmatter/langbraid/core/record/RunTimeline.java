@@ -44,6 +44,11 @@ public final class RunTimeline {
         line("Run %s by %s: %s%s, %s%s", text(run, "id"), by,
                 text(run, "status"), duration(run), usage(run.path("usage")),
                 run.has("cost") ? ", " + cost(run.path("cost")) : "");
+        if (run.has("conversationId")) {
+            detail("turn of", "conversation " + text(run, "conversationId")
+                    + (run.has("previousRunId")
+                            ? ", after run " + text(run, "previousRunId") : ""));
+        }
         if (run.has("input")) {
             detail("input", value(run.path("input")));
         }
@@ -102,7 +107,12 @@ public final class RunTimeline {
     }
 
     private void writeModelCall(JsonNode call) {
-        detail("sent", call.path("request").path("messageCount").asInt() + " messages");
+        JsonNode request = call.path("request");
+        detail("sent", request.path("messageCount").asInt() + " messages"
+                + (request.has("earlierMessageCount")
+                        ? ", after " + request.path("earlierMessageCount").asInt()
+                                + " from earlier turns"
+                        : ""));
         int number = 0;
         for (JsonNode attempt : call.path("attempts")) {
             number++;

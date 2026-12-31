@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
+import uk.appsthatmatter.langbraid.core.internal.journal.ConversationLog;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
+import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.prompt.Prompts;
+import uk.appsthatmatter.langbraid.core.run.ConversationId;
+import uk.appsthatmatter.langbraid.core.run.RunId;
+
+/**
+ * The completed turns that a run in a conversation continues from. This is the only place that
+ * loads them. What is stored is never changed: what can't be sent again is left out here, the
+ * same way each time.
+ */
+final class EarlierTurns {
+
+    static final EarlierTurns NONE = new EarlierTurns(List.of());
+
+    /** Oldest first. */
+    private final List<Completed> turns;
+
+    private EarlierTurns(List<Completed> turns) {
+        this.turns = List.copyOf(turns);
+    }
+
+    /**
+     * What a response depended on, apart from the messages.
+     *
+     * @param fingerprint the agent's instructions, tools and output
+     * @param provider of the model that answered, which may be a fallback
+     */
+    record Origin(String fingerprint, String provider, String model) {
+
+        static Origin of(String fingerprint, ModelInfo model) {
+            return new Origin(fingerprint, model.provider(), model.model());
+        }
+    }
+
+    /** @param origins what the turn's responses depended on, which can change if it resumed */
+    private record Completed(RunId previous, List<Message> messages, Set<Origin> origins) {}
+
+    /**
+     * Follows the turns back from the last completed one.
+     *
+     * @param last the run to continue from, or null for the first turn
+     * @throws MissingTurnException if the store no longer has one of the runs
+     */
+    static EarlierTurns load(RunStore store, ConversationId conversation, RunId last) {
+        Deque<Completed> turns = new ArrayDeque<>();
+        for (RunId run = last; run != null; run = turns.getFirst().previous()) {
+            List<JournalEntry> journal = store.read(run);
+            if (!ConversationLog.isTurnOf(conversation, journal)) {
+                throw new MissingTurnException(conversation, run);
+            }
+            turns.addFirst(read(journal));
+        }
+        return new EarlierTurns(List.copyOf(turns));
+    }
+
+    private static Completed read(List<JournalEntry> journal) {
+        List<Message> messages = new ArrayList<>();
+        Set<Origin> origins = new HashSet<>();
+        RunId previous = null;
+        String fingerprint = null;
+        ModelName called = null;
+        ModelName fallback = null;
+        ModelName answering = null;
+        for (JournalEntry entry : journal) {
+            switch (JournalCodec.decode(entry)) {
+                case JournalEvent.RunStarted e -> {
+                    previous = e.previousRunId() == null ? null : new RunId(e.previousRunId());
+                    fingerprint = e.fingerprint();
+                    messages.add(e.input());
+                }
+                case JournalEvent.RunResumed e -> fingerprint = e.fingerprint();
+                case JournalEvent.MessageAdded e -> messages.add(e.message());
+                case JournalEvent.ModelCallStarted e -> {
+                    called = new ModelName(e.provider(), e.model());
+                    answering = called;
+                    fallback = null;
+                }
+                case JournalEvent.ModelFallback e ->
+                        fallback = new ModelName(e.toProvider(), e.toModel());
+                case JournalEvent.ModelAttemptStarted e -> {
+                    // An attempt goes to the first model unless one just failed over.
+                    answering = fallback == null ? called : fallback;
+                    fallback = null;
+                }
+                case JournalEvent.ModelCallFinished e -> {
+                    messages.add(e.response().message());
+                    origins.add(new Origin(fingerprint, answering.provider(), answering.model()));
+                }
+                default -> { }
+            }
+        }
+        return new Completed(previous, messages, origins);
+    }
+
+    private record ModelName(String provider, String model) {}
+
+    /**
+     * The messages to send before the current run's own.
+     *
+     * <p>Reasoning is kept only from turns whose every response came from the same instructions,
+     * tools, output and model as the current ones, because a provider can reject it otherwise.
+     * The rule depends on nothing else, so reasoning that is sent again always follows the same
+     * messages as when it was written.
+     */
+    List<Message> messages(Origin current, Prompts prompts) {
+        List<Message> messages = new ArrayList<>();
+        for (Completed turn : turns) {
+            add(messages, turn, turn.origins().equals(Set.of(current)), prompts);
+        }
+        return messages;
+    }
+
+    private static void add(
+            List<Message> messages, Completed turn, boolean keepReasoning, Prompts prompts) {
+        Message last = turn.messages().getLast();
+        for (Message message : turn.messages()) {
+            Message sent = keepReasoning ? message : withoutReasoning(message);
+            // Providers reject an earlier answer that says nothing.
+            if ((!keepReasoning || message == last) && saysNothing(sent)) {
+                continue;
+            }
+            messages.add(sent);
+        }
+        // Only the call that submitted the answer has no result, and every call needs one.
+        List<Part> results = new ArrayList<>();
+        for (Part.ToolCall call : last.toolCalls()) {
+            results.add(new Part.ToolResult(
+                    call.id(), call.name(), prompts.outputAccepted(), false));
+        }
+        if (!results.isEmpty()) {
+            messages.add(new Message(Message.Role.TOOL, results));
+        }
+    }
+
+    private static boolean saysNothing(Message message) {
+        return message.role() == Message.Role.ASSISTANT
+                && message.toolCalls().isEmpty() && message.text().isBlank();
+    }
+
+    /**
+     * Leaves out what only the provider understands. That includes the provider's own form of
+     * text and tool calls, which can refer to the reasoning or carry its signature.
+     */
+    private static Message withoutReasoning(Message message) {
+        List<Part> parts = new ArrayList<>();
+        for (Part part : message.parts()) {
+            switch (part) {
+                case Part.Text text -> parts.add(new Part.Text(text.text()));
+                case Part.ToolCall call -> parts.add(new Part.ToolCall(
+                        call.id(), call.name(), call.argumentsJson(), null));
+                case Part.ToolResult result -> parts.add(result);
+                case Part.Reasoning reasoning -> { }
+                case Part.Opaque opaque -> { }
+            }
+        }
+        return new Message(message.role(), parts);
+    }
+}

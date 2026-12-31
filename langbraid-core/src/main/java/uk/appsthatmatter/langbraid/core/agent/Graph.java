@@ -104,9 +104,18 @@ public final class Graph<S extends Record> {
         return run(input, RunOptions.defaults().withEvents(onEvent));
     }
 
-    /** Runs the graph with extra settings. */
+    /**
+     * Runs the graph with extra settings.
+     *
+     * @throws IllegalArgumentException if the options have a conversation, because a graph has
+     *     a state instead of messages to continue from
+     */
     public RunResult<S> run(S input, RunOptions options) {
         Objects.requireNonNull(input, "input");
+        if (options.conversation() != null) {
+            throw new IllegalArgumentException("Graph " + name()
+                    + " can't take part in a conversation. Only agents can.");
+        }
         return GraphRun.start(definition, input, options.runId(),
                 new Identity(options.user(), options.tenant()), options.onEvent(),
                 options.cancellation());

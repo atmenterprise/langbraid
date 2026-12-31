@@ -28,6 +28,14 @@ public interface Prompts {
         return "Not accepted. Read the other tool results first, then submit the final answer.";
     }
 
+    /**
+     * Sent in a conversation's later turns, as the result of the output tool's call in an
+     * earlier one.
+     */
+    default String outputAccepted() {
+        return "Accepted.";
+    }
+
     default String invalidOutput(String problem) {
         return "The answer does not match the required format: " + problem
                 + ". Reply again with the corrected answer only.";
