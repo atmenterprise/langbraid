@@ -68,11 +68,12 @@ public final class AgentRun<T> {
             AgentDefinition<T> agent,
             String input,
             RunId id,
+            Identity identity,
             Consumer<RunEvent> onEvent,
             Cancellation cancellation) {
         try (RunControl control = RunControl.root(agent.limits(), agent.prices(), cancellation)) {
-            RunScope run = RunScope.root(id == null ? RunId.random() : id, agent.name(), control,
-                    agent.store(),
+            RunScope run = RunScope.root(id == null ? RunId.random() : id, agent.name(), identity,
+                    control, agent.store(),
                     new EventSink(onEvent), agent.observer());
             AgentRun<T> agentRun = new AgentRun<>(agent, run);
             return agentRun.execute(null, List.of(), tools -> agentRun.begin(tools, input));
@@ -191,6 +192,16 @@ public final class AgentRun<T> {
             @Override
             public Cancellation cancellation() {
                 return new Cancellation();
+            }
+
+            @Override
+            public String user() {
+                return history.started().user();
+            }
+
+            @Override
+            public String tenant() {
+                return history.started().tenant();
             }
         };
         checkDecisions(history, decisions, new Toolbox(agent, context), store);
@@ -342,7 +353,9 @@ public final class AgentRun<T> {
                 tools.specs(),
                 outputSchema,
                 agent.maxOutputTokens(),
-                message));
+                message,
+                run.user(),
+                run.tenant()));
         recordTrace();
         run.events().runStarted(agent.name(), false);
         conversation.add(message);

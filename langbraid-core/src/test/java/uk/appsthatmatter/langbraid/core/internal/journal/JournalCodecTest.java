@@ -4,7 +4,9 @@
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.math.BigDecimal;
@@ -46,7 +48,8 @@ class JournalCodecTest {
         Usage usage = new Usage(1, 2);
         return List.of(
                 new JournalEvent.RunStarted(
-                        "a", "sha256:0", null, null, "Be brief", List.of(tool), null, 9, input),
+                        "a", "sha256:0", null, null, "Be brief", List.of(tool), null, 9, input,
+                        "ana", "acme"),
                 new JournalEvent.MessageAdded(results),
                 new JournalEvent.ModelCallStarted("r/1", List.of("r/0"), "test", "m", 1),
                 new JournalEvent.ModelAttemptStarted("r/1",
@@ -73,7 +76,8 @@ class JournalCodecTest {
                 new JournalEvent.DecisionMade(
                         "r/2", Decision.Outcome.ARGUMENTS_REPLACED, "ann", null, "{\"q\":1}"),
                 new JournalEvent.TraceRecorded("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"),
-                new JournalEvent.GraphStarted("g", "sha256:2", "p", "p/1", "{\"topic\":\"x\"}"),
+                new JournalEvent.GraphStarted("g", "sha256:2", "p", "p/1", "{\"topic\":\"x\"}",
+                        "ana", "acme"),
                 new JournalEvent.StepRequested("g/1", "0:write", "write", List.of(),
                         ToolEffect.SIDE_EFFECT, "{\"topic\":\"x\"}"),
                 new JournalEvent.StepStarted("g/1", "{\"topic\":\"y\"}"),
@@ -108,6 +112,26 @@ class JournalCodecTest {
                 "{\"usage\":{\"inputTokens\":1,\"outputTokens\":2}}");
         assertEquals(new JournalEvent.RunPaused(new Usage(1, 2), null),
                 JournalCodec.decode(paused));
+    }
+
+    @Test
+    void storesNothingAboutTheUserUnlessItIsKnown() {
+        JournalEvent run = new JournalEvent.RunStarted("a", "sha256:0", null, null, "", List.of(),
+                null, 9, Message.user("Hi"), null, null);
+        JournalEvent graph = new JournalEvent.GraphStarted(
+                "g", "sha256:2", null, null, "{}", null, null);
+
+        JournalEntry storedRun = JournalCodec.encode(0, Instant.EPOCH, run);
+        JournalEntry storedGraph = JournalCodec.encode(0, Instant.EPOCH, graph);
+
+        // Exactly what 0.1.1 wrote, which had no such fields and still wrote its own nulls.
+        assertEquals("{\"graphName\":\"g\",\"fingerprint\":\"sha256:2\",\"parentRunId\":null,"
+                + "\"parentCallId\":null,\"stateJson\":\"{}\"}", storedGraph.dataJson());
+        assertFalse(storedRun.dataJson().contains("\"user\":"), storedRun.dataJson());
+        assertFalse(storedRun.dataJson().contains("\"tenant\":"), storedRun.dataJson());
+        assertTrue(storedRun.dataJson().contains("\"parentRunId\":null"), storedRun.dataJson());
+        assertEquals(run, JournalCodec.decode(storedRun));
+        assertEquals(graph, JournalCodec.decode(storedGraph));
     }
 
     @Test

@@ -26,6 +26,16 @@ record CallScope(RunScope run, String callId) implements ToolContext {
     }
 
     @Override
+    public String user() {
+        return run.user();
+    }
+
+    @Override
+    public String tenant() {
+        return run.tenant();
+    }
+
+    @Override
     public String idempotencyKey() {
         return callId;
     }

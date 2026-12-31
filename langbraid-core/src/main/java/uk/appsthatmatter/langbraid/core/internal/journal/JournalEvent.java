@@ -3,6 +3,7 @@
 
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
@@ -21,7 +22,11 @@ import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 /** What a journal entry says happened. Changing a record changes the stored format. */
 public sealed interface JournalEvent {
 
-    /** @param parentRunId the calling run, or null. The same applies to {@code parentCallId}. */
+    /**
+     * @param parentRunId the calling run, or null. The same applies to {@code parentCallId}.
+     * @param user who the run works for, or null. The same applies to {@code tenant}. Neither is
+     *     stored when null, as in journals written before 0.1.2.
+     */
     record RunStarted(
             String agentName,
             String fingerprint,
@@ -31,7 +36,9 @@ public sealed interface JournalEvent {
             List<ToolSpec> tools,
             String outputSchemaJson,
             int maxOutputTokens,
-            Message input)
+            Message input,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String user,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String tenant)
             implements JournalEvent {}
 
     /** Tool results or a repair request joined the conversation. */
@@ -152,13 +159,17 @@ public sealed interface JournalEvent {
      * A graph run started. Graph runs write this instead of {@link RunStarted}.
      *
      * @param parentRunId the calling run, or null. The same applies to {@code parentCallId}.
+     * @param user who the run works for, or null. The same applies to {@code tenant}. Neither is
+     *     stored when null, as in journals written before 0.1.2.
      */
     record GraphStarted(
             String graphName,
             String fingerprint,
             String parentRunId,
             String parentCallId,
-            String stateJson)
+            String stateJson,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String user,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String tenant)
             implements JournalEvent {}
 
     /**

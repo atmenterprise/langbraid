@@ -120,6 +120,7 @@ final class RunRecordWriter {
         if (e.parentRunId() != null) {
             run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
         }
+        identify(e.user(), e.tenant());
         run.putObject("agent").put("name", e.agentName()).put("fingerprint", e.fingerprint());
         run.put(STATUS, RUNNING).put("startedAt", at.toString());
     }
@@ -128,11 +129,21 @@ final class RunRecordWriter {
         if (e.parentRunId() != null) {
             run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
         }
+        identify(e.user(), e.tenant());
         // Readers of agent runs find the graph's name and fingerprint where they expect them.
         run.putObject("agent").put("name", e.graphName()).put("fingerprint", e.fingerprint());
         run.putObject("graph").put("name", e.graphName());
         run.set(INPUT, values.json(Redaction.Field.STATE, null, e.stateJson()));
         run.put(STATUS, RUNNING).put("startedAt", at.toString());
+    }
+
+    private void identify(String user, String tenant) {
+        if (user != null) {
+            run.put("user", user);
+        }
+        if (tenant != null) {
+            run.put("tenant", tenant);
+        }
     }
 
     private void requestStep(Instant at, JournalEvent.StepRequested e) {

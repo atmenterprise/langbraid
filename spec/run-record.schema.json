@@ -38,6 +38,14 @@
         "parentOperationId": {
           "type": "string"
         },
+        "user": {
+          "type": "string",
+          "description": "Who the run works for. It stays the same when someone else resumes the run, and the runs it called have the same user. Absent if the application didn't say."
+        },
+        "tenant": {
+          "type": "string",
+          "description": "The customer or organisation the run works for. It is kept like the user."
+        },
         "agent": {
           "type": "object",
           "required": [

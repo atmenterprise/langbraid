@@ -11,6 +11,7 @@ import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentTool;
+import uk.appsthatmatter.langbraid.core.internal.engine.Identity;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
@@ -87,7 +88,8 @@ public final class Agent<T> {
     /** Runs the agent with extra settings. */
     public RunResult<T> run(String input, RunOptions options) {
         Objects.requireNonNull(input, "input");
-        return AgentRun.start(definition, input, options.runId(), options.onEvent(),
+        return AgentRun.start(definition, input, options.runId(),
+                new Identity(options.user(), options.tenant()), options.onEvent(),
                 options.cancellation());
     }
 
@@ -109,7 +111,7 @@ public final class Agent<T> {
     /**
      * Continues a run that is waiting for decisions, or that stopped because its process ended.
      * It can be in another process, as long as it uses the same store. Earlier model calls and
-     * finished tools are not repeated.
+     * finished tools are not repeated. The run keeps the user and tenant it started with.
      *
      * <p>A tool that was running when the process ended runs again only if it is read-only or
      * idempotent, with the same idempotency key. Otherwise nobody knows whether it took effect,

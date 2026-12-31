@@ -33,6 +33,7 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.agent.GraphBuilder;
+import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
@@ -42,6 +43,7 @@ import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
+import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 import uk.appsthatmatter.langbraid.test.ScriptedModel;
@@ -62,6 +64,12 @@ import uk.appsthatmatter.langbraid.test.ScriptedReply;
 public abstract class RunStoreContract {
 
     private static final String ANSWER = "Done";
+    /** Starts the runs of the crash tests. */
+    private static final RunOptions OWNER =
+            RunOptions.defaults().withUser("owner").withTenant("acme");
+    /** Resumes and approves them. The runs must still work for their owner. */
+    private static final RunOptions APPROVER =
+            RunOptions.defaults().withUser("tester").withTenant("other");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** Returns the store to test. It may be shared between tests: each uses its own runs. */
@@ -232,6 +240,8 @@ public abstract class RunStoreContract {
             assertTrue(effects.count("lookup") >= 1, at);
             RunRecord record = scenario.agent(store, effects).runRecord(outcome.result().run());
             assertTrue(record.toJson().contains("\"status\":\"completed\""), at);
+            assertEquals(Set.of("owner at acme"), effects.workedFor(), at);
+            assertTrue(record.toJson().contains("\"user\":\"owner\",\"tenant\":\"acme\""), at);
             if (!store.crashed()) {
                 break;
             }
@@ -294,6 +304,8 @@ public abstract class RunStoreContract {
             assertTrue(effects.count("lookup") >= 1, at);
             RunRecord record = scenario.graph(store, effects).runRecord(outcome.result().run());
             assertTrue(record.toJson().contains("\"status\":\"completed\""), at);
+            assertEquals(Set.of("owner at acme"), effects.workedFor(), at);
+            assertTrue(record.toJson().contains("\"user\":\"owner\",\"tenant\":\"acme\""), at);
             if (!store.crashed()) {
                 break;
             }
@@ -320,8 +332,8 @@ public abstract class RunStoreContract {
             try {
                 Graph<Job> graph = scenario.graph(store.process(), effects);
                 RunResult<Job> result = run == null
-                        ? graph.run(new Job("1", 0))
-                        : graph.resume(run);
+                        ? graph.run(new Job("1", 0), OWNER)
+                        : graph.resume(run, List.of(), APPROVER);
                 while (result instanceof RunResult.AwaitingDecision<Job> waiting) {
                     List<Decision> decisions = new ArrayList<>();
                     for (PendingDecision pending : waiting.pending()) {
@@ -332,7 +344,7 @@ public abstract class RunStoreContract {
                             decisions.add(pending.approve("tester"));
                         }
                     }
-                    result = graph.resume(waiting.run(), decisions);
+                    result = graph.resume(waiting.run(), decisions, APPROVER);
                 }
                 return new GraphOutcome((RunResult.Completed<Job>) result, unknown);
             } catch (CrashingStore.Crash crash) {
@@ -365,12 +377,12 @@ public abstract class RunStoreContract {
         Graph<Job> graph(RunStore store, Effects effects) {
             GraphBuilder<Job> builder = Graph.builder("crash-test", Job.class)
                     .step("prepare", ToolEffect.IDEMPOTENT, (job, context) -> {
-                        effects.record("upsert", context.idempotencyKey());
+                        effects.record("upsert", context);
                         return job;
                     })
                     .parallel("fanout", (before, branches) -> before, "lookup", "send")
                     .step("lookup", ToolEffect.READ_ONLY, (job, context) -> {
-                        effects.record("lookup", context.idempotencyKey());
+                        effects.record("lookup", context);
                         return job;
                     })
                     .step("check", ToolEffect.READ_ONLY,
@@ -386,7 +398,7 @@ public abstract class RunStoreContract {
                     .store(store);
             if (this == STEPS) {
                 builder.step("send", ToolEffect.SIDE_EFFECT, (job, context) -> {
-                    effects.record("send", context.idempotencyKey());
+                    effects.record("send", context);
                     return job;
                 }).requireApproval("send");
             } else {
@@ -415,7 +427,9 @@ public abstract class RunStoreContract {
         for (int restarts = 0; restarts < 3; restarts++) {
             try {
                 Agent<String> agent = scenario.agent(store.process(), effects);
-                RunResult<String> result = run == null ? agent.run("Go") : agent.resume(run);
+                RunResult<String> result = run == null
+                        ? agent.run("Go", OWNER)
+                        : agent.resume(run, List.of(), APPROVER);
                 while (result instanceof RunResult.AwaitingDecision<String> waiting) {
                     List<Decision> decisions = new ArrayList<>();
                     for (PendingDecision pending : waiting.pending()) {
@@ -426,7 +440,7 @@ public abstract class RunStoreContract {
                             decisions.add(pending.approve("tester"));
                         }
                     }
-                    result = agent.resume(waiting.run(), decisions);
+                    result = agent.resume(waiting.run(), decisions, APPROVER);
                 }
                 return new Outcome((RunResult.Completed<String>) result, unknown);
             } catch (CrashingStore.Crash crash) {
@@ -493,11 +507,11 @@ public abstract class RunStoreContract {
     private static Agent<String> nestedGraphAgent(RunStore store, Effects effects) {
         Graph<Item> worker = Graph.builder(WORKER, Item.class)
                 .step("upsert", ToolEffect.IDEMPOTENT, (item, context) -> {
-                    effects.record("upsert", context.idempotencyKey());
+                    effects.record("upsert", context);
                     return item;
                 })
                 .step("send", ToolEffect.SIDE_EFFECT, (item, context) -> {
-                    effects.record("send", context.idempotencyKey());
+                    effects.record("send", context);
                     return item;
                 })
                 .start("upsert")
@@ -546,11 +560,11 @@ public abstract class RunStoreContract {
     static final class Effects {
 
         private final Map<String, List<String>> calls = new ConcurrentHashMap<>();
+        private final Set<String> workedFor = ConcurrentHashMap.newKeySet();
 
         Tool tool(String name, ToolEffect effect) {
             return Tools.of(name, "Does " + name, Item.class, effect, (item, context) -> {
-                calls.computeIfAbsent(name, key -> new CopyOnWriteArrayList<>())
-                        .add(context.idempotencyKey());
+                record(name, context);
                 return name + " ok";
             });
         }
@@ -563,8 +577,15 @@ public abstract class RunStoreContract {
             return Set.copyOf(calls.getOrDefault(tool, List.of()));
         }
 
-        void record(String name, String key) {
-            calls.computeIfAbsent(name, k -> new CopyOnWriteArrayList<>()).add(key);
+        void record(String name, ToolContext context) {
+            workedFor.add(context.user() + " at " + context.tenant());
+            calls.computeIfAbsent(name, k -> new CopyOnWriteArrayList<>())
+                    .add(context.idempotencyKey());
+        }
+
+        /** The users and tenants that the calls saw. */
+        Set<String> workedFor() {
+            return Set.copyOf(workedFor);
         }
 
         private int total() {

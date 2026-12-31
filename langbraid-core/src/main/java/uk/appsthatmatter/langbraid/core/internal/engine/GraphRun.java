@@ -76,12 +76,12 @@ public final class GraphRun<S extends Record> {
 
     /** Runs the graph on the current thread. */
     public static <S extends Record> RunResult<S> start(
-            GraphDefinition<S> graph, S input, RunId id, Consumer<RunEvent> onEvent,
-            Cancellation cancellation) {
+            GraphDefinition<S> graph, S input, RunId id, Identity identity,
+            Consumer<RunEvent> onEvent, Cancellation cancellation) {
         Objects.requireNonNull(input, "input");
         try (RunControl control = RunControl.root(graph.limits(), Prices.none(), cancellation)) {
-            RunScope run = RunScope.root(id == null ? RunId.random() : id, graph.name(), control,
-                    graph.store(),
+            RunScope run = RunScope.root(id == null ? RunId.random() : id, graph.name(), identity,
+                    control, graph.store(),
                     new EventSink(onEvent), graph.observer());
             GraphRun<S> graphRun = new GraphRun<>(graph, run, Map.of(), Map.of(), false);
             return graphRun.execute(List.of(), () -> graphRun.begin(input));
@@ -134,8 +134,8 @@ public final class GraphRun<S extends Record> {
         try (RunControl control = RunControl.resumed(graph.limits(), Prices.none(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(id, history.size(), history.lastCallNumber(),
-                    graph.name(), control, graph.store(), new EventSink(onEvent),
-                    graph.observer());
+                    graph.name(), Identity.of(history.started()), control, graph.store(),
+                    new EventSink(onEvent), graph.observer());
             GraphRun<S> graphRun = new GraphRun<>(
                     graph, run, history.steps(), forChildren, allowChangedAgent);
             return graphRun.execute(history.traces(),
@@ -186,7 +186,7 @@ public final class GraphRun<S extends Record> {
         try (RunControl control = caller.run().control().childResumed(graph.limits(),
                 Prices.none(), history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.nestedResumed(id, history.size(), history.lastCallNumber(),
-                    graph.name(), control, caller);
+                    graph.name(), Identity.of(history.started()), control, caller);
             GraphRun<S> graphRun = new GraphRun<>(
                     graph, run, history.steps(), forChildren, allowChangedAgent);
             return graphRun.execute(history.traces(),
@@ -327,7 +327,9 @@ public final class GraphRun<S extends Record> {
                 graph.fingerprint(),
                 caller == null ? null : caller.runId().value(),
                 caller == null ? null : caller.callId(),
-                Json.write(input)));
+                Json.write(input),
+                run.user(),
+                run.tenant()));
         recordTrace();
         run.events().runStarted(graph.name(), false);
         return input;

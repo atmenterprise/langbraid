@@ -10,7 +10,9 @@ import java.util.function.Function;
 
 /**
  * Says who made a request. The server never takes a user from a request body, so the user that
- * this returns is the one recorded as starting a run or deciding on a call.
+ * this returns is the one recorded as starting a run or deciding on a call. The run works for the
+ * user who started it: its tools read them from {@code user()} of their context. The server sets no
+ * tenant.
  */
 @FunctionalInterface
 public interface Authenticator {
