@@ -10,7 +10,9 @@ import io.modelcontextprotocol.modern.client.McpClient;
 import io.modelcontextprotocol.modern.client.McpSyncClient;
 import io.modelcontextprotocol.modern.client.transport.HttpClientMcpTransport;
 import io.modelcontextprotocol.modern.client.transport.McpClientTransport;
+import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import io.modelcontextprotocol.modern.client.transport.StdioMcpClientTransport;
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,9 +46,7 @@ public final class ModernConnection implements McpConnection {
                     // Servers write their logs to stderr.
                     .stderrConsumer(line -> { })
                     .start();
-            case Address.Http http -> HttpClientMcpTransport.builder(http.uri())
-                    .jsonMapper(json)
-                    .build();
+            case Address.Http http -> http(http, json);
         };
         AutoCloseable closeable = transport instanceof AutoCloseable c ? c : () -> { };
         try {
@@ -70,6 +70,20 @@ public final class ModernConnection implements McpConnection {
             }
             return null;
         }
+    }
+
+    private static McpClientTransport http(Address.Http http, McpJsonMapper json) {
+        HttpClientMcpTransport.Builder builder = HttpClientMcpTransport.builder(http.uri())
+                .jsonMapper(json)
+                // A redirect could take the authorization header to another host.
+                .customizeClient(client -> client.followRedirects(HttpClient.Redirect.NEVER));
+        Authorization authorization = http.authorization();
+        if (authorization.isPresent()) {
+            builder.requestCustomizer(McpHttpRequestCustomizer.fromSync(
+                    (request, headers, context) ->
+                            headers.set(Authorization.HEADER, authorization.value())));
+        }
+        return builder.build();
     }
 
     static ServerParameters parameters(Address.Stdio stdio) {

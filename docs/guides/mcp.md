@@ -27,6 +27,15 @@ try (McpServers mcp = McpServers.builder()
 
 A server added with `stdio` is started as a child process, and stopped when `McpServers` is closed. A server added with `http` is reached over streamable HTTP. Each server is connected when its tools are first asked for.
 
+If an HTTP server needs a credential, give the whole `Authorization` header:
+
+```java
+.http("tickets", URI.create("https://tickets.example.com/mcp"))
+.authorization("tickets", "Bearer " + System.getenv("TICKETS_TOKEN"))
+```
+
+It is sent with every request to that server and nowhere else: redirects are not followed. The server must use `https`, or be on the same machine, such as `http://localhost:8080/mcp`. The value is kept out of journals and errors, and replaced by `[redacted]` if the server repeats it in a result. At debug level, the MCP SDK can still log the raw text of an HTTP error from the server.
+
 ## Which tools an agent gets
 
 - **Only allowed tools.** `allow(server, tools...)` names the tools agents may call. Other tools of the server are never offered. Asking for a server's tools fails if an allowed tool is missing.

@@ -19,6 +19,8 @@ import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+import uk.appsthatmatter.langbraid.mcp.internal.Authorization;
+import uk.appsthatmatter.langbraid.mcp.internal.AuthorizedConnection;
 import uk.appsthatmatter.langbraid.mcp.internal.McpConnection;
 import uk.appsthatmatter.langbraid.mcp.internal.McpTool;
 import uk.appsthatmatter.langbraid.mcp.internal.ModernConnection;
@@ -63,7 +65,7 @@ public final class McpServers implements AutoCloseable {
     private boolean closed;
 
     private McpServers(Builder builder) {
-        this.addresses = Map.copyOf(builder.addresses);
+        this.addresses = builder.authorizedAddresses();
         Map<String, Map<String, ToolEffect>> copy = new LinkedHashMap<>();
         builder.allowed.forEach((server, tools) ->
                 copy.put(server, java.util.Collections.unmodifiableMap(
@@ -151,13 +153,24 @@ public final class McpServers implements AutoCloseable {
     }
 
     private static McpConnection connect(McpConnection.Address address, Duration timeout) {
-        McpJsonMapper json = new JacksonMcpJsonMapper(new ObjectMapper());
         String version = McpServers.class.getPackage().getImplementationVersion();
         String clientVersion = version == null ? "dev" : version;
-        McpConnection modern = ModernConnection.connect(address, json, timeout, clientVersion);
-        return modern != null
-                ? modern
-                : StandardConnection.connect(address, json, timeout, clientVersion);
+        Authorization authorization = address instanceof McpConnection.Address.Http http
+                ? http.authorization()
+                : Authorization.NONE;
+        McpJsonMapper json = new JacksonMcpJsonMapper(authorization.reader());
+        McpConnection connection;
+        try {
+            connection = ModernConnection.connect(address, json, timeout, clientVersion);
+            if (connection == null) {
+                connection = StandardConnection.connect(address, json, timeout, clientVersion);
+            }
+        } catch (RuntimeException e) {
+            throw authorization.redact(e);
+        }
+        return authorization.isPresent()
+                ? new AuthorizedConnection(connection, authorization)
+                : connection;
     }
 
     static String write(Object value) {
@@ -171,6 +184,7 @@ public final class McpServers implements AutoCloseable {
     public static final class Builder {
 
         private final Map<String, McpConnection.Address> addresses = new LinkedHashMap<>();
+        private final Map<String, Authorization> authorizations = new LinkedHashMap<>();
         private final Map<String, Map<String, ToolEffect>> allowed = new LinkedHashMap<>();
         private Duration timeout = Duration.ofSeconds(60);
         private Supplier<? extends Map<String, ?>> callMeta = Map::of;
@@ -198,6 +212,30 @@ public final class McpServers implements AutoCloseable {
         /** A server reached over streamable HTTP, such as {@code https://host/mcp}. */
         public Builder http(String name, URI uri) {
             return add(name, new McpConnection.Address.Http(uri));
+        }
+
+        /**
+         * Sends an {@code Authorization} header with every request to a server added with
+         * {@link #http}. Setting it again replaces it.
+         *
+         * <pre>{@code
+         * .authorization("tickets", "Bearer " + System.getenv("TICKETS_TOKEN"))
+         * }</pre>
+         *
+         * <p>The header goes only to the server's own address, and redirects are not followed.
+         * The server must use {@code https}, or be on this machine, such as
+         * {@code http://localhost:8080/mcp}. The value isn't written to journals or errors: if
+         * the server repeats it, it is replaced by {@code [redacted]}.
+         *
+         * @param headerValue the whole value of the header, including a scheme such as
+         *        {@code Bearer}
+         * @throws IllegalArgumentException if the value is blank, has line breaks or other
+         *         characters that a header can't hold, or has {@code null} for credentials
+         */
+        public Builder authorization(String server, String headerValue) {
+            authorizations.put(Objects.requireNonNull(server, "server"),
+                    Authorization.of(headerValue));
+            return this;
         }
 
         /** Lets agents call these tools of a server. Each is a side effect unless rated. */
@@ -252,7 +290,11 @@ public final class McpServers implements AutoCloseable {
             return this;
         }
 
-        /** @throws IllegalArgumentException if a tool is allowed for an unknown server */
+        /**
+         * @throws IllegalArgumentException if a tool is allowed for an unknown server, or an
+         *         authorization header is set for one that is unknown, isn't reached over HTTP,
+         *         or would get it over plain {@code http} on another machine
+         */
         public McpServers build() {
             for (String server : allowed.keySet()) {
                 if (!addresses.containsKey(server)) {
@@ -261,6 +303,23 @@ public final class McpServers implements AutoCloseable {
                 }
             }
             return new McpServers(this);
+        }
+
+        private Map<String, McpConnection.Address> authorizedAddresses() {
+            Map<String, McpConnection.Address> result = new LinkedHashMap<>(addresses);
+            authorizations.forEach((server, authorization) -> {
+                McpConnection.Address address = addresses.get(server);
+                if (address == null) {
+                    throw new IllegalArgumentException("An authorization header is set for MCP"
+                            + " server " + server + ", which isn't added");
+                }
+                if (!(address instanceof McpConnection.Address.Http http)) {
+                    throw new IllegalArgumentException("An authorization header is set for MCP"
+                            + " server " + server + ", which isn't reached over HTTP");
+                }
+                result.put(server, new McpConnection.Address.Http(http.uri(), authorization));
+            });
+            return Map.copyOf(result);
         }
 
         private Builder add(String name, McpConnection.Address address) {

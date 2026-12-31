@@ -11,6 +11,7 @@ import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,17 +37,7 @@ public final class StandardConnection implements McpConnection {
                 stdioTransport.setStdErrorHandler(line -> { });
                 yield stdioTransport;
             }
-            case Address.Http http -> {
-                URI uri = http.uri();
-                String base = uri.getScheme() + "://" + uri.getRawAuthority();
-                String path = uri.getRawPath() == null || uri.getRawPath().isEmpty()
-                        ? "/mcp"
-                        : uri.getRawPath();
-                yield HttpClientStreamableHttpTransport.builder(base)
-                        .endpoint(path)
-                        .jsonMapper(json)
-                        .build();
-            }
+            case Address.Http http -> http(http, json);
         };
         McpSyncClient client = McpClient.sync(transport)
                 .requestTimeout(timeout)
@@ -60,6 +51,28 @@ public final class StandardConnection implements McpConnection {
             client.close();
             throw e;
         }
+    }
+
+    private static McpClientTransport http(Address.Http http, McpJsonMapper json) {
+        URI uri = http.uri();
+        String base = uri.getScheme() + "://" + uri.getRawAuthority();
+        String path = uri.getRawPath() == null || uri.getRawPath().isEmpty()
+                ? "/mcp"
+                : uri.getRawPath();
+        HttpClientStreamableHttpTransport.Builder builder =
+                HttpClientStreamableHttpTransport.builder(base)
+                        // Absolute, since a path that starts with // would name another host.
+                        .endpoint(base + path)
+                        .jsonMapper(json)
+                        // A redirect could take the authorization header to another host.
+                        .customizeClient(client ->
+                                client.followRedirects(HttpClient.Redirect.NEVER));
+        Authorization authorization = http.authorization();
+        if (authorization.isPresent()) {
+            builder.addHttpRequestCustomizer((request, method, endpoint, body, context) ->
+                    request.setHeader(Authorization.HEADER, authorization.value()));
+        }
+        return builder.build();
     }
 
     @Override
