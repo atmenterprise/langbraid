@@ -31,6 +31,7 @@ import uk.appsthatmatter.langbraid.mcp.internal.server.ServedRuns;
 import uk.appsthatmatter.langbraid.server.access.Authenticator;
 import uk.appsthatmatter.langbraid.server.access.RunAccess;
 import uk.appsthatmatter.langbraid.server.access.RunContext;
+import uk.appsthatmatter.langbraid.server.retention.ServerRetention;
 
 /**
  * Offers an application's agents and graphs to MCP hosts, over streamable HTTP. Each is a tool.
@@ -62,11 +63,14 @@ public final class McpServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService executor;
     private final McpEndpoint endpoint;
+    private final ServedRuns runs;
 
-    private McpServer(HttpServer server, ExecutorService executor, McpEndpoint endpoint) {
+    private McpServer(HttpServer server, ExecutorService executor, McpEndpoint endpoint,
+            ServedRuns runs) {
         this.server = server;
         this.executor = executor;
         this.endpoint = endpoint;
+        this.runs = runs;
     }
 
     /** Offers one agent. Go on with the builder's other settings, and {@link Builder#start}. */
@@ -89,6 +93,14 @@ public final class McpServer implements AutoCloseable {
         InetSocketAddress address = server.getAddress();
         return URI.create("http://" + McpEndpoint.literal(address.getAddress()) + ":"
                 + address.getPort() + McpEndpoint.PATH);
+    }
+
+    /**
+     * Deletes old runs, with what the server keeps about them. The application decides when:
+     * nothing is deleted by itself.
+     */
+    public ServerRetention retention() {
+        return runs.retention();
     }
 
     /**
@@ -281,7 +293,7 @@ public final class McpServer implements AutoCloseable {
                 server.setExecutor(executor);
                 server.createContext("/", endpoint::handle);
                 server.start();
-                return new McpServer(server, executor, endpoint);
+                return new McpServer(server, executor, endpoint, runs);
             } catch (IOException e) {
                 executor.shutdownNow();
                 throw new UncheckedIOException(e);

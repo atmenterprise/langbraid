@@ -117,7 +117,7 @@ final class NewTurn {
      */
     void log(String agentName) {
         if (abandoned != null) {
-            ConversationLog.giveUp(store, abandoned);
+            ConversationLog.giveUp(store, conversation, abandoned);
         }
         if (!logged) {
             ConversationLog.add(store, conversation, position, run, previous,

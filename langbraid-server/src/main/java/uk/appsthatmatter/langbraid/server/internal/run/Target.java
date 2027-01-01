@@ -9,6 +9,7 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -37,6 +38,12 @@ public sealed interface Target {
 
     /** Exports the run, or returns null if its store has nothing of it yet. */
     RunRecord record(RunId run);
+
+    /** Where its runs are kept. */
+    RunStore store();
+
+    /** Where its runs, and those that they start, save large content. */
+    List<ContentStore> contentStores();
 
     /** Where conversations with it are kept, or null if it can't take part in any. */
     RunStore conversations();
@@ -78,6 +85,16 @@ public sealed interface Target {
             } catch (IllegalArgumentException e) {
                 return null;
             }
+        }
+
+        @Override
+        public RunStore store() {
+            return agent.store();
+        }
+
+        @Override
+        public List<ContentStore> contentStores() {
+            return agent.contentStores();
         }
 
         @Override
@@ -128,6 +145,16 @@ public sealed interface Target {
             } catch (IllegalArgumentException e) {
                 return null;
             }
+        }
+
+        @Override
+        public RunStore store() {
+            return graph.store();
+        }
+
+        @Override
+        public List<ContentStore> contentStores() {
+            return graph.contentStores();
         }
 
         @Override

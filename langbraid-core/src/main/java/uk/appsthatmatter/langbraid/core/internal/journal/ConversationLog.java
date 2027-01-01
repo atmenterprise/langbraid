@@ -44,7 +44,8 @@ public final class ConversationLog {
     private static final int FORMAT_VERSION = 1;
     private static final String TURN = "conversation_turn";
     private static final String STARTED = "conversation_turn_started";
-    private static final String DELETING = "conversation_deleting";
+    /** The last entry of a conversation whose deletion has started. */
+    public static final String DELETING = "conversation_deleting";
 
     /**
      * @param position the entry's position in the log
@@ -76,14 +77,20 @@ public final class ConversationLog {
         return new RunId(PREFIX + conversation);
     }
 
+    /** The conversation whose journal has this ID, or null if it isn't one's. */
+    public static ConversationId conversation(RunId journal) {
+        return journal.value().startsWith(PREFIX)
+                ? new ConversationId(journal.value().substring(PREFIX.length())) : null;
+    }
+
     /** Every turn, oldest first. */
     public static List<Turn> turns(RunStore store, ConversationId conversation) {
-        return decode(store.read(journal(conversation)));
+        return turns(store.read(journal(conversation)));
     }
 
     /** The latest turn, or null if the conversation is new. */
     public static Turn last(RunStore store, ConversationId conversation) {
-        List<Turn> turns = decode(store.readFromLast(journal(conversation), TURN));
+        List<Turn> turns = turns(store.readFromLast(journal(conversation), TURN));
         return turns.isEmpty() ? null : turns.getLast();
     }
 
@@ -113,22 +120,27 @@ public final class ConversationLog {
     /**
      * Records that the conversation is being deleted, after its last turn.
      *
+     * @return the entry that says so
      * @throws ConflictException if another turn, or another deletion, was added first
      */
-    public static void deleting(RunStore store, ConversationId conversation, Turn last) {
-        store.append(journal(conversation), last.next(), List.of(
-                entry(last.next(), DELETING, Json.object())));
+    public static JournalEntry deleting(RunStore store, ConversationId conversation, Turn last) {
+        JournalEntry entry = entry(last.next(), DELETING, Json.object());
+        store.append(journal(conversation), last.next(), List.of(entry));
+        return entry;
     }
 
     /**
      * Ends the journal of a turn's run that never started, so that it can't start any more.
      *
+     * @param conversation the conversation that goes on and lists the turn, or null if it is being
+     *     deleted
      * @throws ConflictException if it has started after all
      */
-    public static void giveUp(RunStore store, RunId run) {
+    public static void giveUp(RunStore store, ConversationId conversation, RunId run) {
         store.append(run, 0, List.of(JournalCodec.encode(0, Instant.now(),
                 new JournalEvent.RunFinished(
-                        RunStatus.CANCELLED, null, null, null, Usage.NONE, null))));
+                        RunStatus.CANCELLED, null, null, null, Usage.NONE, null,
+                        conversation == null ? null : conversation.value()))));
     }
 
     /** Whether this is the journal of an agent's run that belongs to the conversation. */
@@ -140,7 +152,8 @@ public final class ConversationLog {
                 && conversation.value().equals(run.conversationId());
     }
 
-    private static List<Turn> decode(List<JournalEntry> entries) {
+    /** Every turn in the entries of a conversation's journal, oldest first. */
+    public static List<Turn> turns(List<JournalEntry> entries) {
         List<Turn> turns = new ArrayList<>();
         for (JournalEntry entry : entries) {
             if (entry.formatVersion() != FORMAT_VERSION) {

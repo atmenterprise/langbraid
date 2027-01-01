@@ -8,12 +8,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.JournalEnd;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -29,13 +33,17 @@ import uk.appsthatmatter.langbraid.server.internal.ServerJson;
  *   <li>{@code langbraid-server/run/<id>}: who started the run, with what, then every event a
  *       client can be sent again. An event's ID is its position in this journal.
  *   <li>{@code langbraid-server/key/<hash>}, or {@code tenant-key} for a user with a tenant: the
- *       run that a user's idempotency key started. The store's check that a journal is written
- *       only once makes the key's first use win.
+ *       run that a user's idempotency key started, with a hash of the request. The store's check
+ *       that a journal is written only once makes the key's first use win. 0.1.1 kept the input
+ *       here too.
+ *   <li>{@code langbraid-server/deleted/key/<hash>}, or {@code deleted/tenant-key}: the same for a
+ *       run that was deleted, and it counts instead of the one above. Without it, a client that
+ *       retries with the key would run the same request again. Entries can't be changed, so
+ *       this is how the input that 0.1.1 kept is removed without ever setting the key free.
  * </ul>
  *
- * <p>A run that is deleted keeps its key's journal, with a {@code server_run_deleted} entry.
- * Without it, a client that retries with the key would run the same request again. For a run in a
- * conversation, that journal has a hash of the request but not its input.
+ * <p>A deletion writes the {@code deleted} journal first, then deletes the key's and the run's, and
+ * the run itself goes last. Retention forgets the {@code deleted} journals after a time.
  */
 public final class ServerLog {
 
@@ -61,6 +69,10 @@ public final class ServerLog {
             return new Accepted(info, value, requestHash, conversation, keyLog);
         }
     }
+
+    /** How long a run takes at most, in the normal case, to be accepted once its key is used. */
+    private static final Duration KEY_BEFORE_RUN = Duration.ofMinutes(1);
+    private static final int PAGE = 200;
 
     /**
      * What an idempotency key was first used for.
@@ -107,25 +119,79 @@ public final class ServerLog {
      * @return the run the key started first: this one, or an earlier one
      */
     Claim claim(Accepted run) {
+        // A retry sends the input again, and deleting the run must leave nothing of it.
         ObjectNode data = encode(run);
-        if (run.conversation() != null) {
-            // A retry sends it again, and deleting the conversation must leave nothing said in it.
-            data.remove("input");
-        }
-        try {
-            store.append(new RunId(run.keyLog()), 0, List.of(entry(0, KEY, data)));
-            return new Claim(run, false);
-        } catch (ConflictException e) {
-            return claimed(run.keyLog());
+        data.remove("input");
+        RunId keyLog = new RunId(run.keyLog());
+        while (true) {
+            try {
+                store.append(keyLog, 0, List.of(entry(0, KEY, data)));
+            } catch (ConflictException e) {
+                Claim first = claimed(run.keyLog());
+                if (first != null) {
+                    return first;
+                }
+                continue; // It was forgotten meanwhile.
+            }
+            // The key can have been free only because its run was being deleted.
+            Claim deleted = deletedClaim(run.keyLog());
+            if (deleted == null) {
+                return new Claim(run, false);
+            }
+            store.delete(keyLog);
+            return deleted;
         }
     }
 
     /** What the key was first used for, or null if it wasn't. */
     Claim claimed(String keyLog) {
+        Claim deleted = deletedClaim(keyLog);
+        if (deleted != null) {
+            return deleted;
+        }
         List<JournalEntry> journal = store.read(new RunId(keyLog));
+        if (journal.isEmpty()) {
+            // A deletion can have moved it between the two reads.
+            return deletedClaim(keyLog);
+        }
+        JsonNode data = ServerJson.read(journal.getFirst().dataJson());
+        Accepted run = decode(data, keyLog);
+        // 0.1.1 kept the input. Its runs don't say which key started them, so deleting one can leave
+        // the key. Without the run's own entry, it must not start again.
+        return new Claim(run, data.has("input") && !store.exists(runLog(run.info().id().value())));
+    }
+
+    /**
+     * Whether the key that started the run no longer stands for it, because the run was deleted,
+     * even if the key was forgotten or used again since. The run must then not start.
+     */
+    boolean isKeyGone(Accepted run) {
+        if (run.keyLog() == null) {
+            return false;
+        }
+        Claim claim = claimed(run.keyLog());
+        return claim == null || claim.deleted()
+                || !claim.run().info().id().equals(run.info().id());
+    }
+
+    private Claim deletedClaim(String keyLog) {
+        List<JournalEntry> journal = store.read(deletedKey(keyLog));
         return journal.isEmpty() ? null : new Claim(
-                decode(ServerJson.read(journal.getFirst().dataJson()), keyLog),
-                journal.getLast().type().equals(DELETED));
+                decode(ServerJson.read(journal.getFirst().dataJson()), keyLog), true);
+    }
+
+    /** Makes the key answer that its run was deleted, and removes everything else about it. */
+    private void markDeleted(String keyLog, Accepted run) {
+        ObjectNode data = ServerJson.object()
+                .put("runId", run.info().id().value())
+                .put("target", run.info().target())
+                .put("requestHash", run.requestHash());
+        try {
+            store.append(deletedKey(keyLog), 0, List.of(entry(0, DELETED, data)));
+        } catch (ConflictException e) {
+            // An earlier attempt, or another process, wrote it.
+        }
+        store.delete(new RunId(keyLog));
     }
 
     /**
@@ -137,24 +203,103 @@ public final class ServerLog {
         store.delete(runLog(RunId.random().value()));
     }
 
+    /** @throws UnsupportedOperationException if the store can't list its journals */
+    void checkCanList() {
+        store.listByLastEntry(KEY, Instant.EPOCH, null, 1);
+    }
+
     /**
      * Deletes what the server keeps about a run, before the run itself is deleted. Nothing can
      * start the run again after that: the server no longer knows it, and its key stays used.
+     *
+     * @param findKey whether to look for the key if the run doesn't say, as before 0.1.2
      */
-    void delete(String runId) {
+    void delete(String runId, boolean findKey) {
         Accepted run = accepted(runId);
         if (run == null) {
             return;
         }
         if (run.keyLog() != null) {
-            try {
-                store.append(new RunId(run.keyLog()), 1,
-                        List.of(entry(1, DELETED, ServerJson.object())));
-            } catch (ConflictException e) {
-                // An earlier attempt recorded it.
-            }
+            markDeleted(run.keyLog(), run);
+        } else if (findKey) {
+            markOldKey(run);
         }
         store.delete(runLog(runId));
+    }
+
+    /** The key was written just before the run's own entry. */
+    private void markOldKey(Accepted run) {
+        String runId = run.info().id().value();
+        Instant at = store.read(runLog(runId)).getFirst().at();
+        JournalEnd start = new JournalEnd(new RunId(""), at.minus(KEY_BEFORE_RUN));
+        try {
+            forEach(KEY, at.plusSeconds(1), start, (keyLog, entry) -> {
+                Accepted used = decode(ServerJson.read(entry.dataJson()), keyLog.value());
+                if (used.info().id().value().equals(runId)) {
+                    markDeleted(keyLog.value(), used);
+                }
+            });
+        } catch (UnsupportedOperationException e) {
+            // The key still can't start the run again, but its entry keeps the input.
+        }
+    }
+
+    /**
+     * Cleans up the keys whose run the server doesn't know and that aren't marked as deleted. If
+     * 0.1.1 wrote one, with the input, its run was probably deleted, so it is marked now. Any other
+     * run never started, such as a turn that was refused: its key can still start it for a while,
+     * and is then forgotten.
+     *
+     * @param usedBefore marks keys first used before this
+     * @param neverStartedBefore forgets keys first used before this, and before {@code usedBefore}
+     * @param locks the lock of each run, by its ID
+     */
+    void cleanKeysOfMissingRuns(Instant usedBefore, Instant neverStartedBefore,
+            Function<String, Object> locks) {
+        // A run that is about to be accepted is missing too.
+        Instant settled = Instant.now().minus(KEY_BEFORE_RUN);
+        forEach(KEY, usedBefore, null, (keyLog, entry) -> {
+            JsonNode data = ServerJson.read(entry.dataJson());
+            Accepted used = decode(data, keyLog.value());
+            String runId = used.info().id().value();
+            synchronized (locks.apply(runId)) {
+                if (store.exists(runLog(runId))) {
+                    return;
+                }
+                if (data.has("input")) {
+                    markDeleted(keyLog.value(), used);
+                } else if (entry.at().isBefore(neverStartedBefore)
+                        && entry.at().isBefore(settled)) {
+                    store.deleteIfLast(keyLog, entry);
+                }
+            }
+        });
+    }
+
+    /** Forgets the keys of runs that were deleted before a time. They can then be used again. */
+    void forgetDeletedKeys(Instant before) {
+        // Only if it is still the same entry: the key can be in use again.
+        forEach(DELETED, before, null, store::deleteIfLast);
+    }
+
+    private void forEach(String lastType, Instant before, JournalEnd start,
+            BiConsumer<RunId, JournalEntry> action) {
+        JournalEnd last = start;
+        while (true) {
+            List<JournalEnd> page = store.listByLastEntry(lastType, before, last, PAGE);
+            for (JournalEnd end : page) {
+                List<JournalEntry> journal = store.read(end.run());
+                if (end.run().value().startsWith(PREFIX) && !journal.isEmpty()
+                        && journal.getLast().type().equals(lastType)
+                        && journal.getLast().at().isBefore(before)) {
+                    action.accept(end.run(), journal.getLast());
+                }
+            }
+            if (page.size() < PAGE) {
+                return;
+            }
+            last = page.getLast();
+        }
     }
 
     /** Deletes what the server keeps about a run that never started. Its key can still start it. */
@@ -230,6 +375,11 @@ public final class ServerLog {
 
     private static RunId runLog(String runId) {
         return new RunId(PREFIX + "run/" + runId);
+    }
+
+    /** @param keyLog starts with {@link #PREFIX} */
+    private static RunId deletedKey(String keyLog) {
+        return new RunId(PREFIX + "deleted/" + keyLog.substring(PREFIX.length()));
     }
 
     /** The ID of the journal of a caller's idempotency key. */

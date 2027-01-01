@@ -623,6 +623,30 @@ class McpServerTest {
         assertThrows(IllegalStateException.class, () -> McpServer.builder().start());
     }
 
+    /** Without the server's part, a host that repeats its call would start the run again. */
+    @Test
+    void aDeletedRunIsGoneAndItsKeyDoesNotStartItAgain() {
+        RunStore own = new InMemoryRunStore();
+        ServedAgents served = new ServedAgents(own, refunds);
+        McpServer server = open(served.offered().authenticator(USERS).store(own).start());
+        McpSyncClient alice = host(server, "alice-token");
+        McpSchema.CallToolRequest request = McpSchema.CallToolRequest.builder("greeter")
+                .arguments(Map.of("input", "Hi")).meta(Map.of(KEY, "k-1")).build();
+        String run = runId(alice.callTool(request));
+        assertEquals(run, runId(alice.callTool(request)));
+
+        assertEquals(1, server.retention().dryRun().deleteRun(new RunId(run)).runs());
+        assertEquals("completed", status(call(alice, "continue_run", Map.of("runId", run))));
+        assertEquals(1, server.retention().deleteRun(new RunId(run)).runs());
+
+        assertFalse(own.exists(new RunId(run)));
+        assertTrue(call(alice, "continue_run", Map.of("runId", run)).isError());
+        McpSchema.CallToolResult again = alice.callTool(request);
+        assertTrue(again.isError());
+        assertTrue(text(again).contains("deleted"), text(again));
+        assertFalse(own.exists(new RunId(run)));
+    }
+
     private McpServer start(McpServer.Builder builder) {
         return open(builder.authenticator(USERS).store(store).start());
     }

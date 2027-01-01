@@ -10,13 +10,16 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.server.access.Authenticator;
@@ -27,6 +30,7 @@ import uk.appsthatmatter.langbraid.server.internal.http.HttpApi;
 import uk.appsthatmatter.langbraid.server.internal.run.Runs;
 import uk.appsthatmatter.langbraid.server.internal.run.ServerLog;
 import uk.appsthatmatter.langbraid.server.internal.run.Target;
+import uk.appsthatmatter.langbraid.server.retention.ServerRetention;
 
 /**
  * Serves an application's agents and graphs over HTTP, as {@code spec/server.openapi.json}
@@ -51,10 +55,12 @@ public final class LangbraidServer implements AutoCloseable {
 
     private final HttpServer server;
     private final ExecutorService executor;
+    private final Runs runs;
 
-    private LangbraidServer(HttpServer server, ExecutorService executor) {
+    private LangbraidServer(HttpServer server, ExecutorService executor, Runs runs) {
         this.server = server;
         this.executor = executor;
+        this.runs = runs;
     }
 
     public static Builder builder() {
@@ -70,6 +76,14 @@ public final class LangbraidServer implements AutoCloseable {
     }
 
     /**
+     * Deletes old runs and conversations, with what the server keeps about them. The application
+     * decides when: nothing is deleted by itself.
+     */
+    public ServerRetention retention() {
+        return runs.retention();
+    }
+
+    /**
      * Stops accepting requests and closes open streams. Runs that are running stop with the
      * process, and a client can resume them from a new server.
      */
@@ -82,6 +96,7 @@ public final class LangbraidServer implements AutoCloseable {
     public static final class Builder {
 
         private final Map<String, Target> targets = new LinkedHashMap<>();
+        private final List<ContentStore> contents = new ArrayList<>();
         private Authenticator authenticator;
         private RunAccess access = RunAccess.OWNER_ONLY;
         private RunContext context = RunContext.NONE;
@@ -138,6 +153,17 @@ public final class LangbraidServer implements AutoCloseable {
         }
 
         /**
+         * Another content store that runs may have saved large results in, so that deleting a
+         * conversation or an old run deletes them too. The server knows the stores of the agents
+         * it serves and of those they call. Name those of agents that are no longer served, or that
+         * the application wrapped in a tool of its own. Can be called more than once.
+         */
+        public Builder contentStore(ContentStore value) {
+            contents.add(Objects.requireNonNull(value, "contentStore"));
+            return this;
+        }
+
+        /**
          * How many run segments may run at once. Requests that would start another get 429.
          * 100 unless set.
          */
@@ -180,14 +206,16 @@ public final class LangbraidServer implements AutoCloseable {
                 users = Builder::localUser;
             }
             ServerLog log = new ServerLog(store == null ? new InMemoryRunStore() : store);
-            HttpApi api = new HttpApi(new Runs(targets, access, context, log, maxRunning), users);
+            Runs runs = new Runs(
+                    targets, access, context, log, maxRunning, contents);
+            HttpApi api = new HttpApi(runs, users);
             ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
             try {
                 HttpServer server = HttpServer.create(address, 0);
                 server.setExecutor(executor);
                 server.createContext("/", api::handle);
                 server.start();
-                return new LangbraidServer(server, executor);
+                return new LangbraidServer(server, executor, runs);
             } catch (IOException e) {
                 executor.shutdownNow();
                 throw new UncheckedIOException(e);

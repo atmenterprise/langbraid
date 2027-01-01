@@ -3,6 +3,7 @@
 
 package uk.appsthatmatter.langbraid.test.contract;
 
+import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -18,14 +19,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -36,6 +40,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
@@ -53,6 +58,7 @@ import uk.appsthatmatter.langbraid.core.conversation.ConversationTurn;
 import uk.appsthatmatter.langbraid.core.conversation.Conversations;
 import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.JournalEnd;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
@@ -69,6 +75,9 @@ import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
+import uk.appsthatmatter.langbraid.core.retention.KeptReason;
+import uk.appsthatmatter.langbraid.core.retention.Retention;
+import uk.appsthatmatter.langbraid.core.retention.RetentionReport;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
@@ -237,6 +246,86 @@ public abstract class RunStoreContract {
                 () -> store.append(run, 2, List.of(entry(2, "late"))));
         store.append(run, 0, List.of(entry(0, "again")));
         assertEquals(List.of(entry(0, "again")), store.read(run));
+    }
+
+    /** Skipped for a store that doesn't support deleting. */
+    @Test
+    void deletesAJournalOnlyIfItStillEndsTheSame() {
+        RunStore store = store();
+        RunId run = RunId.random();
+        try {
+            store.delete(run);
+        } catch (UnsupportedOperationException e) {
+            abort("The store doesn't delete runs");
+        }
+        assertFalse(store.deleteIfLast(run, entry(0, "first")));
+        store.append(run, 0, List.of(entry(0, "first"), entry(1, "second")));
+
+        assertFalse(store.deleteIfLast(run, entry(0, "first")));
+        assertFalse(store.deleteIfLast(run, entry(1, "another_type", "second")));
+        assertFalse(store.deleteIfLast(run, new JournalEntry(
+                1, Instant.EPOCH.plusSeconds(77), 1, "test", entry(1, "second").dataJson())));
+        assertEquals(2, store.read(run).size());
+        assertTrue(store.deleteIfLast(run, store.read(run).getLast()));
+        assertFalse(store.exists(run));
+    }
+
+    /** Skipped for a store that doesn't support listing. */
+    @ParameterizedTest
+    @ValueSource(strings = {"run_finished", "some_other_type"})
+    void listsJournalsByTheirLastEntry(String type) {
+        RunStore store = store();
+        // A time of its own, because the store can have other journals.
+        Instant start = Instant.parse("1990-01-01T00:00:00Z")
+                .plusMillis(ThreadLocalRandom.current().nextLong(1L << 38));
+        JournalEnd from = new JournalEnd(new RunId(""), start);
+        try {
+            store.listByLastEntry(type, start, null, 1);
+        } catch (UnsupportedOperationException e) {
+            abort("The store doesn't list runs");
+        }
+        Set<RunId> expected = new HashSet<>();
+        for (int i = 0; i < 7; i++) {
+            RunId run = new RunId("listed-" + i + RunId.random());
+            expected.add(run);
+            // Some at the same time, so that only the ID tells where a page ended.
+            store.append(run, 0, List.of(entryAt(0, start, "begun"),
+                    entryAt(1, start.plusSeconds(1 + i / 3), type)));
+        }
+        RunId goesOn = RunId.random();
+        store.append(goesOn, 0, List.of(
+                entryAt(0, start.plusSeconds(1), type), entryAt(1, start.plusSeconds(2), "more")));
+        RunId later = RunId.random();
+        store.append(later, 0, List.of(entryAt(0, start.plusSeconds(5), type)));
+
+        for (boolean delete : List.of(false, true)) {
+            List<JournalEnd> found = new ArrayList<>();
+            List<JournalEnd> page = null;
+            while (page == null || !page.isEmpty()) {
+                page = store.listByLastEntry(type, start.plusSeconds(5),
+                        page == null ? from : page.getLast(), 2);
+                assertTrue(page.size() <= 2);
+                found.addAll(page);
+                if (delete) {
+                    try {
+                        page.forEach(end -> store.delete(end.run()));
+                    } catch (UnsupportedOperationException e) {
+                        return;
+                    }
+                }
+            }
+            assertEquals(7, found.size(), found::toString);
+            assertEquals(expected, found.stream().map(JournalEnd::run).collect(toSet()));
+            List<Instant> times = found.stream().map(JournalEnd::at).toList();
+            assertEquals(times.stream().sorted().toList(), times);
+            assertEquals(start.plusSeconds(1), times.getFirst());
+        }
+        assertEquals(List.of(later), store.listByLastEntry(
+                type, start.plusSeconds(6), from, 10).stream().map(JournalEnd::run).toList());
+    }
+
+    private static JournalEntry entryAt(long sequence, Instant at, String type) {
+        return new JournalEntry(sequence, at, 1, type, "{}");
     }
 
     @Test
@@ -848,6 +937,179 @@ public abstract class RunStoreContract {
         }
     }
 
+    /**
+     * Deletes a run and a conversation that called another agent and saved large results, and stops
+     * at every write in turn, in the run store and in the content store. Whatever content is left
+     * can still be found, and two processes that then delete at once leave nothing.
+     */
+    @Test
+    @Timeout(180)
+    void retentionLeavesNothingAlthoughDeletingStops() throws Exception {
+        RunStore inner = store();
+        ContentStore innerContents = contentStore();
+        try {
+            inner.delete(RunId.random());
+            inner.listByLastEntry("run_finished", Instant.EPOCH, null, 1);
+        } catch (UnsupportedOperationException e) {
+            abort("The store doesn't delete or list runs");
+        }
+        for (int stopAt = 0; ; stopAt++) {
+            String at = "stopped at write " + stopAt;
+            String marker = "marker-" + RunId.random();
+            Written written = new Written(inner, innerContents);
+            ConversationId conversation = ConversationId.random();
+            Agent<String> agent = markingAgent(written, marker, false);
+            agent.run(marker, OWNER);
+            agent.run(marker, OWNER.withConversation(conversation));
+            agent.run(marker, OWNER.withConversation(conversation));
+            Set<RunId> old = Set.copyOf(written.journals);
+            assertEquals(7, old.size(), "three runs, those they started and a list of turns");
+            assertEquals(6, written.contents.size());
+            assertTrue(written.isLeft(marker, old));
+            Agent<String> pausing = markingAgent(written, marker, true);
+            RunId paused = pausing.run(marker, OWNER).run();
+            Set<RunId> kept = new HashSet<>(written.journals);
+            kept.removeAll(old);
+            Instant before = Instant.now().plusSeconds(1);
+
+            StoppingStore stopping = new StoppingStore(inner, stopAt);
+            boolean stopped = false;
+            try {
+                RetentionReport dry = new Retention(inner).withContent(innerContents).dryRun()
+                        .deleteFinishedBefore(before);
+                assertTrue(written.journals.stream().allMatch(inner::exists), "a dry run");
+                RetentionReport report = new Retention(stopping)
+                        .withContent(stopping.stopping(innerContents)).deleteFinishedBefore(before);
+                assertEquals(dry.runs(), report.runs());
+                assertEquals(dry.conversations(), report.conversations());
+            } catch (CrashingStore.Crash e) {
+                stopped = true;
+                for (Map.Entry<ContentRef, RunId> content : written.contents.entrySet()) {
+                    assertTrue(inner.exists(content.getValue())
+                            || !written.hasContent(content.getKey(), content.getValue()),
+                            at + ": nothing can find this content");
+                }
+                deleteTwiceAtOnce(new Retention(inner).withContent(innerContents), before);
+            }
+
+            assertFalse(written.isLeft(marker, old), at);
+            old.forEach(run -> assertFalse(inner.exists(run), at));
+            assertTrue(kept.stream().allMatch(inner::exists), at);
+            assertEquals(KeptReason.NOT_FINISHED, new Retention(inner).withContent(innerContents)
+                    .deleteRun(paused).kept().keySet().iterator().next(), at);
+            RunResult<String> waiting = pausing.resume(paused);
+            RunResult<String> result = pausing.resume(paused, List.of(
+                    ((RunResult.AwaitingDecision<String>) waiting).pending().getFirst()
+                            .approve("ana")));
+            assertEquals(ANSWER, ((RunResult.Completed<String>) result).output(), at);
+            new Retention(inner).withContent(innerContents).deleteRun(paused);
+            assertFalse(written.isLeft(marker, written.journals), at);
+            if (!stopped) {
+                assertTrue(stopAt > 14, at);
+                break;
+            }
+        }
+    }
+
+    private static void deleteTwiceAtOnce(Retention retention, Instant before) throws Exception {
+        List<Throwable> failures = new CopyOnWriteArrayList<>();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            threads.add(Thread.ofVirtual().start(() -> {
+                try {
+                    retention.deleteFinishedBefore(before);
+                } catch (Throwable e) {
+                    failures.add(e);
+                }
+            }));
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        assertEquals(List.of(), failures);
+    }
+
+    /** Calls a helper, which saves a large result as this agent does, and answers. */
+    private static Agent<String> markingAgent(Written stores, String marker, boolean approval) {
+        Effects effects = new Effects();
+        Tool large = Tools.of("large", "Returns much", Item.class, ToolEffect.READ_ONLY,
+                (item, context) -> (marker + " ").repeat(200));
+        ContextPolicy policy = ContextPolicy.defaults().withResultSize(2048, 512);
+        Agent<String> helper = Agent.builder("helper")
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("h", "large", "{\"id\":\"1\"}")),
+                        ScriptedReply.text(marker)))
+                .tools(large).contentStore(stores).contextPolicy(policy).build();
+        ScriptedReply work = ScriptedReply.toolCalls(
+                ScriptedReply.toolCall("a", "large", "{\"id\":\"1\"}"),
+                ScriptedReply.toolCall("b", "helper", "{\"input\":\"" + marker + "\"}"),
+                ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}"));
+        ScriptedReply answer = ScriptedReply.text(ANSWER);
+        AgentBuilder<String> agent = Agent.builder("marker")
+                .model(ScriptedModel.byTurn(work, answer, work, answer))
+                .tools(large, helper.asTool("Helps"), effects.tool("send", ToolEffect.SIDE_EFFECT))
+                .contentStore(stores).contextPolicy(policy).store(stores.runs());
+        return (approval ? agent.requireApproval("send") : agent).build();
+    }
+
+    /** Remembers which journals and contents were written. */
+    private static final class Written implements ContentStore {
+
+        private final RunStore inner;
+        private final ContentStore innerContents;
+        private final Set<RunId> journals = ConcurrentHashMap.newKeySet();
+        private final Map<ContentRef, RunId> contents = new java.util.IdentityHashMap<>();
+
+        Written(RunStore inner, ContentStore innerContents) {
+            this.inner = inner;
+            this.innerContents = innerContents;
+        }
+
+        RunStore runs() {
+            return new RunStore() {
+                @Override
+                public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+                    journals.add(run);
+                    inner.append(run, expectedSequence, entries);
+                }
+
+                @Override
+                public List<JournalEntry> read(RunId run) {
+                    return inner.read(run);
+                }
+            };
+        }
+
+        @Override
+        public synchronized void saveBytes(RunId run, ContentRef ref, byte[] utf8) {
+            contents.put(ref, run);
+            innerContents.saveBytes(run, ref, utf8);
+        }
+
+        @Override
+        public Optional<StoredBytes> readBytes(RunId run, ContentRef ref, long offset, int length) {
+            return innerContents.readBytes(run, ref, offset, length);
+        }
+
+        @Override
+        public void delete(RunId run) {
+            innerContents.delete(run);
+        }
+
+        boolean hasContent(ContentRef ref, RunId run) {
+            return innerContents.readBytes(run, ref, 0, 1).isPresent();
+        }
+
+        /** Whether the text is anywhere in the journals or the content of these runs. */
+        boolean isLeft(String text, Set<RunId> runs) {
+            return runs.stream().anyMatch(run -> inner.read(run).toString().contains(text))
+                    || contents.entrySet().stream().anyMatch(content ->
+                            runs.contains(content.getValue())
+                                    && hasContent(content.getKey(), content.getValue()));
+        }
+    }
+
     /** Stops, as if its process had died, before the write with this number. */
     private static final class StoppingStore implements RunStore {
 
@@ -879,6 +1141,40 @@ public abstract class RunStoreContract {
             }
             probed = true;
             inner.delete(run);
+        }
+
+        @Override
+        public boolean deleteIfLast(RunId run, JournalEntry last) {
+            count();
+            return inner.deleteIfLast(run, last);
+        }
+
+        @Override
+        public List<JournalEnd> listByLastEntry(
+                String type, Instant before, JournalEnd after, int limit) {
+            return inner.listByLastEntry(type, before, after, limit);
+        }
+
+        /** Its deletions are counted with those of this store. */
+        ContentStore stopping(ContentStore contents) {
+            return new ContentStore() {
+                @Override
+                public void saveBytes(RunId run, ContentRef ref, byte[] utf8) {
+                    throw new AssertionError("A deletion saves nothing");
+                }
+
+                @Override
+                public Optional<StoredBytes> readBytes(
+                        RunId run, ContentRef ref, long offset, int length) {
+                    return contents.readBytes(run, ref, offset, length);
+                }
+
+                @Override
+                public void delete(RunId run) {
+                    count();
+                    contents.delete(run);
+                }
+            };
         }
 
         private void count() {

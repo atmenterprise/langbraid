@@ -7,10 +7,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentTool;
+import uk.appsthatmatter.langbraid.core.internal.engine.ContentStores;
 import uk.appsthatmatter.langbraid.core.internal.engine.Identity;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
@@ -61,6 +63,14 @@ public final class Agent<T> {
     /** Where the agent's runs and conversations are kept, for example to delete them. */
     public RunStore store() {
         return definition.store();
+    }
+
+    /**
+     * The content stores of this agent and of the agents it can call, for example to delete what
+     * their runs saved. Agents that the application wrapped in a tool of its own are not found.
+     */
+    public List<ContentStore> contentStores() {
+        return ContentStores.of(definition);
     }
 
     /**

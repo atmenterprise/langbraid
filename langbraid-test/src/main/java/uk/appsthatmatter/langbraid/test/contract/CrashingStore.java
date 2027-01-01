@@ -3,8 +3,10 @@
 
 package uk.appsthatmatter.langbraid.test.contract;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import uk.appsthatmatter.langbraid.core.journal.JournalEnd;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -85,6 +87,12 @@ final class CrashingStore implements RunStore {
             public void delete(RunId run) {
                 CrashingStore.this.delete(owner, run);
             }
+
+            @Override
+            public List<JournalEnd> listByLastEntry(
+                    String type, Instant before, JournalEnd after, int limit) {
+                return inner.listByLastEntry(type, before, after, limit);
+            }
         };
     }
 
@@ -143,6 +151,12 @@ final class CrashingStore implements RunStore {
     @Override
     public List<JournalEntry> readFromLast(RunId run, String type) {
         return inner.readFromLast(run, type);
+    }
+
+    @Override
+    public List<JournalEnd> listByLastEntry(
+            String type, Instant before, JournalEnd after, int limit) {
+        return inner.listByLastEntry(type, before, after, limit);
     }
 
     /** A new process starts using the store. */

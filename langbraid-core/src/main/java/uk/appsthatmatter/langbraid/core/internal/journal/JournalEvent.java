@@ -177,6 +177,8 @@ public sealed interface JournalEvent {
      * @param limit the limit reached, or null
      * @param cost what the run's model calls cost, including the runs it called, or null if it
      *     has no prices
+     * @param givenUpIn if this is the run's only entry, because it was a turn that was given up
+     *     before it started, the conversation that lists it, otherwise null. Not stored when null.
      */
     record RunFinished(
             RunStatus status,
@@ -184,8 +186,16 @@ public sealed interface JournalEvent {
             String error,
             LimitUse limit,
             Usage usage,
-            RunCost cost)
-            implements JournalEvent {}
+            RunCost cost,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String givenUpIn)
+            implements JournalEvent {
+
+        /** The end of a run that started. */
+        public RunFinished(RunStatus status, String outputJson, String error, LimitUse limit,
+                Usage usage, RunCost cost) {
+            this(status, outputJson, error, limit, usage, cost, null);
+        }
+    }
 
     /** A run's cost so far, rounded up to millionths. */
     record RunCost(String currency, BigDecimal amount) {}
