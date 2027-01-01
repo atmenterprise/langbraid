@@ -144,9 +144,22 @@ public final class ConnectionPool implements AutoCloseable {
             return new IllegalStateException("MCP server " + server + " refused " + what
                     + " with HTTP 404, also in a new session", failure);
         }
+        if (outcome == Outcome.BAD_REQUEST) {
+            return new IllegalStateException("MCP server " + server + " refused " + what + ": "
+                    + Texts.shorten(innermostMessage(failure), LONGEST_MESSAGE), failure);
+        }
         return Objects.equals(message, failure.getMessage())
                 ? failure
                 : new IllegalStateException(message, failure);
+    }
+
+    /** What the client itself said, without the SDK's wrappers and their class names. */
+    private static String innermostMessage(Throwable failure) {
+        Throwable innermost = failure;
+        for (int depth = 0; innermost.getCause() != null && depth < 20; depth++) {
+            innermost = innermost.getCause();
+        }
+        return String.valueOf(innermost.getMessage());
     }
 
     private static String shortened(RuntimeException failure) {

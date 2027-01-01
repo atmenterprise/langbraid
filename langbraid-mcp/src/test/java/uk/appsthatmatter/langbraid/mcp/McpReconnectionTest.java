@@ -250,9 +250,11 @@ class McpReconnectionTest {
             } else {
                 RuntimeException e = assertThrows(
                         RuntimeException.class, () -> act.call("{}", null));
-                assertTrue(e.getMessage().contains(
-                        status == 400 && revision.equals(STANDARD) ? "HTTP 400" : "" + status),
-                        e.getMessage());
+                assertTrue(e.getMessage().contains(String.valueOf(status)), e.getMessage());
+                if (revision.equals(STANDARD)) {
+                    assertEquals("MCP server local refused the call to act: HTTP 400 from "
+                            + server.uri() + ": {\"error\":\"No\"}", e.getMessage());
+                }
             }
             assertEquals(sent, server.count("tools/call"));
             assertEquals(works ? 1 : 0, server.calls.size());

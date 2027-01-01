@@ -63,8 +63,8 @@ final class ToolRunner {
 
     /**
      * The side-effect calls that timed out or lost their answer, so that nobody knows whether
-     * they took effect, by call ID, with the arguments they started with. Their outputs are null, and a person must
-     * decide what happens to them.
+     * they took effect, by call ID, with the arguments they started with. Their outputs are
+     * null, and a person must decide what happens to them.
      */
     Map<String, String> unknownOutcomes() {
         return unknownOutcomes;

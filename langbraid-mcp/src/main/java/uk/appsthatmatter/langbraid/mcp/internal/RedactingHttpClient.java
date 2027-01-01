@@ -54,7 +54,6 @@ final class RedactingHttpClient extends HttpClient {
 
     private final HttpClient client;
     private final Authorization authorization;
-
     private final boolean failsBadRequests;
 
     private RedactingHttpClient(
