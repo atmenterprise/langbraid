@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
@@ -18,9 +19,11 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
  * What a run's journal says has happened so far, as needed to resume it. It can be read from the
@@ -65,6 +68,9 @@ final class RunHistory {
     private final Map<String, JournalEvent.Summarising> summarising = new LinkedHashMap<>();
     private final List<Summarised> summarised = new ArrayList<>();
     private ModelInfo summariser;
+    private final Map<String, JournalEvent.LoadedSkill> skills = new TreeMap<>();
+    private List<ToolSpec> firstTools = List.of();
+    private final List<ToolAddition> laterTools = new ArrayList<>();
 
     /** A summarising call that was answered. */
     record Summarised(String callId, ChatRequest request, ChatResponse response) {}
@@ -117,6 +123,7 @@ final class RunHistory {
                 started = JournalEvent.RunOrigin.of(e);
                 fingerprint = e.fingerprint();
                 messages.add(e.input());
+                startWith(e.added());
             }
             case JournalEvent.RunResumed e -> {
                 fingerprint = e.fingerprint();
@@ -208,6 +215,9 @@ final class RunHistory {
                             new SavedResults.Saved(id, state.call().name(), e.content()));
                 }
             }
+            case JournalEvent.SkillLoaded e -> skills.put(e.skill().name(), e.skill());
+            case JournalEvent.ToolsAdded e ->
+                    laterTools.add(new ToolAddition(e.afterMessage(), e.tools()));
             case JournalEvent.DecisionRequested e -> state(e.callId()).awaiting(e.reason());
             case JournalEvent.DecisionMade e -> state(e.callId()).decided(e);
             case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
@@ -252,6 +262,16 @@ final class RunHistory {
         e.savedResults().forEach(saved -> carriedResults.add(SavedResults.Saved.of(saved)));
         traces.clear();
         traces.addAll(e.traces());
+        startWith(e.added());
+    }
+
+    private void startWith(JournalEvent.Added added) {
+        skills.clear();
+        laterTools.clear();
+        firstTools = added == null ? List.of() : added.tools();
+        if (added != null) {
+            added.skills().forEach(skill -> skills.put(skill.name(), skill));
+        }
     }
 
     private void forgetSummaries() {
@@ -325,6 +345,21 @@ final class RunHistory {
     /** The answers that such a summary has so far. */
     List<Summarised> summarised() {
         return List.copyOf(summarised);
+    }
+
+    /** The skills that were loaded, including by earlier turns, in alphabetical order. */
+    List<JournalEvent.LoadedSkill> skills() {
+        return List.copyOf(skills.values());
+    }
+
+    /** The added tools that the run, or its latest segment, started with. */
+    List<ToolSpec> firstTools() {
+        return firstTools;
+    }
+
+    /** The tools added since, by their position among {@link #messages}. */
+    List<ToolAddition> laterTools() {
+        return List.copyOf(laterTools);
     }
 
     /** The large results that the latest segment started with, which can be of earlier turns. */

@@ -22,9 +22,11 @@ import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Builds a run record from journal events, in order. */
 final class RunRecordWriter {
@@ -66,6 +68,10 @@ final class RunRecordWriter {
     private final Map<String, Message> summaries = new LinkedHashMap<>();
     /** The position of the first message that is still sent. */
     private int firstMessage;
+    /** The added tools that are sent from the start of the current segment. */
+    private List<ToolSpec> firstTools = List.of();
+    /** The tools that were added later, by their position in {@link #messages}. */
+    private final List<ToolAddition> laterTools = new ArrayList<>();
 
     RunRecordWriter(RunId id, ValueCapture values) {
         this.values = values;
@@ -89,6 +95,8 @@ final class RunRecordWriter {
             case JournalEvent.AgentCalled e ->
                     operation(e.callId()).put("childRunId", e.childRunId());
             case JournalEvent.ToolFinished e -> finishTool(at, e);
+            case JournalEvent.SkillLoaded e -> addSkill(e.skill(), e.callId());
+            case JournalEvent.ToolsAdded e -> addTools(e);
             case JournalEvent.RunFinished e -> finishRun(at, e);
             case JournalEvent.DecisionRequested e -> operation(e.callId())
                     .put(STATUS, AWAITING_DECISION)
@@ -128,10 +136,13 @@ final class RunRecordWriter {
                 .put("format", RunRecord.FORMAT)
                 .put("version", RunRecord.VERSION);
         record.set("run", run);
-        record.set("conversation", started == null
+        ObjectNode conversation = started == null
                 // A graph has no conversation of its own. Its agents' runs have theirs.
                 ? conversations.write("", List.of(), List.of())
-                : conversations.write(started.instructions(), started.tools(), all));
+                : conversations.write(started.instructions(),
+                        with(started.tools(), started.added()), all);
+        ConversationWriter.addTools(conversation, laterTools);
+        record.set("conversation", conversation);
         record.putArray("operations").addAll(operations.values());
         return new RunRecord(record);
     }
@@ -139,6 +150,7 @@ final class RunRecordWriter {
     private void startRun(Instant at, JournalEvent.RunStarted e) {
         started = e;
         resultTools.offered(e.tools());
+        startWith(e.added());
         messages.add(e.input());
         if (e.parentRunId() != null) {
             run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
@@ -152,6 +164,47 @@ final class RunRecordWriter {
         }
         run.putObject("agent").put("name", e.agentName()).put("fingerprint", e.fingerprint());
         run.put(STATUS, RUNNING).put("startedAt", at.toString());
+    }
+
+    /** What earlier turns or an earlier segment added. */
+    private void startWith(JournalEvent.Added added) {
+        firstTools = added == null ? List.of() : added.tools();
+        resultTools.offered(firstTools);
+        if (added != null) {
+            added.skills().forEach(skill -> addSkill(skill, null));
+        }
+    }
+
+    private static List<ToolSpec> with(List<ToolSpec> tools, JournalEvent.Added added) {
+        List<ToolSpec> all = new ArrayList<>(tools);
+        if (added != null) {
+            all.addAll(added.tools());
+        }
+        return all;
+    }
+
+    /** @param callId the call that loaded it, or null if an earlier turn did */
+    private void addSkill(JournalEvent.LoadedSkill skill, String callId) {
+        for (JsonNode known : run.path("skills")) {
+            if (known.path("name").asText().equals(skill.name())
+                    && known.path("contentHash").asText().equals(skill.contentHash())) {
+                return;
+            }
+        }
+        if (!run.has("skills")) {
+            run.putArray("skills");
+        }
+        ObjectNode json = ((ArrayNode) run.get("skills")).addObject()
+                .put("name", skill.name())
+                .put("contentHash", skill.contentHash());
+        if (callId != null) {
+            json.put("loadedBy", callId);
+        }
+    }
+
+    private void addTools(JournalEvent.ToolsAdded e) {
+        resultTools.offered(e.tools());
+        laterTools.add(new ToolAddition(firstMessage + e.afterMessage(), e.tools()));
     }
 
     private void startGraph(Instant at, JournalEvent.GraphStarted e) {
@@ -228,6 +281,11 @@ final class RunRecordWriter {
                 .put("reason", ConversationWriter.lowerCase(e.reason()))
                 .put("firstMessage", firstMessage)
                 .put("messageCount", own.size());
+        startWith(e.added());
+        if (!firstTools.isEmpty()) {
+            segment.set("tools", ConversationWriter.tools(with(
+                    changedTo == null ? started.tools() : changedTo.tools(), e.added())));
+        }
         if (e.earlier() > 0) {
             segment.put(EARLIER_MESSAGES, e.earlier());
         } else if (e.summary() != null) {
@@ -323,9 +381,15 @@ final class RunRecordWriter {
             // The run resumed with a changed agent, so the record's instructions weren't sent.
             JsonNode request = operation(e.callId()).path("request");
             int count = request.path("messageCount").asInt();
+            List<ToolSpec> tools = new ArrayList<>(changedTo.tools());
+            tools.addAll(firstTools);
             ObjectNode sent = conversations.write(
-                    changedTo.instructions(), changedTo.tools(),
-                    messages.subList(firstMessage, count));
+                    changedTo.instructions(), tools, messages.subList(firstMessage, count));
+            ConversationWriter.addTools(sent, laterTools.stream()
+                    .filter(later -> later.afterMessage() > firstMessage)
+                    .map(later -> new ToolAddition(
+                            later.afterMessage() - firstMessage, later.tools()))
+                    .toList());
             if (request.has(EARLIER_MESSAGES)) {
                 sent.set(EARLIER_MESSAGES, request.get(EARLIER_MESSAGES));
             }

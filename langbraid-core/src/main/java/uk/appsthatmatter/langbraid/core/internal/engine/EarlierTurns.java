@@ -11,6 +11,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
 import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
 import uk.appsthatmatter.langbraid.core.internal.journal.ConversationLog;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
@@ -21,9 +23,11 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
  * The completed turns that a run in a conversation continues from. This is the only place that
@@ -32,7 +36,12 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  *
  * <p>A turn's latest segment already starts with everything that came before it, so the turns
  * before such a turn are not read. Without compaction there are no segments, unless an agent
- * changed during a run, and each new turn reads all turns before it.
+ * changed or tools were added during a run, and each new turn reads all turns before it.
+ *
+ * <p>The skills that earlier turns loaded stay loaded, as long as the agent has them, because
+ * their instructions and the calls to their tools are still in the messages. A turn that
+ * continues from the same agent and model is sent the added tools exactly where they were added,
+ * so the reasoning after them stays valid. Otherwise it starts with them.
  */
 final class EarlierTurns {
 
@@ -50,11 +59,12 @@ final class EarlierTurns {
      *
      * @param fingerprint the agent's instructions, tools and output
      * @param provider of the model that answered, which may be a fallback
+     * @param firstTools the added tools that were sent from the start, after the agent's own
      */
-    record Origin(String fingerprint, String provider, String model) {
+    record Origin(String fingerprint, String provider, String model, List<ToolSpec> firstTools) {
 
-        static Origin of(String fingerprint, ModelInfo model) {
-            return new Origin(fingerprint, model.provider(), model.model());
+        static Origin of(String fingerprint, ModelInfo model, List<ToolSpec> firstTools) {
+            return new Origin(fingerprint, model.provider(), model.model(), firstTools);
         }
     }
 
@@ -68,11 +78,15 @@ final class EarlierTurns {
      *     with
      * @param lastCall what the turn's last call was asked with
      * @param reported what the provider said about that call, or null
+     * @param skills those loaded up to the end of the turn, including by turns before it
+     * @param firstTools the added tools that it started with
+     * @param laterTools the tools it added, by their position in {@code messages}
      */
     private record Completed(RunId previous, List<Message> messages,
             JournalEvent.Summary summary, boolean isSegment, Origin origin,
             List<SavedResults.Saved> savedResults, Origin lastCall,
-            ContextAssembler.Reported reported) {}
+            ContextAssembler.Reported reported, List<JournalEvent.LoadedSkill> skills,
+            List<ToolSpec> firstTools, List<ToolAddition> laterTools) {}
 
     /**
      * Follows the turns back from the last completed one.
@@ -108,6 +122,9 @@ final class EarlierTurns {
         ModelName answering = null;
         JournalEvent.Summary summary = null;
         boolean isSegment = false;
+        Map<String, JournalEvent.LoadedSkill> skills = new TreeMap<>();
+        List<ToolSpec> firstTools = List.of();
+        List<ToolAddition> laterTools = new ArrayList<>();
         boolean summarising = false;
         for (JournalEntry entry : journal) {
             JournalEvent event = JournalCodec.decode(entry);
@@ -123,6 +140,10 @@ final class EarlierTurns {
                     previous = e.previousRunId() == null ? null : new RunId(e.previousRunId());
                     fingerprint = e.fingerprint();
                     messages.add(e.input());
+                    if (e.added() != null) {
+                        firstTools = e.added().tools();
+                        e.added().skills().forEach(skill -> skills.put(skill.name(), skill));
+                    }
                 }
                 case JournalEvent.RunResumed e -> fingerprint = e.fingerprint();
                 case JournalEvent.MessageAdded e -> messages.add(e.message());
@@ -134,6 +155,12 @@ final class EarlierTurns {
                     summary = e.summary();
                     isSegment = true;
                     saved.clear();
+                    laterTools.clear();
+                    skills.clear();
+                    firstTools = e.added() == null ? List.of() : e.added().tools();
+                    if (e.added() != null) {
+                        e.added().skills().forEach(skill -> skills.put(skill.name(), skill));
+                    }
                     e.savedResults().forEach(each -> saved.add(SavedResults.Saved.of(each)));
                     // None of the reasoning before it is left.
                     origins.clear();
@@ -146,6 +173,10 @@ final class EarlierTurns {
                     attempted = false;
                     changedRequest = null;
                 }
+                case JournalEvent.SkillLoaded e -> skills.put(e.skill().name(), e.skill());
+                // The message before them is already added, so this is their position.
+                case JournalEvent.ToolsAdded e ->
+                        laterTools.add(new ToolAddition(messages.size(), e.tools()));
                 case JournalEvent.ModelFallback e ->
                         fallback = new ModelName(e.toProvider(), e.toModel());
                 case JournalEvent.ModelAttemptStarted e -> {
@@ -164,7 +195,8 @@ final class EarlierTurns {
                     messages.add(e.response().message());
                     // A fallback model was sent what suited the first model.
                     reusable &= answering.equals(called);
-                    origins.add(new Origin(fingerprint, answering.provider(), answering.model()));
+                    origins.add(new Origin(
+                            fingerprint, answering.provider(), answering.model(), firstTools));
                 }
                 case JournalEvent.ToolRequested e -> tools.put(e.callId(), e.call().name());
                 case JournalEvent.ToolFinished e when e.content() != null ->
@@ -175,7 +207,8 @@ final class EarlierTurns {
         }
         return new Completed(previous, messages, summary, isSegment,
                 reusable && origins.size() == 1 ? origins.iterator().next() : null, saved,
-                new Origin(fingerprint, called.provider(), called.model()), reported);
+                new Origin(fingerprint, called.provider(), called.model(), firstTools), reported,
+                List.copyOf(skills.values()), firstTools, laterTools);
     }
 
     private static boolean isOfModelCall(JournalEvent event) {
@@ -188,6 +221,45 @@ final class EarlierTurns {
     /** What the first of the messages starts with, or null if nothing was summarised. */
     JournalEvent.Summary summary() {
         return turns.isEmpty() ? null : turns.getFirst().summary();
+    }
+
+    /** The skills that the turns loaded, in alphabetical order. */
+    List<JournalEvent.LoadedSkill> skills() {
+        Map<String, JournalEvent.LoadedSkill> skills = new TreeMap<>();
+        // Not only the last turn's: another agent can have taken it, which didn't have them all.
+        turns.forEach(turn -> turn.skills().forEach(skill -> skills.put(skill.name(), skill)));
+        return List.copyOf(skills.values());
+    }
+
+    /** The names of all tools that were added in the turns, oldest first. */
+    List<String> addedTools() {
+        return turns.stream().flatMap(turn -> Stream.concat(turn.firstTools().stream(),
+                        turn.laterTools().stream().flatMap(later -> later.tools().stream())))
+                .map(ToolSpec::name).distinct().toList();
+    }
+
+    /**
+     * Decides what a new turn depends on. It starts with the same tools as the last turn if it
+     * can go on exactly like it, and otherwise with every added tool.
+     *
+     * @param model the model that it calls
+     * @param added every tool that was added before and is still there
+     */
+    Origin next(String fingerprint, ModelInfo model, List<ToolSpec> added) {
+        if (!turns.isEmpty()) {
+            Origin same = Origin.of(fingerprint, model, turns.getLast().firstTools());
+            boolean isAccepted = model.supports(ModelInfo.Capability.TOOL_ADDITIONS)
+                    || laterTools(same).isEmpty();
+            if (same.equals(turns.getLast().origin()) && isAccepted) {
+                return same;
+            }
+        }
+        return Origin.of(fingerprint, model, added);
+    }
+
+    private List<ToolAddition> laterTools(Origin current) {
+        return turns.stream().filter(turn -> current.equals(turn.origin()))
+                .flatMap(turn -> turn.laterTools().stream()).toList();
     }
 
     /** The large tool results that the turns saved, oldest first. */
@@ -211,6 +283,13 @@ final class EarlierTurns {
         return comparable ? last.reported() : null;
     }
 
+    /**
+     * What to send before the current run's own messages.
+     *
+     * @param laterTools the tools that were added, by their position in the messages
+     */
+    record Sent(List<Message> messages, List<ToolAddition> laterTools) {}
+
     private record ModelName(String provider, String model) {}
 
     /**
@@ -225,16 +304,23 @@ final class EarlierTurns {
      *     earlier input and its answer are left out too, because a provider can reject their
      *     tool calls, and an answer that was submitted by a call becomes text.
      */
-    List<Message> messages(Origin current, boolean hasTools, Prompts prompts) {
+    Sent sent(Origin current, boolean hasTools, Prompts prompts) {
         List<Message> messages = new ArrayList<>();
+        List<ToolAddition> laterTools = new ArrayList<>();
         for (Completed turn : turns) {
             if (hasTools) {
-                add(messages, turn, current.equals(turn.origin()), prompts);
+                boolean isSame = current.equals(turn.origin());
+                if (isSame) {
+                    // Only an answer after all of them can be left out of such a turn.
+                    turn.laterTools().forEach(later -> laterTools.add(new ToolAddition(
+                            messages.size() + later.afterMessage(), later.tools())));
+                }
+                add(messages, turn, isSame, prompts);
             } else {
                 addText(messages, turn, current.equals(turn.origin()), prompts);
             }
         }
-        return messages;
+        return new Sent(messages, laterTools);
     }
 
     private static void add(

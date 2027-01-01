@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -101,7 +102,31 @@ class JournalCodecTest {
                 new JournalEvent.StepStarted("g/1", "{\"topic\":\"y\"}"),
                 new JournalEvent.StepFinished("g/1", "{\"topic\":\"z\"}", "END", List.of("g/2"),
                         List.of("write", "END")),
-                new JournalEvent.StepFailed("g/1", "broken"));
+                new JournalEvent.StepFailed("g/1", "broken"),
+                new JournalEvent.SkillLoaded("r/2",
+                        new JournalEvent.LoadedSkill("refunds", "sha256:3")),
+                new JournalEvent.ToolsAdded(3, List.of(tool)));
+    }
+
+    @Test
+    void storesAddedToolsAndSkillsOnlyIfThereAreAny() {
+        ToolSpec tool = new ToolSpec("search", "Search", "{}", ToolEffect.READ_ONLY);
+        JournalEvent.Added added = new JournalEvent.Added(
+                List.of(new JournalEvent.LoadedSkill("refunds", "sha256:3")), List.of(tool));
+        for (JournalEvent.Added each : Arrays.asList(added, null)) {
+            JournalEvent run = new JournalEvent.RunStarted("a", "sha256:0", null, null, "",
+                    List.of(), null, 9, Message.user("Hi"), null, null, "c", "q", each);
+            JournalEvent segment = new JournalEvent.SegmentStarted(
+                    JournalEvent.SegmentReason.TOOLS_ADDED,
+                    new JournalEvent.RunOrigin("a", null, null, null, null, null, null),
+                    "sha256:0", null, List.of(Message.user("Hi")), 0, 0, 0, List.of(), 1, 1,
+                    new Usage(1, 1), null, List.of(), List.of(), 1, each);
+            for (JournalEvent event : List.of(run, segment)) {
+                JournalEntry stored = JournalCodec.encode(0, Instant.EPOCH, event);
+                assertEquals(each != null, stored.dataJson().contains("\"added\""));
+                assertEquals(event, JournalCodec.decode(stored));
+            }
+        }
     }
 
     @ParameterizedTest

@@ -5,7 +5,9 @@ package uk.appsthatmatter.langbraid.core.prompt;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.Map;
 import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
+import uk.appsthatmatter.langbraid.core.skill.Skills;
 
 /**
  * Every piece of text the framework itself can send to a model. Override a method to change its
@@ -102,6 +104,80 @@ public interface Prompts {
         return "This result of " + toolName + " is too large to show in full. Only the first "
                 + shownBytes + " of " + totalBytes + " bytes follow, and the rest was left out."
                 + "\n\n" + preview;
+    }
+
+    /**
+     * Lists an agent's skills. It is sent after the agent's instructions, as part of them, so it
+     * is the same in every call. It is all that the model knows of a skill before it loads it.
+     *
+     * <p>This text and {@link #loadSkillDescription} are part of the agent's definition, so a run
+     * that was started with other text only resumes if a changed agent is allowed.
+     *
+     * @param descriptions each skill's description by its name, in alphabetical order
+     */
+    default String skillCatalogue(Map<String, String> descriptions) {
+        StringBuilder text = new StringBuilder("Skills are instructions for particular tasks,"
+                + " and some come with tools. These are the available skills. If one fits the"
+                + " task, call " + Skills.LOAD_SKILL + " with its name before you start, and"
+                + " follow its instructions.\n");
+        descriptions.forEach((name, description) -> text.append("\n- ").append(name).append(": ")
+                .append(description.replaceAll("\\s+", " ")));
+        return text.toString();
+    }
+
+    /** Describes the tool that loads a skill, or reads one of its resources. */
+    default String loadSkillDescription() {
+        return "Loads a skill: returns its instructions, and makes its tools available from your"
+                + " next message on. To read one of the skill's resources instead, also give the"
+                + " resource's path, as the instructions or the list of resources has it.";
+    }
+
+    /**
+     * Sent when the model loads a skill.
+     *
+     * @param resources the paths that the model can read, in alphabetical order
+     * @param tools the names of the tools that come with the skill
+     */
+    default String skillLoaded(String name, String instructions, Collection<String> resources,
+            Collection<String> tools) {
+        // The instructions come last, because the end is missing if the whole is too long.
+        return "Skill " + name + " is loaded.\n\n"
+                + (tools.isEmpty() ? "" : "Tools of this skill, available from your next message"
+                        + " on: " + String.join(", ", tools) + "\n\n")
+                + (resources.isEmpty() ? "" : "Resources of this skill, which you read with "
+                        + Skills.LOAD_SKILL + ": " + String.join(", ", resources) + "\n\n")
+                + "Instructions:\n\n" + instructions.strip();
+    }
+
+    /** Sent when the model asks for a skill that doesn't exist. */
+    default String unknownSkill(String name, Collection<String> available) {
+        return "There is no skill named " + name + ". Available skills: "
+                + String.join(", ", available);
+    }
+
+    /**
+     * Sent when the model asks for a resource that the skill doesn't have or that isn't text.
+     *
+     * @param resources the paths that the model can read, in alphabetical order
+     */
+    default String unknownResource(
+            String skillName, String problem, Collection<String> resources) {
+        return problem + ". " + (resources.isEmpty()
+                ? "Skill " + skillName + " has no resources."
+                : "Available resources: " + String.join(", ", resources));
+    }
+
+    /**
+     * Sent after a summary, in the same message, if it replaced the instructions of skills that
+     * were loaded. Their tools are still available.
+     *
+     * @param names the skills, in alphabetical order
+     */
+    default String skillsSummarised(Collection<String> names) {
+        return "These skills were loaded, but their instructions were in the part that was"
+                + " replaced: " + String.join(", ", names) + ". Before you continue with a task"
+                + " that needs one, call " + Skills.LOAD_SKILL + " again to read its"
+                + " instructions.\n\n";
     }
 
     /**

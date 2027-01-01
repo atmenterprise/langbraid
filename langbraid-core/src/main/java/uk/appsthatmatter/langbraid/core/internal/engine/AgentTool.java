@@ -35,7 +35,7 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements N
 
     /** An agent is only as safe to repeat as its least safe tool. */
     static ToolEffect effectOf(AgentDefinition<?> agent) {
-        boolean readOnly = agent.toolProviders().isEmpty() && agent.tools().stream()
+        boolean readOnly = agent.toolProviders().isEmpty() && agent.allTools().stream()
                 .allMatch(tool -> tool.spec().effect() == ToolEffect.READ_ONLY);
         return readOnly ? ToolEffect.READ_ONLY : ToolEffect.SIDE_EFFECT;
     }

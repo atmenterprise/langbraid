@@ -58,6 +58,11 @@ def _segment(segment: dict[str, Any]) -> list[str]:
         ]
     if segment["reason"] == "agent_changed":
         return ["The run went on with a changed agent, without its earlier reasoning."]
+    if segment["reason"] == "tools_added":
+        return [
+            "The model only accepts tools at the start of a conversation, so the run went on"
+            " without its earlier reasoning when tools were added."
+        ]
     return []
 
 

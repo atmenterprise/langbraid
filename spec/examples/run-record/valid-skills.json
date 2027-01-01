@@ -1,0 +1,301 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "run-skills",
+    "agent": {
+      "name": "orders",
+      "fingerprint": "sha256:7b693c3440200e3a234ee5b9db8b04d7e42f901b4929b734960da7d9677d967d"
+    },
+    "status": "completed",
+    "startedAt": "2026-12-28T10:00:00Z",
+    "skills": [
+      {
+        "name": "shipping",
+        "contentHash": "sha256:6114215cbc7f71925eb55d7ad440d90a8fb258233c5c91c14cf9b2b0a08f55bc",
+        "loadedBy": "run-skills/2"
+      }
+    ],
+    "endedAt": "2026-12-28T10:00:00Z",
+    "output": {
+      "state": "recorded",
+      "value": "Order 7 is on its way."
+    },
+    "usage": {
+      "inputTokens": 30,
+      "outputTokens": 15
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": "Skills are instructions for particular tasks, and some come with tools. These are the available skills. If one fits the task, call load_skill with its name before you start, and follow its instructions.\n\n- shipping: Use to send orders"
+    },
+    "tools": [
+      {
+        "name": "load_skill",
+        "description": "Loads a skill: returns its instructions, and makes its tools available from your next message on. To read one of the skill's resources instead, also give the resource's path, as the instructions or the list of resources has it.",
+        "effect": "read_only",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Send order 7"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "1",
+            "name": "load_skill",
+            "arguments": {
+              "state": "recorded",
+              "value": {
+                "name": "shipping"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "type": "tool_result",
+            "toolCallId": "1",
+            "isError": false,
+            "content": {
+              "state": "recorded",
+              "value": "Skill shipping is loaded.\n\nTools of this skill, available from your next message on: send\n\nInstructions:\n\nSend it once."
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "2",
+            "name": "send",
+            "arguments": {
+              "state": "recorded",
+              "value": {
+                "id": "7"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "type": "tool_result",
+            "toolCallId": "2",
+            "isError": false,
+            "content": {
+              "state": "recorded",
+              "value": "sent"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Order 7 is on its way."
+            }
+          }
+        ]
+      }
+    ],
+    "toolAdditions": [
+      {
+        "afterMessage": 3,
+        "tools": [
+          {
+            "name": "send",
+            "description": "Send an order",
+            "effect": "side_effect",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "run-skills/1",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "provider": "test",
+      "model": "scripted",
+      "request": {
+        "messageCount": 1,
+        "maxOutputTokens": 16000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-28T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-28T10:00:00Z"
+        }
+      ],
+      "endedAt": "2026-12-28T10:00:00Z",
+      "responseMessage": 1,
+      "stopReason": "tool_calls",
+      "usage": {
+        "inputTokens": 10,
+        "outputTokens": 5
+      }
+    },
+    {
+      "id": "run-skills/2",
+      "type": "tool_call",
+      "causedBy": [
+        "run-skills/1"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "toolCallId": "1",
+      "tool": "load_skill",
+      "effect": "read_only",
+      "arguments": {
+        "state": "recorded",
+        "value": {
+          "name": "shipping"
+        }
+      },
+      "idempotencyKey": "run-skills/2",
+      "endedAt": "2026-12-28T10:00:00Z",
+      "result": {
+        "state": "recorded",
+        "value": "Skill shipping is loaded.\n\nTools of this skill, available from your next message on: send\n\nInstructions:\n\nSend it once."
+      }
+    },
+    {
+      "id": "run-skills/3",
+      "type": "model_call",
+      "causedBy": [
+        "run-skills/2"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "provider": "test",
+      "model": "scripted",
+      "request": {
+        "messageCount": 3,
+        "maxOutputTokens": 16000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-28T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-28T10:00:00Z"
+        }
+      ],
+      "endedAt": "2026-12-28T10:00:00Z",
+      "responseMessage": 3,
+      "stopReason": "tool_calls",
+      "usage": {
+        "inputTokens": 10,
+        "outputTokens": 5
+      }
+    },
+    {
+      "id": "run-skills/4",
+      "type": "tool_call",
+      "causedBy": [
+        "run-skills/3"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "toolCallId": "2",
+      "tool": "send",
+      "effect": "side_effect",
+      "arguments": {
+        "state": "recorded",
+        "value": {
+          "id": "7"
+        }
+      },
+      "idempotencyKey": "run-skills/4",
+      "endedAt": "2026-12-28T10:00:00Z",
+      "result": {
+        "state": "recorded",
+        "value": "sent"
+      }
+    },
+    {
+      "id": "run-skills/5",
+      "type": "model_call",
+      "causedBy": [
+        "run-skills/4"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "provider": "test",
+      "model": "scripted",
+      "request": {
+        "messageCount": 5,
+        "maxOutputTokens": 16000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-28T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-28T10:00:00Z"
+        }
+      ],
+      "endedAt": "2026-12-28T10:00:00Z",
+      "responseMessage": 5,
+      "stopReason": "complete",
+      "usage": {
+        "inputTokens": 10,
+        "outputTokens": 5
+      }
+    }
+  ]
+}

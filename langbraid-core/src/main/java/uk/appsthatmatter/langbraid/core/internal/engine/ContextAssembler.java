@@ -25,6 +25,9 @@ final class ContextAssembler {
     private static final Logger LOG = LoggerFactory.getLogger(ContextAssembler.class);
 
     static final String INSTRUCTIONS = "instructions";
+    /** The list of skills, which is the end of the instructions. */
+    static final String SKILLS = "skills";
+    /** Those from the start of the conversation, and those added later. */
     static final String TOOLS = "tools";
     static final String OUTPUT_SCHEMA = "output_schema";
     /** The latest thing that the user said. */
@@ -109,7 +112,7 @@ final class ContextAssembler {
             long needed = 0;
             for (JournalEvent.ContextSection section : event.sections()) {
                 needed += switch (section.name()) {
-                    case INSTRUCTIONS, TOOLS, OUTPUT_SCHEMA, INPUT -> section.tokens();
+                    case INSTRUCTIONS, SKILLS, TOOLS, OUTPUT_SCHEMA, INPUT -> section.tokens();
                     default -> 0;
                 };
             }
@@ -153,6 +156,16 @@ final class ContextAssembler {
 
     double segmentRate() {
         return segmentRate;
+    }
+
+    /**
+     * Tokens for each estimated token, as measured for the conversation so far.
+     *
+     * @param request what was sent last, or more
+     * @param earlier how many of its messages are of earlier turns
+     */
+    double measuredRate(ChatRequest request, int earlier) {
+        return scale(request, earlier).more();
     }
 
     /**
@@ -290,7 +303,7 @@ final class ContextAssembler {
         Message results = full.messages().getLast();
         List<Message> others = full.messages().subList(0, full.messages().size() - 1);
         long room = scale.sizeFor((long) (budget.tokens() * TARGET))
-                - size(with(full, others));
+                - size(with(full, withoutContent(others, results)));
         long longest = longestResult(results, Math.max(0, room) * CHARACTERS_PER_TOKEN);
         List<Part> parts = new ArrayList<>();
         for (Part part : results.parts()) {
@@ -303,6 +316,13 @@ final class ContextAssembler {
         messages.add(new Message(results.role(), parts));
         ChatRequest shorter = with(full, messages);
         return size(shorter) < size(current) ? shorter : null;
+    }
+
+    /** Keeps the place of the results, because tools can be added after them. */
+    private static List<Message> withoutContent(List<Message> others, Message results) {
+        List<Message> messages = new ArrayList<>(others);
+        messages.add(new Message(results.role(), List.of()));
+        return messages;
     }
 
     /** What each result may weigh, so that short ones stay whole and long ones share the rest. */
@@ -395,7 +415,7 @@ final class ContextAssembler {
     }
 
     /** Divides the tokens between the parts of the request, by their length. */
-    private static List<JournalEvent.ContextSection> sections(
+    private List<JournalEvent.ContextSection> sections(
             ChatRequest request, Conversation conversation, long tokens) {
         int input = conversation.inputPosition();
         List<Message> messages = new ArrayList<>(request.messages());
@@ -409,8 +429,14 @@ final class ContextAssembler {
         List<Message> later = messages.subList(input + 1, messages.size());
         List<String> names = new ArrayList<>();
         List<Long> sizes = new ArrayList<>();
-        add(names, sizes, INSTRUCTIONS, part(request.instructions(), List.of(), List.of(), null));
-        add(names, sizes, TOOLS, part("", List.of(), request.tools(), null));
+        String catalogue = agent.skillCatalogue();
+        String instructions = request.instructions();
+        add(names, sizes, INSTRUCTIONS, part(instructions.substring(
+                0, instructions.length() - catalogue.length()), List.of(), List.of(), null));
+        add(names, sizes, SKILLS, part(catalogue, List.of(), List.of(), null));
+        List<ToolSpec> tools = new ArrayList<>(request.tools());
+        request.toolAdditions().forEach(addition -> tools.addAll(addition.tools()));
+        add(names, sizes, TOOLS, part("", List.of(), tools, null));
         add(names, sizes, OUTPUT_SCHEMA,
                 part("", List.of(), List.of(), request.outputSchemaJson()));
         add(names, sizes, SUMMARY, part("", summary, List.of(), null));
@@ -507,8 +533,12 @@ final class ContextAssembler {
         return new ChatRequest(instructions, messages, tools, outputSchemaJson, 1);
     }
 
+    /** The same request with other messages, and the tools that were added up to the last one. */
     private static ChatRequest with(ChatRequest request, List<Message> messages) {
         return new ChatRequest(request.instructions(), messages, request.tools(),
-                request.outputSchemaJson(), request.maxOutputTokens());
+                request.outputSchemaJson(), request.maxOutputTokens(),
+                request.toolAdditions().stream()
+                        .filter(addition -> addition.afterMessage() <= messages.size())
+                        .toList());
     }
 }

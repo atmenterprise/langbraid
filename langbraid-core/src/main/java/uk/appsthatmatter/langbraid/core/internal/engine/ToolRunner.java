@@ -372,7 +372,8 @@ final class ToolRunner {
     private ToolOutput finish(ToolRequest request, ToolOutput output) {
         String callId = request.scope().callId();
         JournalEvent.ToolFinished finished = run.results().finished(request, output);
-        run.journal().append(finished);
+        JournalEvent loaded = run.skills().finished(callId, output);
+        run.journal().append(loaded == null ? List.of(finished) : List.of(finished, loaded));
         run.events().toolFinished(callId, request.modelCallId(), request.call().name(),
                 output.error() ? RunEvent.ToolStatus.FAILED : RunEvent.ToolStatus.SUCCEEDED);
         return finished.output();

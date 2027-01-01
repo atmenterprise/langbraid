@@ -57,6 +57,16 @@ class RunRecordCausesTest(unittest.TestCase):
             self.causes("summarised-conversation"),
         )
 
+    def test_a_loaded_skill(self) -> None:
+        self.assertEqual([], self.causes("loaded-skill"))
+        self.assertEqual(
+            [
+                "The model only accepts tools at the start of a conversation, so the run went on"
+                " without its earlier reasoning when tools were added."
+            ],
+            self.causes("loaded-skill-in-a-new-segment"),
+        )
+
     def test_a_failed_tool(self) -> None:
         self.assertEqual(
             ["Tool send failed: 'send failed: mail server refused the connection'."],
