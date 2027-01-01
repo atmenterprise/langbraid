@@ -59,6 +59,6 @@ A store of your own must support `delete` and `listByLastEntry` (see [Plugins](p
 
 ## Personal data
 
-The user and tenant of a run are stored as they are, and appear in exported run records, where they **can't be redacted**. Use opaque IDs that mean nothing outside your application. Then deleting your own record of a user is enough to make them anonymous.
+The user and tenant of a run are stored as they are, and appear in exported run records, where they **can't be redacted**. Use opaque IDs that mean nothing outside your application, so that the IDs identify nobody once you delete your own record of a user.
 
-Prompts, answers and tool results are in the journal too. They can be redacted in exports, but the store has them until the run is deleted.
+Prompts, answers and tool results are in the journal too, and can identify people themselves. They can be redacted in exports, but the store has them until the run is deleted.
