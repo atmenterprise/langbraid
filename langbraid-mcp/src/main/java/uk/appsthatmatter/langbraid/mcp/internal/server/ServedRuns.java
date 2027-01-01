@@ -21,7 +21,7 @@ import uk.appsthatmatter.langbraid.server.internal.run.Target;
 
 /**
  * Runs what is offered with the run handling of {@code langbraid-server}, so that ownership,
- * idempotency keys, decisions and restarts work the same. The only class here that calls it.
+ * idempotency keys, decisions and restarts work the same. The only class here that calls {@link Runs}.
  *
  * <p>A run goes on when the request that started it ends. Every method throws the server's
  * {@code ApiException} if it refuses.

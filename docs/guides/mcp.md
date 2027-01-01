@@ -1,6 +1,6 @@
 # MCP
 
-`langbraid-mcp` lets agents call the tools of [MCP](https://modelcontextprotocol.io) servers, through the official MCP Java SDK. A server can be written in any language: [examples/mcp-tools](../../examples/mcp-tools) has tools in Python, Go and Rust, which CI calls from a Java agent.
+`langbraid-mcp` lets agents call the tools of [MCP](https://modelcontextprotocol.io) servers, through the official MCP Java SDK. A server can be written in any language: [examples/mcp-tools](../../examples/mcp-tools) has tools in Python, Go and Rust, which CI calls from a Java agent. It can also [offer agents and graphs to MCP hosts](#offering-agents-to-mcp-hosts).
 
 ```xml
 <dependency>
@@ -137,3 +137,58 @@ The client speaks MCP `2026-07-28` with servers that support it, and otherwise t
 ## Timeouts
 
 Each request to a server may take 60 seconds, or what `timeout(Duration)` sets. A run also waits that long for a free connection if all are in use.
+
+## Offering agents to MCP hosts
+
+`McpServer` offers an application's agents and graphs as MCP tools, over streamable HTTP. Any MCP host can then start them:
+
+```java
+McpServer server = McpServer.builder()
+        .agent(support, "Answers questions about orders")
+        .graph(orders, "Places an order")
+        .authenticator(Authenticator.bearer(tokens::userFor))
+        .store(store)
+        .bind("0.0.0.0", 8081)
+        .start();                       // http://<host>:8081/mcp
+```
+
+`McpServer.of(agent)` is short for one. Each tool has the agent's or graph's name. An agent's tool takes `input`, a string. A graph's takes the fields of its state. Results are text, and the same as structured content: the `runId`, the `status`, and the `output`, the `pending` calls or the `limit`.
+
+A call returns when the run has finished, waits for a decision, or has run for 50 seconds, or what `maxWait` sets. The server has two more tools:
+
+- `continue_run` takes a `runId`. It waits for the run and returns its result, or what it waits for. With `resume: true` it goes on with a run that was `interrupted` because its server stopped.
+- `cancel_run` stops a run that is running.
+
+A run that failed, reached a limit or was cancelled is a tool error. Why it failed is in the log and the run record, not in the answer.
+
+### Who can do what
+
+The rules are those of [`langbraid-server`](server.md#who-can-do-what), with the same `Authenticator` and `RunAccess`:
+
+- **Every request is authenticated.** There are no MCP sessions, so there is no session ID that could stand for a user. Without an authenticator, the server only starts when bound to the local machine, and every request is made by the user `local`.
+- **Runs belong to the user who started them.** To other users, a run doesn't exist. `RunAccess` can change that.
+- **Host and Origin are checked**, so that web pages can't reach a local server through the user's browser. A server bound to the local machine only answers to names such as `localhost`. Behind a proxy, add its name with `allowedHosts`. Requests from a web origin are refused unless `allowedOrigins` has it.
+- **Requests over 1 MiB are refused.** Use a proxy for TLS and rate limits.
+
+### Approvals
+
+By default, hosts can't decide on calls that wait for approval. The host is told what the run waits for, and someone decides in the application. Afterwards `continue_run` returns the result.
+
+`acceptDecisions()` lets `continue_run` take decisions:
+
+```json
+{"runId": "...", "decisions": [{"callId": "3", "outcome": "approve"}]}
+```
+
+`outcome` is `approve`, `reject` or `replace_arguments`. The decision is recorded as made by the authenticated user.
+
+**The host's model can then approve calls itself.** The tool tells it to ask the user, but nothing makes it, and the server can't tell the difference. Turn this on only for hosts that ask their user before each call of `continue_run`, or where a model's approval is good enough. `RunAccess.canDecide` limits which users may decide, for example only someone other than the run's owner.
+
+### Disconnects, retries and restarts
+
+- **A run goes on when its host disconnects** or cancels its request. Only `cancel_run` stops it.
+- **Retries.** A host that sends the field `uk.appsthatmatter.langbraid/idempotency-key` in a call's `_meta` can send the call again: the same key from the same user returns the same run. Without it, each call starts a run. `McpServers` sends the field for tools rated `IDEMPOTENT`. A decision that is sent twice counts once, and the second is an error.
+- **Restarts.** With a durable `store`, such as the one the agents use, hosts can go on with their runs on a new server.
+- **One server per store.** A server only knows which runs it is running itself. While something else runs a run, such as a `LangbraidServer` on the same store, `continue_run` says that it is `interrupted`. Don't resume it then.
+
+Each tool says that it isn't read-only and may be destructive, so hosts that go by such hints ask before calling it. Serving over `stdio` isn't supported.
