@@ -3,7 +3,6 @@
 
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationAccessException;
@@ -18,7 +17,6 @@ import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
-import uk.appsthatmatter.langbraid.core.run.Usage;
 
 /**
  * A run that is about to join a conversation as its next turn. The turn is added to the
@@ -61,7 +59,8 @@ final class NewTurn {
      *
      * @throws ConversationAccessException if it belongs to another user or tenant
      * @throws ConversationBusyException if its latest turn hasn't finished
-     * @throws MissingTurnException if the store no longer has an earlier turn
+     * @throws MissingTurnException if the store no longer has an earlier turn, or the
+     *     conversation is being deleted
      * @throws ConflictException if the store already has a run with this ID
      */
     static NewTurn check(
@@ -74,6 +73,9 @@ final class NewTurn {
         if (!Objects.equals(last.user(), identity.user())
                 || !Objects.equals(last.tenant(), identity.tenant())) {
             throw new ConversationAccessException(conversation);
+        }
+        if (last.deleting()) {
+            throw new MissingTurnException(conversation, last.run());
         }
         List<JournalEntry> journal = store.read(last.run());
         if (ConversationLog.isTurnOf(conversation, journal)) {
@@ -115,9 +117,7 @@ final class NewTurn {
      */
     void log(String agentName) {
         if (abandoned != null) {
-            store.append(abandoned, 0, List.of(JournalCodec.encode(0, Instant.now(),
-                    new JournalEvent.RunFinished(
-                            RunStatus.CANCELLED, null, null, null, Usage.NONE, null))));
+            ConversationLog.giveUp(store, abandoned);
         }
         if (!logged) {
             ConversationLog.add(store, conversation, position, run, previous,

@@ -23,9 +23,8 @@ public final class InMemoryRunStore implements RunStore {
 
     private static final int DEFAULT_MAX_RUNS = 1000;
 
-    /** What {@code ConversationLog} writes when a turn is added, and once its run has started. */
+    /** What {@code ConversationLog} writes when a turn is added. More follows once it started. */
     private static final String TURN = "conversation_turn";
-    private static final String TURN_STARTED = "conversation_turn_started";
 
     private final int maxRuns;
     private final Map<RunId, List<JournalEntry>> runs = new LinkedHashMap<>();
@@ -141,7 +140,7 @@ public final class InMemoryRunStore implements RunStore {
         List<JournalEntry> latest = runs.get(turnsIn(log).getLast());
         return latest == null
                 // Its run was deleted, or else is about to start.
-                ? log.getLast().type().equals(TURN_STARTED)
+                ? !log.getLast().type().equals(TURN)
                 : latest.getLast().endsRun();
     }
 

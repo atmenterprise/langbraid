@@ -9,6 +9,7 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
@@ -36,6 +37,9 @@ public sealed interface Target {
 
     /** Exports the run, or returns null if its store has nothing of it yet. */
     RunRecord record(RunId run);
+
+    /** Where conversations with it are kept, or null if it can't take part in any. */
+    RunStore conversations();
 
     record AgentTarget(Agent<?> agent) implements Target {
 
@@ -74,6 +78,11 @@ public sealed interface Target {
             } catch (IllegalArgumentException e) {
                 return null;
             }
+        }
+
+        @Override
+        public RunStore conversations() {
+            return agent.store();
         }
     }
 
@@ -119,6 +128,11 @@ public sealed interface Target {
             } catch (IllegalArgumentException e) {
                 return null;
             }
+        }
+
+        @Override
+        public RunStore conversations() {
+            return null;
         }
     }
 }

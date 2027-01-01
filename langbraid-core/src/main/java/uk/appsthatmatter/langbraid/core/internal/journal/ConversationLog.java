@@ -9,16 +9,18 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
+import uk.appsthatmatter.langbraid.core.run.Usage;
 
 /**
  * Lists a conversation's turns, in the same store as their runs. Its journal has the ID
- * {@code langbraid-conversation/<id>}, apart from the runs' own, and two kinds of entry:
+ * {@code langbraid-conversation/<id>}, apart from the runs' own, and three kinds of entry:
  *
  * <ul>
  *   <li>{@code conversation_turn}: written before the turn's run starts, so that no run can be
@@ -26,12 +28,14 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  *       lets one of two turns started together win.
  *   <li>{@code conversation_turn_started}: written once the run's first entry is saved. If the
  *       run is missing later, this tells a run that was deleted from one that never started.
+ *   <li>{@code conversation_deleting}: written before anything of the conversation is deleted, so
+ *       that no turn can join it any more. It is always the last entry.
  * </ul>
  *
  * <p>Each turn repeats the conversation's owner and says which turn it continues from, so the
  * last one is all that a new turn needs. {@code InMemoryRunStore} reads the entries too.
  *
- * <p>To delete a conversation, delete the runs it lists first and its log last. If that stops
+ * <p>{@code Conversations.delete} deletes the runs it lists first and the log last. If that stops
  * halfway, the log still says what is left to delete.
  */
 public final class ConversationLog {
@@ -40,11 +44,13 @@ public final class ConversationLog {
     private static final int FORMAT_VERSION = 1;
     private static final String TURN = "conversation_turn";
     private static final String STARTED = "conversation_turn_started";
+    private static final String DELETING = "conversation_deleting";
 
     /**
      * @param position the entry's position in the log
      * @param previous the completed turn that this one continues from, or null
      * @param started whether the log says that the run's first entry was saved
+     * @param deleting whether the conversation is being deleted. Only set on its last turn.
      */
     public record Turn(
             long position,
@@ -54,7 +60,8 @@ public final class ConversationLog {
             String tenant,
             String agentName,
             Instant at,
-            boolean started) {
+            boolean started,
+            boolean deleting) {
 
         /** The position of the next turn after this one, if it is the last. */
         public long next() {
@@ -103,6 +110,27 @@ public final class ConversationLog {
                 entry(next, STARTED, Json.object().put("runId", run.value()))));
     }
 
+    /**
+     * Records that the conversation is being deleted, after its last turn.
+     *
+     * @throws ConflictException if another turn, or another deletion, was added first
+     */
+    public static void deleting(RunStore store, ConversationId conversation, Turn last) {
+        store.append(journal(conversation), last.next(), List.of(
+                entry(last.next(), DELETING, Json.object())));
+    }
+
+    /**
+     * Ends the journal of a turn's run that never started, so that it can't start any more.
+     *
+     * @throws ConflictException if it has started after all
+     */
+    public static void giveUp(RunStore store, RunId run) {
+        store.append(run, 0, List.of(JournalCodec.encode(0, Instant.now(),
+                new JournalEvent.RunFinished(
+                        RunStatus.CANCELLED, null, null, null, Usage.NONE, null))));
+    }
+
     /** Whether this is the journal of an agent's run that belongs to the conversation. */
     public static boolean isTurnOf(ConversationId conversation, List<JournalEntry> journal) {
         return !journal.isEmpty()
@@ -125,12 +153,17 @@ public final class ConversationLog {
                     String previous = text(data, "previousRunId");
                     turns.add(new Turn(entry.sequence(), new RunId(text(data, "runId")),
                             previous == null ? null : new RunId(previous), text(data, "user"),
-                            text(data, "tenant"), text(data, "agentName"), entry.at(), false));
+                            text(data, "tenant"), text(data, "agentName"), entry.at(), false, false));
                 }
                 case STARTED -> {
                     Turn turn = turns.removeLast();
                     turns.add(new Turn(turn.position(), turn.run(), turn.previous(), turn.user(),
-                            turn.tenant(), turn.agentName(), turn.at(), true));
+                            turn.tenant(), turn.agentName(), turn.at(), true, false));
+                }
+                case DELETING -> {
+                    Turn turn = turns.removeLast();
+                    turns.add(new Turn(turn.position(), turn.run(), turn.previous(), turn.user(),
+                            turn.tenant(), turn.agentName(), turn.at(), turn.started(), true));
                 }
                 default -> throw new IllegalArgumentException(
                         "Cannot read conversation entry " + entry.type());

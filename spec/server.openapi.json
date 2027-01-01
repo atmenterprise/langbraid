@@ -3,7 +3,7 @@
   "info": {
     "title": "LangBraid server",
     "version": "0.1.2-draft",
-    "description": "Runs an application's agents and graphs for clients in any language. A client starts a run, streams its events, decides on the calls that wait for approval, and reads the run record.\n\nEvery route but this description needs authentication, which the application chooses; most use a bearer token. The user who makes a request is the one recorded as starting a run or deciding on a call: a `decidedBy` in a body is ignored.\n\nA user who may not see a run gets 404, as for a run that doesn't exist. Disconnecting never cancels a run.",
+    "description": "Runs an application's agents and graphs for clients in any language. A client starts a run, streams its events, decides on the calls that wait for approval, and reads the run record.\n\nEvery route but this description needs authentication, which the application chooses; most use a bearer token. The user who makes a request is the one recorded as starting a run or deciding on a call: a `decidedBy` in a body is ignored.\n\nA user can belong to a tenant, which the application's authentication says and never the request. The same user name in two tenants is two users.\n\nA user who may not see a run gets 404, as for a run that doesn't exist. Disconnecting never cancels a run.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -62,7 +62,7 @@
       "post": {
         "operationId": "startRun",
         "summary": "Start a run",
-        "description": "Starts a run of an agent or graph. With an `Idempotency-Key`, sending the same request again returns the run the key started, with status 200, even after the server restarts. Keys belong to the user who sent them. Reusing a key for a different request is refused with 422.",
+        "description": "Starts a run of an agent or graph. With an `Idempotency-Key`, sending the same request again returns the run the key started, with status 200, even after the server restarts. Keys belong to the user who sent them. Reusing a key for a different request is refused with 422.\n\nWith a `conversation`, the run is that conversation's next turn: the agent is sent the turns that completed before it. The first run with an ID starts the conversation. Conversation IDs belong to the user who sent them: another user's conversation with the same ID is a different one. While the conversation's latest turn is running, paused or interrupted, a new one is refused with 409 and the error `conversation_busy`, which names the run that has to finish first.\n\nA retry whose run was deleted with its conversation gets 410, and the run is not started again.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -81,6 +81,25 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/StartRequest"
+              },
+              "examples": {
+                "agent": {
+                  "value": {
+                    "target": "support",
+                    "input": "And for sale items?",
+                    "conversation": "chat-7"
+                  }
+                },
+                "graph": {
+                  "value": {
+                    "target": "orders",
+                    "input": {
+                      "item": "tea",
+                      "draft": "",
+                      "notes": []
+                    }
+                  }
+                }
               }
             }
           }
@@ -119,6 +138,36 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The conversation can't take a turn now. `conversation_busy`: its latest turn hasn't finished. `conversation_incomplete`: one of its runs is gone, so delete it or start another. `conflict`: another turn started at the same time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConversationBusy"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The run that the key started was deleted (`run_deleted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/TooLarge"
@@ -345,8 +394,8 @@
       ],
       "post": {
         "operationId": "cancelRun",
-        "summary": "Cancel a running run",
-        "description": "The run stops at its next safe point, with status `cancelled`.",
+        "summary": "Cancel a run",
+        "description": "A running run stops at its next safe point, with status `cancelled`. A turn of a conversation can also be cancelled while it is paused or interrupted, so that the conversation can go on without it.",
         "responses": {
           "202": {
             "description": "Cancelling",
@@ -487,6 +536,105 @@
           }
         }
       }
+    },
+    "/v1/conversations/{conversationId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ConversationId"
+        }
+      ],
+      "get": {
+        "operationId": "getConversation",
+        "summary": "A conversation's turns",
+        "responses": {
+          "200": {
+            "description": "The conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                },
+                "example": {
+                  "id": "chat-7",
+                  "turns": [
+                    {
+                      "id": "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+                      "target": "support",
+                      "conversation": "chat-7",
+                      "status": "completed",
+                      "output": {
+                        "state": "recorded",
+                        "value": "30 days."
+                      },
+                      "usage": {
+                        "inputTokens": 12,
+                        "outputTokens": 3
+                      },
+                      "at": "2026-12-14T10:00:00Z",
+                      "input": {
+                        "state": "recorded",
+                        "value": "What is your refund policy?"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/ConversationNotFound"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteConversation",
+        "summary": "Delete a conversation and its runs",
+        "description": "Deletes the runs of every turn, the runs that those started, their events, and the conversation. Refused with 409 while its latest turn is running, paused or interrupted: finish or cancel that run first. If the server fails halfway, send the request again. Afterwards the ID can start a new conversation.",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "description": "The application doesn't let the user delete these runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ConversationNotFound"
+          },
+          "409": {
+            "description": "The latest turn hasn't finished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationBusy"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The application's run store can't delete (`deletion_unsupported`). Nothing was deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -505,6 +653,15 @@
         "schema": {
           "type": "string"
         }
+      },
+      "ConversationId": {
+        "name": "conversationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ConversationId"
+        },
+        "description": "The ID that the user's first run in the conversation was started with"
       }
     },
     "responses": {
@@ -567,6 +724,16 @@
             }
           }
         }
+      },
+      "ConversationNotFound": {
+        "description": "The user has no such conversation",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -601,6 +768,17 @@
           },
           "input": {
             "description": "A string for an agent; the state, as an object, for a graph"
+          },
+          "conversation": {
+            "description": "The conversation that the run is the next turn of. Only for agents. Null is the same as leaving it out.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConversationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -618,6 +796,10 @@
           "target": {
             "type": "string"
           },
+          "conversation": {
+            "$ref": "#/components/schemas/ConversationId",
+            "description": "The conversation that the run is a turn of, if any. The run record has the ID it is stored under instead, as `conversationId`."
+          },
           "status": {
             "enum": [
               "running",
@@ -626,9 +808,10 @@
               "limit_reached",
               "failed",
               "cancelled",
-              "interrupted"
+              "interrupted",
+              "deleted"
             ],
-            "description": "`interrupted`: the server stopped while the run ran; resume it. Clients must accept statuses they don't know."
+            "description": "`interrupted`: the server stopped while the run ran; resume it. `deleted`: the application's store no longer has the run. Clients must accept statuses they don't know."
           },
           "pending": {
             "type": "array",
@@ -716,7 +899,7 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "Why. For a rejection, sent to the model."
+                  "description": "Why. For a rejection, sent to the model, which is told `Rejected` if it is missing or blank."
                 },
                 "arguments": {
                   "description": "For replace_arguments: what to run with instead"
@@ -738,6 +921,87 @@
           },
           "message": {
             "type": "string"
+          }
+        }
+      },
+      "ConversationId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._~:-]*$",
+        "description": "Chosen by the client, such as a UUID"
+      },
+      "Conversation": {
+        "type": "object",
+        "required": [
+          "id",
+          "turns"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ConversationId"
+          },
+          "turns": {
+            "type": "array",
+            "description": "Oldest first, including those that failed",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Run"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "at"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the turn was added to the conversation"
+                    },
+                    "input": {
+                      "$ref": "run-record.schema.json#/$defs/captured",
+                      "description": "Missing if the run never started"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ConversationBusy": {
+        "type": "object",
+        "required": [
+          "error",
+          "message",
+          "runId",
+          "status",
+          "paused"
+        ],
+        "properties": {
+          "error": {
+            "const": "conversation_busy"
+          },
+          "message": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string",
+            "description": "The run that has to finish first"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "awaiting_decision",
+              "interrupted"
+            ],
+            "description": "Wait for the run or cancel it, decide on it, or resume it"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Whether the run waits for a decision"
           }
         }
       }

@@ -42,6 +42,7 @@ import uk.appsthatmatter.langbraid.core.conversation.Conversation;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationBusyException;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationTurn;
 import uk.appsthatmatter.langbraid.core.conversation.Conversations;
+import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
@@ -589,6 +590,97 @@ public abstract class RunStoreContract {
                     "only the winners' turns");
         }
         assertEquals(4, startedTurns(store, conversation));
+    }
+
+    /**
+     * Deletes a conversation whose turns called another agent, and stops at every write in turn.
+     * The conversation can't go on after that, and deleting it again deletes the rest.
+     */
+    @Test
+    void deletesAConversationAlthoughDeletingStops() {
+        RunStore store = store();
+        try {
+            store.delete(RunId.random());
+        } catch (UnsupportedOperationException e) {
+            abort("The store doesn't delete runs");
+        }
+        Agent<String> helper = Agent.builder("helper")
+                .model(ScriptedModel.byTurn(ScriptedReply.text("Helped"))).build();
+        Agent<String> agent = Agent.builder("deleter")
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(ScriptedReply.toolCall(
+                                "1", "helper", "{\"input\":\"Help\"}")),
+                        ScriptedReply.text(ANSWER),
+                        ScriptedReply.toolCalls(ScriptedReply.toolCall(
+                                "2", "helper", "{\"input\":\"Help\"}")),
+                        ScriptedReply.text(ANSWER)))
+                .tools(helper.asTool("Helps")).store(store).build();
+        for (int stopAt = 0; ; stopAt++) {
+            ConversationId conversation = ConversationId.random();
+            RunOptions options = OWNER.withConversation(conversation);
+            agent.run("a", options);
+            agent.run("b", options);
+            List<RunId> deleted = new ArrayList<>();
+            boolean stopped = false;
+            try {
+                new Conversations(new StoppingStore(store, stopAt))
+                        .delete(conversation, deleted::add);
+            } catch (CrashingStore.Crash e) {
+                stopped = true;
+                String at = "stopped at write " + stopAt;
+                if (stopAt > 0) {
+                    assertThrows(MissingTurnException.class, () -> agent.run("c", options), at);
+                }
+                new Conversations(store).delete(conversation, deleted::add);
+            }
+            assertEquals(4, Set.copyOf(deleted).size(), "each turn and the run it started");
+            deleted.forEach(run -> assertFalse(store.exists(run)));
+            assertTrue(new Conversations(store).read(conversation).isEmpty());
+            if (!stopped) {
+                assertEquals(6, stopAt, "a marker, four runs and the list of turns");
+                break;
+            }
+        }
+    }
+
+    /** Stops, as if its process had died, before the write with this number. */
+    private static final class StoppingStore implements RunStore {
+
+        private final RunStore inner;
+        private int left;
+        private boolean probed;
+
+        StoppingStore(RunStore inner, int left) {
+            this.inner = inner;
+            this.left = left;
+        }
+
+        @Override
+        public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+            count();
+            inner.append(run, expectedSequence, entries);
+        }
+
+        @Override
+        public List<JournalEntry> read(RunId run) {
+            return inner.read(run);
+        }
+
+        @Override
+        public void delete(RunId run) {
+            // The first only finds out whether the store can delete.
+            if (probed) {
+                count();
+            }
+            probed = true;
+            inner.delete(run);
+        }
+
+        private void count() {
+            if (left-- <= 0) {
+                throw new CrashingStore.Crash();
+            }
+        }
     }
 
     private static final int ROUNDS = 2;

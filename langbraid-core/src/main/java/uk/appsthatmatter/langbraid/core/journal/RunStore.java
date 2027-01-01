@@ -62,7 +62,7 @@ public interface RunStore {
      * without its journal, resuming the other run would start it again and repeat its effects.
      *
      * <p>The run of a conversation's turn must only be deleted with the rest of the conversation:
-     * later turns need it, and fail without it.
+     * later turns need it, and fail without it. {@code Conversations.delete} does that.
      *
      * <p>Only this journal is deleted. Whatever else refers to the run, such as the entries that
      * {@code langbraid-server} keeps for the runs it starts, then sees a run that never started,

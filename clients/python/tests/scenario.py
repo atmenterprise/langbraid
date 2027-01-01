@@ -6,13 +6,17 @@ A Python program starts a graph, streams it, loses its connection, reconnects, a
 and reads the run record, without duplicating the run. Another user can't read or approve the
 run. LangbraidServer's PythonClientTest starts the server, runs this and checks the server side.
 
+It also holds a conversation with an agent. The first process takes one turn and exits. Run again
+with the argument "continue", against a restarted server, it takes the next one and deletes the
+conversation. Another user can do neither.
+
 Needs LANGBRAID_URL, ALICE_TOKEN and BOB_TOKEN. Prints the run's ID.
 """
 
 import os
 import sys
 
-from langbraid import Client, Conflict, NotFound
+from langbraid import Client, Conflict, ConversationBusy, LangbraidError, NotFound
 
 
 def check(condition, message):
@@ -95,8 +99,71 @@ def main():
     check("step send" in alice.timeline(run_id), "the timeline has no send step")
     check(alice.run_graph(run_id, mermaid=True).startswith("flowchart"), "no Mermaid graph")
 
+    # Begin a conversation, which another process continues.
+    said = alice.start("support", "What is your refund policy?", conversation="chat-1",
+                       idempotency_key="chat-1/1")
+    check(alice.wait(said["id"])["status"] == "completed", "the first turn did not complete")
+
     print(run_id)
 
 
+def continue_conversation():
+    url = os.environ["LANGBRAID_URL"]
+    alice = Client(url, token=os.environ["ALICE_TOKEN"])
+    bob = Client(url, token=os.environ["BOB_TOKEN"])
+
+    # A retry from the process that exited adds no turn.
+    first = alice.start("support", "What is your refund policy?", conversation="chat-1",
+                        idempotency_key="chat-1/1")
+    check(first["status"] == "completed", f"the first turn is {first['status']}")
+    second = alice.start("support", "Refund order 7", conversation="chat-1")
+    paused = alice.wait(second["id"])
+    check(paused["status"] == "awaiting_decision", f"the second turn is {paused['status']}")
+    for attempt in (lambda: alice.start("support", "Hello?", conversation="chat-1"),
+                    lambda: alice.delete_conversation("chat-1")):
+        try:
+            attempt()
+            check(False, "a paused turn did not hold the conversation up")
+        except ConversationBusy as busy:
+            check(busy.run_id == second["id"] and busy.paused, f"busy with {busy.details}")
+    alice.approve(second["id"], paused["pending"][0]["callId"])
+    check(alice.wait(second["id"])["status"] == "completed", "the second turn did not complete")
+
+    # Bob can neither read nor delete it, and the same ID gives him a conversation of his own.
+    for attempt in (lambda: bob.conversation("chat-1"),
+                    lambda: bob.delete_conversation("chat-1")):
+        try:
+            attempt()
+            check(False, "bob reached alice's conversation")
+        except NotFound:
+            pass
+    bobs = bob.start("support", "Hello", conversation="chat-1")
+    bob.wait(bobs["id"])
+    check([turn["id"] for turn in bob.conversation("chat-1")["turns"]] == [bobs["id"]],
+          "bob's conversation is not his own")
+
+    turns = alice.conversation("chat-1")["turns"]
+    check([turn["id"] for turn in turns] == [first["id"], second["id"]], f"the turns are {turns}")
+    check(turns[1]["input"]["value"] == "Refund order 7", str(turns[1]))
+
+    alice.delete_conversation("chat-1")
+    for attempt in (lambda: alice.conversation("chat-1"), lambda: alice.get(first["id"])):
+        try:
+            attempt()
+            check(False, "something is left of the conversation")
+        except NotFound:
+            pass
+    try:
+        alice.start("support", "What is your refund policy?", conversation="chat-1",
+                    idempotency_key="chat-1/1")
+        check(False, "a deleted run started again")
+    except LangbraidError as e:
+        check(e.code == "run_deleted", str(e))
+    check(len(bob.conversation("chat-1")["turns"]) == 1, "bob's conversation is gone too")
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["continue"]:
+        continue_conversation()
+    else:
+        main()
