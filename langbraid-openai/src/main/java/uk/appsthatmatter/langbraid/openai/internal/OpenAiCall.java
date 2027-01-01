@@ -12,6 +12,7 @@ import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.inputtokens.InputTokenCountParams;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.OptionalLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
@@ -31,12 +32,27 @@ public final class OpenAiCall {
                 () -> client.responses().createStreaming(params), new ResponseReader(), onDelta));
     }
 
-    /** Counts the input tokens of the request that {@link #run} would send. */
-    public static long countTokens(OpenAIClient client, Settings settings, ChatRequest request)
-            throws ModelException {
+    /**
+     * Counts the input tokens of the request that {@link #run} would send. Empty if OpenAI won't
+     * count a request with added tools, so that the caller can estimate instead.
+     */
+    public static OptionalLong countTokens(OpenAIClient client, Settings settings,
+            ChatRequest request) throws ModelException {
         InputTokenCountParams params = build(() -> RequestBody.countParams(settings, request));
-        return send(() -> InterruptibleCall.run(
-                () -> client.responses().inputTokens().count(params).inputTokensOrThrow()));
+        try {
+            return OptionalLong.of(send(() -> InterruptibleCall.run(
+                    () -> client.responses().inputTokens().count(params).inputTokensOrThrow())));
+        } catch (ModelException e) {
+            if (!request.toolAdditions().isEmpty() && isRejected(e)) {
+                return OptionalLong.empty();
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isRejected(ModelException e) {
+        return e.getCause() instanceof OpenAIServiceException service
+                && (service.statusCode() == 400 || service.statusCode() == 422);
     }
 
     /** Something that waits for OpenAI. */

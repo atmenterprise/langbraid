@@ -12,6 +12,7 @@ import com.anthropic.models.messages.MessageCountTokensParams;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.OutputConfig;
+import com.anthropic.models.messages.SystemMessageParam;
 import com.anthropic.models.messages.TextBlockParam;
 import com.anthropic.models.messages.ThinkingConfigAdaptive;
 import com.anthropic.models.messages.Tool;
@@ -20,6 +21,7 @@ import com.anthropic.models.messages.ToolUseBlockParam;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +31,7 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Converts a LangBraid request to the SDK's parameters. */
@@ -36,16 +39,18 @@ final class RequestMapper {
 
     private static final ObjectMapper JSON = ObjectMappers.jsonMapper();
     private static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";
+    private static final String TOOL_ADDITIONS_BETA = "inline-tools-2026-09-15";
     private static final List<String> NOT_COUNTED = List.of("max_tokens", "fallbacks");
 
     private RequestMapper() {}
 
     /**
      * @throws IllegalArgumentException if the request contains JSON that cannot be read, or tools
-     *     added during the conversation
+     *     added during the conversation that the settings don't allow or Claude wouldn't accept
      */
     static MessageCreateParams params(RequestSettings settings, ChatRequest request) {
-        if (!request.toolAdditions().isEmpty()) {
+        boolean addsTools = !request.toolAdditions().isEmpty();
+        if (addsTools && !settings.toolAdditions()) {
             throw new IllegalArgumentException(
                     "tools added during a conversation are not supported");
         }
@@ -64,12 +69,28 @@ final class RequestMapper {
         if (settings.promptCaching()) {
             params.cacheControl(CacheControlEphemeral.builder().build());
         }
+        List<String> betas = new ArrayList<>();
         if (settings.refusalFallback()) {
-            params.putAdditionalHeader("anthropic-beta", FALLBACK_BETA);
+            betas.add(FALLBACK_BETA);
+        }
+        if (settings.asksForFallback(addsTools)) {
             params.putAdditionalBodyProperty("fallbacks", JsonValue.from("default"));
         }
+        if (addsTools) {
+            if (betas.isEmpty()) {
+                // Earlier requests had no beta header of their own, so the client's applied.
+                betas.addAll(settings.clientBetas());
+            }
+            betas.add(TOOL_ADDITIONS_BETA);
+        }
+        if (!betas.isEmpty()) {
+            params.putAdditionalHeader("anthropic-beta", String.join(",", betas));
+        }
         request.tools().forEach(tool -> params.addTool(tool(tool)));
-        for (Message message : request.messages()) {
+        List<Message> messages = request.messages();
+        int added = 0;
+        for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
             List<ContentBlockParam> blocks = new ArrayList<>();
             for (Part part : message.parts()) {
                 block(part).ifPresent(blocks::add);
@@ -77,8 +98,44 @@ final class RequestMapper {
             params.addMessage(message.role() == Message.Role.ASSISTANT
                     ? MessageParam.ofAssistantOfContentBlockParams(blocks)
                     : MessageParam.ofUserOfContentBlockParams(blocks));
+            if (isPlaceForAdditions(messages, i)) {
+                while (added < request.toolAdditions().size()
+                        && request.toolAdditions().get(added).afterMessage() <= i + 1) {
+                    params.addMessage(addition(request.toolAdditions().get(added++)));
+                }
+            }
+        }
+        if (added < request.toolAdditions().size()) {
+            throw new IllegalArgumentException(
+                    "tools can't be added after an answer without a message that follows it");
         }
         return params.build();
+    }
+
+    /**
+     * Whether Claude accepts added tools after this message: only right after the user's side of
+     * the conversation, which includes tool results, and right before an answer or at the end.
+     * An addition anywhere else waits for the next such place. The model writes nothing in
+     * between, so it has the tools for the same answers.
+     */
+    private static boolean isPlaceForAdditions(List<Message> messages, int index) {
+        return messages.get(index).role() != Message.Role.ASSISTANT
+                && (index + 1 == messages.size()
+                        || messages.get(index + 1).role() == Message.Role.ASSISTANT);
+    }
+
+    /** The SDK has types for this only in its beta API, so the content is written as JSON. */
+    @SuppressWarnings("unchecked") // The SDK's JsonValue is a JsonField of any type.
+    private static SystemMessageParam addition(ToolAddition addition) {
+        ArrayNode content = JSON.createArrayNode();
+        for (ToolSpec spec : addition.tools()) {
+            content.addObject()
+                    .put("type", "tool_addition")
+                    .putObject("tool")
+                    .put("type", "tool_definition")
+                    .set("definition", JSON.valueToTree(tool(spec)));
+        }
+        return SystemMessageParam.builder().content(JsonValue.fromJsonNode(content)).build();
     }
 
     /**
