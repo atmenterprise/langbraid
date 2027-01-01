@@ -100,4 +100,5 @@ Replace `ollama` with `claude`, `openai`, `gemini` or `huggingface`, optionally 
 
 - [Providers](providers.md): settings and features of each model provider
 - [Streaming](streaming.md): every event, and cancelling a run
+- [Conversations](conversations.md): remember what was said before
 - The [README](../../README.md#approval-pause-and-resume): typed answers, approvals and resuming after a crash

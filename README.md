@@ -19,12 +19,13 @@ LangBraid is a Java framework for building LLM agents that are easy to write, sa
 - **Agents first.** An agent is a model, instructions, tools and an optional typed answer. Tools are plain functions, and other agents and graphs can be used as tools, including ones that pause for approval.
 - **Graphs.** Combine agents and steps in a declared order, with routes, loops and parallel branches. A graph is checked when it is built, can be drawn, and pauses and resumes like an agent.
 - **Durable runs.** Every run writes an append-only journal. A run can wait for a person to approve a tool call, survive a crash, and continue in another process without repeating earlier model calls or silently repeating side effects.
+- **Conversations and context.** An agent can continue a conversation over many runs, keep each call within the model's context window, and load skills when it needs them.
 - **Streaming.** Text, reasoning, tool and approval events are streamed as they happen, and output that turns out to be wrong is withdrawn explicitly.
-- **Any language.** Tools from MCP servers written in Python, Go, Rust or anything else. An HTTP server and a Python client let other languages start, stream, approve and inspect runs.
+- **Any language.** Tools from MCP servers written in Python, Go, Rust or anything else, and agents served to MCP hosts. An HTTP server and a Python client let other languages start, stream, approve and inspect runs.
 - **Observable.** OpenTelemetry traces and metrics go to any exporter or Collector, and one trace can follow a request across languages. Each run can also be exported as a versioned JSON record, a readable timeline or a graph.
 - **Testable.** A scripted model, record and replay, and shared contract tests let you test agents and providers offline.
 
-> **Status:** early development. Version 0.1.1 is published to Maven Central. The next release, 0.1.2, is in development and adds conversations that continue over many runs. Code and stored runs from 0.1.0 work with 0.1.1 unchanged; see [compat/](compat/README.md).
+> **Status:** early development. Version 0.1.1 is published to Maven Central. The next release, 0.1.2, is in development and adds conversations, context budgets, skills, serving agents over MCP, and deletion of old runs. Code and stored runs from 0.1.0 work with 0.1.1 unchanged; see [compat/](compat/README.md). To move on to 0.1.2, see [Upgrading](docs/guides/upgrading.md).
 
 **New here?** Start with the [quickstart](docs/guides/quickstart.md), then the other [guides](docs/guides/README.md).
 
@@ -34,23 +35,23 @@ Model output is getting cheap; trusting it is not. Once agents do real work, the
 
 LangBraid is built for that layer:
 
-- **Evidence, not just features.** Every model call, tool call, approval, retry and limit is recorded in the journal and can be explained from the run record alone. Planned work applies the same rule to context: each skill loaded, document retrieved, memory used and conversation compacted will be recorded too.
+- **Evidence, not just features.** Every model call, tool call, approval, retry and limit is recorded in the journal and can be explained from the run record alone. That includes each skill loaded, large result saved and conversation summarised. Planned work applies the same rule to documents retrieved and memory used.
 - **Side effects you can reason about.** Tools declare their effect, and resume rules follow from it, so a crash or a second process never silently repeats a payment, an email or a write.
 - **No lock-in to one model platform.** Five providers, each through its own SDK or API, with their specific features kept, and fallback between them. Runs can be tested offline against scripted and recorded models.
 - **No lock-in to one telemetry backend.** Standard OTLP, with tested Collector setups. Changing or adding a destination is configuration, not code.
 - **Plain Java.** Records, virtual threads and JDBC, with a small core that has few dependencies.
 
-LangBraid is an agent framework, not a data pipeline or an ETL engine. Conversations are coming in 0.1.2. Context management, skills, vector databases, retrieval, memory and guardrails are planned for later releases.
+LangBraid is an agent framework, not a data pipeline or an ETL engine. Vector databases, retrieval, memory and guardrails are planned for later releases.
 
 ## Architecture
 
 LangBraid is a library you embed in your Java service, not a hosted platform. Your applications call it, directly or through the HTTP server. It calls the model providers and your tools, writes every step to a journal, and sends traces and metrics to OpenTelemetry.
 
 <p align="center">
-  <img src="docs/static/architecture.svg" alt="LangBraid architecture. Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts will reach it over MCP. LangBraid asks people for approvals, calls Claude, OpenAI, Gemini, Ollama and Hugging Face through their own SDKs or APIs, and calls Java tools, other agents and MCP servers. It writes its journal to PostgreSQL or memory, sends OpenTelemetry traces to Jaeger, Tempo or any OTLP backend, and is tested with scripted and recorded models." width="100%">
+  <img src="docs/static/architecture.svg" alt="LangBraid architecture. Java applications embed LangBraid, other languages reach it over HTTP through langbraid-server, and MCP hosts reach it over MCP through McpServer. LangBraid asks people for approvals, calls Claude, OpenAI, Gemini, Ollama and Hugging Face through their own SDKs or APIs, and calls Java tools, other agents and MCP servers. It writes its journal to PostgreSQL or memory, sends OpenTelemetry traces to Jaeger, Tempo or any OTLP backend, and is tested with scripted and recorded models." width="100%">
 </p>
 
-Solid boxes work today. Dashed boxes are planned: serving LangBraid agents over MCP, retrieval and memory, and context budgets and skills.
+Solid boxes work today. The dashed box, retrieval and memory, is planned.
 
 ## Requirements
 
@@ -163,6 +164,24 @@ A person can approve a call, reject it with a reason that the model sees, or rep
 
 An agent or graph used as a tool can need approval too. Its pause pauses the caller, `PendingDecision.askedBy` names who asked, and resuming the caller passes each decision down to the run waiting for it.
 
+### Conversations, context and skills
+
+```java
+Agent<String> support = Agent.builder("support")
+        .model(model)
+        .skills(Skills.fromDirectory(Path.of("skills")))
+        .contentStore(contents)
+        .compactor(Compactor.summarising())
+        .store(store)
+        .build();
+
+support.run("And for sale items?", RunOptions.defaults().withConversation(id));
+```
+
+- A [conversation](docs/guides/conversations.md) has one run for each turn. Earlier turns are read from the run store and sent again.
+- A [context budget](docs/guides/context.md) keeps each call within the model's window. Large tool results can be saved elsewhere and read in parts, and older messages replaced by a summary. Except with Ollama, set the model's `contextWindow` first.
+- A [skill](docs/guides/skills.md) is a folder of instructions, and optionally tools, that the model loads when it needs it.
+
 ## Graphs
 
 ```java
@@ -197,7 +216,7 @@ try (McpServers mcp = McpServers.builder()
 }
 ```
 
-`langbraid-mcp` uses the official MCP Java SDK and speaks MCP `2026-07-28`, falling back to older revisions such as `2025-11-25`. Only allow-listed tools are offered. Every MCP tool is a `SIDE_EFFECT` unless the application rates it, whatever the server claims. If a tool's description or schema changes while a run is paused, the run won't resume without permission. [examples/mcp-tools](examples/mcp-tools) has tools in Python, Go and Rust that CI calls from a Java agent. See [MCP](docs/guides/mcp.md).
+`langbraid-mcp` uses the official MCP Java SDK and speaks MCP `2026-07-28`, falling back to older revisions such as `2025-11-25`. Only allow-listed tools are offered. Every MCP tool is a `SIDE_EFFECT` unless the application rates it, whatever the server claims. If a tool's description or schema changes while a run is paused, the run won't resume without permission. [examples/mcp-tools](examples/mcp-tools) has tools in Python, Go and Rust that CI calls from a Java agent. `McpServer` works the other way round: it serves agents and graphs to MCP hosts over streamable HTTP. See [MCP](docs/guides/mcp.md).
 
 ## Server and Python client
 
@@ -275,22 +294,23 @@ ScriptedModel model = ScriptedModel.of(
 
 - `RecordingModel` and `ReplayModel`, to record a real run once and replay it offline;
 - `ChatModelContract`, shared tests for any model provider, which replay recorded HTTP traffic;
-- `RunStoreContract`, shared tests for any run store, including crash tests that stop a run around every journal write and then resume it: plain agents, nested agents, a graph with a loop and parallel branches, and a graph used as a tool.
+- `RunStoreContract`, shared tests for any run store, including crash tests that stop a run around every journal write and then resume it: plain agents, nested agents, a graph with a loop and parallel branches, and a graph used as a tool;
+- `ContentStoreContract`, shared tests for any store of large tool results.
 
 ## Modules
 
 | Module | Contents |
 |---|---|
-| `langbraid-core` | Agents, graphs, tools, the agent loop, journal, approvals, fallback, cost limits, events and run records. Depends only on SLF4J and Jackson. |
+| `langbraid-core` | Agents, graphs, tools, the agent loop, journal, approvals, fallback, limits, conversations, context, skills, events and run records. Depends only on SLF4J and Jackson. |
 | `langbraid-anthropic` | Claude, through the official Anthropic Java SDK |
 | `langbraid-openai` | OpenAI, through the official OpenAI Java SDK and the Responses API |
 | `langbraid-gemini` | Gemini, through the official Google Gen AI Java SDK |
 | `langbraid-ollama` | Local models through Ollama's HTTP API |
 | `langbraid-huggingface` | Hugging Face Inference Providers, through the router's OpenAI-compatible API |
-| `langbraid-postgres` | A PostgreSQL run store, using plain JDBC |
+| `langbraid-postgres` | PostgreSQL stores for runs and large tool results, using plain JDBC |
 | `langbraid-otel` | OpenTelemetry traces and metrics, using only the OpenTelemetry API |
 | `langbraid-otel-setup` | `OtlpTelemetry`, an optional helper to set up OTLP export |
-| `langbraid-mcp` | Tools from MCP servers, through the official MCP Java SDK |
+| `langbraid-mcp` | Tools from MCP servers, and `McpServer`, which serves agents over MCP, through the official MCP Java SDK |
 | `langbraid-server` | An HTTP API for agents and graphs, with server-sent event streams |
 | `langbraid-test` | Scripted model, record and replay, and contract tests |
 | `langbraid-bom` | Matching versions of every module, to import in your build |
@@ -313,6 +333,7 @@ Outside the Maven build:
 - the quickstart agent;
 - the same streaming agent on all five providers;
 - one native feature of each provider, such as Claude's and OpenAI's streamed reasoning, Gemini's thought signatures, Ollama's structured output and Hugging Face's choice of inference provider;
+- a conversation, a log that is larger than the context, skills, and an agent served over MCP, all without a model provider;
 - an approval that survives `kill -9` and finishes in a new process;
 - a graph with parallel branches, a loop and an approval, drawn before and after it runs;
 - telemetry sent over OTLP to an OpenTelemetry Collector.
@@ -328,7 +349,9 @@ For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`. Set `OPENA
 ## Guides
 
 - [Quickstart](docs/guides/quickstart.md), [Providers](docs/guides/providers.md), [Streaming](docs/guides/streaming.md), [Graphs](docs/guides/graphs.md)
+- [Conversations](docs/guides/conversations.md), [Context](docs/guides/context.md), [Skills](docs/guides/skills.md), [Tool selection](docs/guides/tool-selection.md), [Limits and resilience](docs/guides/limits.md)
 - [Telemetry](docs/guides/telemetry.md), [MCP](docs/guides/mcp.md), [Server](docs/guides/server.md), [Plugins](docs/guides/plugins.md)
+- [Deleting old data](docs/guides/retention.md), [Upgrading from 0.1.1](docs/guides/upgrading.md)
 - [Releasing](docs/guides/releasing.md), for maintainers
 
 ## Contributing

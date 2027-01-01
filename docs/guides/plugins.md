@@ -11,6 +11,9 @@ Everything an agent uses is passed to its builder: there is no classpath scannin
 | The texts LangBraid sends to the model | `Prompts` | `prompts(...)` |
 | A model provider | `ChatModel` | `model(...)` |
 | Somewhere to keep run journals | `RunStore` | `store(...)` |
+| Somewhere to keep large tool results | `ContentStore` | `contentStore(...)` |
+| A way to shorten long conversations | `Compactor` | `compactor(...)` |
+| Instructions that are loaded when needed | `Skill` | `skills(...)` |
 | Telemetry | `RunObserver` | `observer(...)` |
 
 ## Tools
@@ -60,6 +63,8 @@ Agent.builder("writer").model(model).interceptModel(noSecrets).interceptTools(au
 
 A model interceptor sees each attempt, so retries pass through it again. Don't change earlier messages, instructions or tools: providers can reject their own reasoning when anything before it changed. Add new messages instead.
 
+If you build a new `ChatRequest`, pass on everything the old one had, also `toolAdditions()`. The shorter constructors leave them out, and then the model doesn't get the tools of a [skill](skills.md#a-skills-tools) that it loaded.
+
 ## Prompts
 
 When LangBraid itself needs to tell the model something, such as that an answer didn't match the schema or that a person rejected a tool call, the text comes from `Prompts`. Override any of its methods to change the wording or language:
@@ -92,7 +97,13 @@ Rules a provider must follow, which the contract tests check:
 - **Report stop reasons truthfully.** Return `TOOL_CALLS` only when tool calls are complete, and `MAX_TOKENS` when output was cut off, even if the provider says otherwise.
 - **Give every tool call an ID**, and make one that is the same on every replay if the provider gives none.
 - **Keep your own content.** Put anything the provider needs back, such as signatures, in `ProviderData` with your provider name, send it back unchanged, and ignore `ProviderData` from other providers.
-- **Report capabilities honestly** in `ModelInfo`. Never send a request the model can't handle.
+- **Report capabilities honestly** in `ModelInfo`. Never send a request the model can't handle. Report `TOOL_ADDITIONS` only if the model accepts tools that are added during a conversation.
+
+Three more things are optional. Without them, LangBraid estimates or uses its defaults:
+
+- The model's context window in `ModelInfo`, which gives its agents a [context budget](context.md).
+- `countTokens(request)`, if the provider can count a request's tokens. Return an empty result if it can't.
+- The wait that the provider asked for, as `retryAfter` of the `ModelException`.
 
 ### Test it with the contract
 
@@ -149,6 +160,31 @@ class MyStoreTest extends RunStoreContract {
 ```
 
 `InMemoryRunStore` and `PostgresRunStore` both pass it.
+
+## Content stores
+
+A `ContentStore` keeps [large tool results](context.md#large-tool-results) outside the journal. Implement three methods:
+
+```java
+void saveBytes(RunId run, ContentRef ref, byte[] utf8);
+Optional<StoredBytes> readBytes(RunId run, ContentRef ref, long offset, int length);
+void delete(RunId run);
+```
+
+Don't override the others: they encode, hash and check the text in the same way for every store. Content belongs to one run. The same text from two runs is kept twice, so that either can be deleted. When `saveBytes` returns, the text must be stored as safely as the store can, because the journal refers to it from then on.
+
+`ContentStoreContract` in `langbraid-test` checks a store. It needs space for about 20 MB:
+
+```java
+class MyContentStoreTest extends ContentStoreContract {
+    @Override
+    protected ContentStore store() {
+        return new MyContentStore(bucket);
+    }
+}
+```
+
+`InMemoryContentStore`, `FileContentStore` and `PostgresContentStore` all pass it. Whether content survives a restart depends on the store, so test that separately.
 
 ## Observe runs
 

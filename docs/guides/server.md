@@ -38,6 +38,23 @@ Without an authenticator, the server only starts when bound to the local machine
 
 **Decisions are made by the authenticated user.** The server records the user who sent a decision as having made it. A `decidedBy` field in the body is ignored.
 
+### Tenants
+
+If your users belong to tenants, name both:
+
+```java
+.authenticator(Authenticator.bearerCallers(token -> {
+    Session session = sessions.find(token);
+    return session == null ? null : new Caller(session.user(), session.tenant());
+}))
+```
+
+Users with the same name in two tenants are then two users, and can't see each other's runs. Take the tenant from what you authenticated, never from a header that the client can set. Tools get both values, as `context.user()` and `context.tenant()`.
+
+**Runs that started before you turned tenants on can't be reached through the server any more**, because they belong to no tenant. They remain in the store.
+
+The user and tenant are stored as they are, so use [opaque IDs](retention.md#personal-data).
+
 ## Starting a run
 
 ```http
@@ -58,8 +75,41 @@ The answer is the run, with status 201, and its URL in `Location`. Send an `Idem
 | `awaiting_decision` | Paused. `pending` lists the calls it waits for. |
 | `completed`, `limit_reached`, `failed`, `cancelled` | Finished, with `output`, `limit` or `error` |
 | `interrupted` | The server stopped while the run ran. `POST /v1/runs/{runId}/resume` continues it. |
+| `deleted` | The run was [deleted](#deleting-old-runs) |
 
 `output` and `error` are captured values, as in the run record: `{"state": "recorded", "value": ...}`, or `redacted` or `not_recorded` with no value.
+
+## Conversations
+
+Send a `conversation` with each message to an agent, and the agent remembers the earlier ones:
+
+```http
+POST /v1/runs
+
+{"target": "support", "input": "And for sale items?", "conversation": "chat-42"}
+```
+
+The client chooses the ID: up to 128 letters, digits and `. _ ~ : -`, starting with a letter or digit. It belongs to the user, so two users can use the same ID for two conversations. Graphs can't take part. See [Conversations](conversations.md) for how they work.
+
+- `GET /v1/conversations/{id}` returns the turns, each with its run, input and output.
+- `DELETE /v1/conversations/{id}` deletes the conversation and its runs. `RunAccess.canDelete` can forbid it.
+
+A turn can't start before the last one has finished. That is a 409 with the code `conversation_busy`, and the `runId` to finish first. To give up a turn that is paused or interrupted, cancel its run. A 409 with `conversation_incomplete` means that an earlier turn no longer exists.
+
+With the [Python client](../../clients/python):
+
+```python
+chat = str(uuid.uuid4())
+first = client.start("support", "What is your refund policy?", conversation=chat)
+client.wait(first["id"])
+client.start("support", "And for sale items?", conversation=chat)
+
+for turn in client.conversation(chat)["turns"]:
+    print(turn["input"], turn.get("output"))
+client.delete_conversation(chat)  # once its latest turn has finished
+```
+
+It raises `ConversationBusy` if the last turn hasn't finished. `run_id` is that turn's run, and `paused` says whether it waits for a decision.
 
 ## Following a run
 
@@ -99,6 +149,12 @@ The server keeps who started each run, idempotency keys and events in its `store
 
 Without a store, the server keeps all this in memory.
 
+## Deleting old runs
+
+`server.retention()` deletes runs that the server started, with their events. Don't delete those with a `Retention` of your own. See [Deleting old data](retention.md#runs-that-a-server-started).
+
+If agents save large results, they are found through the agents. Name any other content store with `contentStore(...)` on the builder: those of agents that are no longer served, or that your own tools call.
+
 ## Traces
 
 `runContext` runs each run segment in a context taken from the request that started it. With `langbraid-otel`, this puts a run in the trace of the client that started it, or of the client that decided on it:
@@ -113,6 +169,6 @@ The Python client sends its current trace when OpenTelemetry is installed. See [
 ## Limits
 
 - **Running runs.** At most 100 run segments run at once, unless `maxRunningRuns` says otherwise. Requests that would start another get 429.
-- **One server process per store.** A server only knows which runs it is running itself. Two servers on one store could both resume the same run; the store's journal check would stop the second at its first write.
+- **One server process per store.** A server only knows which runs it is running itself. Two servers on one store could both resume the same run; the store's journal check would stop the second at its first write. The same goes for a `LangbraidServer` and an [`McpServer`](mcp.md#offering-agents-to-mcp-hosts) on one store: a run that one of them is running shows as `interrupted` in the other. Don't resume it there.
 - **Requests.** Bodies over 1 MiB get 413. Put a reverse proxy in front for TLS, timeouts and rate limits.
 - **The HTTP server** is the JDK's, with a virtual thread for each request.

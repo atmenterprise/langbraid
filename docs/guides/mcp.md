@@ -9,6 +9,8 @@
 </dependency>
 ```
 
+This also brings in `langbraid-server`, which `McpServer` is built on.
+
 ```java
 try (McpServers mcp = McpServers.builder()
         .stdio("files", "uvx", "my-file-server")
@@ -86,6 +88,8 @@ Flows where a person signs in with a browser aren't supported. An application th
 - **Side effects unless rated.** Every MCP tool is a `SIDE_EFFECT`, so a run that crashed while it was running asks a person before running it again. `rate(server, tool, effect)` gives a tool the application's rating. What a server says about its own tools, such as a read-only hint, changes nothing.
 - **The server's description and schema.** The model sees the description and input schema the server gives. A description is cut after 10,000 characters. They are part of the agent's definition, so if either changes while a run is paused, the run resumes only with `RunOptions.defaults().allowingChangedAgent()`.
 
+**What a server writes is untrusted.** Its descriptions and results go to the model, and can contain text that tries to instruct it. LangBraid can't tell. So allow only the tools you need, and keep `requireApproval` on every tool whose effect matters, also those from elsewhere that the same agent has. Descriptions, schemas and results also take space in the agent's [context budget](context.md).
+
 `callMeta(supplier)` adds fields to the `_meta` of every tool call, asked for on the thread that calls the tool. To put a tool's own spans in the agent's trace, pass the trace as the MCP specification describes:
 
 ```java
@@ -153,6 +157,8 @@ McpServer server = McpServer.builder()
         .start();                       // http://<host>:8081/mcp
 ```
 
+[McpServerExample](../../examples/README.md#an-agent-served-over-mcp) serves an agent, and runs without a model provider.
+
 `McpServer.of(agent)` is short for one. Each tool has the agent's or graph's name. An agent's tool takes `input`, a string. A graph's takes the fields of its state. Results are text, and the same as structured content: the `runId`, the `status`, and the `output`, the `pending` calls or the `limit`.
 
 A call returns when the run has finished, waits for a decision, or has run for 50 seconds, or what `maxWait` sets. The server has two more tools:
@@ -167,7 +173,7 @@ A run that failed, reached a limit or was cancelled is a tool error. Why it fail
 The rules are those of [`langbraid-server`](server.md#who-can-do-what), with the same `Authenticator` and `RunAccess`:
 
 - **Every request is authenticated.** There are no MCP sessions, so there is no session ID that could stand for a user. Without an authenticator, the server only starts when bound to the local machine, and every request is made by the user `local`.
-- **Runs belong to the user who started them.** To other users, a run doesn't exist. `RunAccess` can change that.
+- **Runs belong to the user who started them.** To other users, a run doesn't exist. `RunAccess` can change that. If users belong to [tenants](server.md#tenants), use `Authenticator.bearerCallers`.
 - **Host and Origin are checked**, so that web pages can't reach a local server through the user's browser. A server bound to the local machine only answers to names such as `localhost`. Behind a proxy, add its name with `allowedHosts`. Requests from a web origin are refused unless `allowedOrigins` has it. Pages of those origins can call the server from a browser.
 - **Requests over 1 MiB are refused.** Use a proxy for TLS and rate limits.
 
@@ -190,6 +196,7 @@ By default, hosts can't decide on calls that wait for approval. The host is told
 - **A run goes on when its host disconnects** or cancels its request. Only `cancel_run` stops it.
 - **Retries.** A host that sends the field `uk.appsthatmatter.langbraid/idempotency-key` in a call's `_meta` can send the call again: the same key from the same user returns the same run. Without it, each call starts a run. `McpServers` sends the field for tools rated `IDEMPOTENT`. A decision that is sent twice counts once, and the second is an error.
 - **Restarts.** With a durable `store`, such as the one the agents use, hosts can go on with their runs on a new server.
+- **Old runs** are deleted with `server.retention()`. See [Deleting old data](retention.md#runs-that-a-server-started).
 - **One server per store.** A server only knows which runs it is running itself. While something else runs a run, such as a `LangbraidServer` on the same store, `continue_run` says that it is `interrupted`. Don't resume it then.
 
 Each tool says that it isn't read-only and may be destructive, so hosts that go by such hints ask before calling it. Serving over `stdio` isn't supported.
