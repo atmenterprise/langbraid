@@ -31,6 +31,7 @@ import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolFunction;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 import uk.appsthatmatter.langbraid.test.StoredRuns.Item;
 import uk.appsthatmatter.langbraid.test.StoredRuns.Order;
@@ -123,6 +124,18 @@ class StoredWithNewFeaturesTest {
                         toolCalls(toolCall("s1", "load_skill", "{\"name\":\"filing\"}")),
                         text("Filed")))
                 .skills(skills()).build().run("File item 7", options));
+        features.put("tool-search-unused", (runs, options) ->
+                runs.filerWith(StoredRuns.saveThenAnswer())
+                        .toolSelector(ToolSelector.search(), "save")
+                        .build().run("File item 7", options));
+        features.put("tools-found", (runs, options) -> runs.filerWith(ScriptedModel.byTurn(
+                        toolCalls(toolCall("t1", "search_tools", "{\"query\":\"save\"}")),
+                        text("Filed")))
+                .toolSelector(ToolSelector.search()).build().run("File item 7", options));
+        features.put("tools-selected", (runs, options) ->
+                runs.filerWith(StoredRuns.saveThenAnswer())
+                        .toolSelector(selection -> List.of("save"))
+                        .build().run("File item 7", options));
         features.put("tool-policy", (runs, options) ->
                 runs.filerWith(StoredRuns.saveThenAnswer())
                         .toolPolicy("save", ToolPolicy.none().withTimeout(Duration.ofSeconds(5))

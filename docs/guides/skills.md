@@ -39,7 +39,7 @@ This is [SkillsExample](../../examples/README.md#skills), which runs without a m
 
 ## How a skill is loaded
 
-1. The names and descriptions are added to the end of the agent's instructions. Write descriptions that say when to use the skill, because the model chooses by them.
+1. The names and descriptions are added to the end of the agent's instructions. Write descriptions that say when to use the skill, because the model chooses by them. An agent with a [tool search](tool-selection.md#skills) gets only the names at first.
 2. The model calls `load_skill` with a name, and gets the text of `SKILL.md` and a list of the skill's other files.
 3. To read one of those, it calls `load_skill` again with the file as `resource`.
 

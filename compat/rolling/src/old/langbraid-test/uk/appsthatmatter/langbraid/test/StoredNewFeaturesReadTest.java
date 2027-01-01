@@ -44,7 +44,9 @@ class StoredNewFeaturesReadTest {
             Map.entry("content-store-unused", "context_assembled"),
             Map.entry("large-result", "context_assembled"),
             Map.entry("compaction", "context_assembled"),
-            Map.entry("skill-loaded", "skill_loaded"));
+            Map.entry("skill-loaded", "skill_loaded"),
+            Map.entry("tools-found", "tools_selected"),
+            Map.entry("tools-selected", "\"added\""));
 
     /** Runs that 0.1.1 finishes, with what its own tools then do. */
     private static final Map<String, List<String>> FINISHED = Map.of(
@@ -56,8 +58,8 @@ class StoredNewFeaturesReadTest {
             "unknown-outcome", List.of("saved 3"),
             "branch-limit", List.of("published tea"));
 
-    /** Its agent has other instructions and tools for 0.1.1. */
-    private static final String CHANGED = "skills-unused";
+    /** Their agents have other instructions or tools for 0.1.1. */
+    private static final Set<String> CHANGED = Set.of("skills-unused", "tool-search-unused");
 
     private final StoredRunsFile file = StoredRunsFile.read();
     private final InMemoryRunStore store = new InMemoryRunStore();
@@ -71,11 +73,15 @@ class StoredNewFeaturesReadTest {
         return FINISHED.keySet();
     }
 
+    static Set<String> changed() {
+        return CHANGED;
+    }
+
     @Test
     void coversEveryFeature() {
         Set<String> covered = new TreeSet<>(UNREADABLE.keySet());
         covered.addAll(FINISHED.keySet());
-        covered.add(CHANGED);
+        covered.addAll(CHANGED);
         assertEquals(covered, new TreeSet<>(file.scenarios()));
     }
 
@@ -114,9 +120,10 @@ class StoredNewFeaturesReadTest {
         assertEquals(FINISHED.get(feature), runs.effects);
     }
 
-    @Test
-    void readsARunWithSkillsThatWereNotLoadedButSaysTheAgentChanged() {
-        RunId run = file.load(CHANGED, store);
+    @ParameterizedTest
+    @MethodSource("changed")
+    void readsARunThatDidNotUseTheFeatureButSaysTheAgentChanged(String feature) {
+        RunId run = file.load(feature, store);
         assertTrue(!runs.filer().runRecord(run).toJson().isEmpty());
         List<Decision> approval = StoredRuns.approveAll(runs.filer().resume(run));
         assertThrows(ChangedAgentException.class, () -> runs.filer().resume(run, approval));

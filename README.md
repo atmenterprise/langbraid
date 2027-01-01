@@ -25,7 +25,7 @@ LangBraid is a Java framework for building LLM agents that are easy to write, sa
 - **Observable.** OpenTelemetry traces and metrics go to any exporter or Collector, and one trace can follow a request across languages. Each run can also be exported as a versioned JSON record, a readable timeline or a graph.
 - **Testable.** A scripted model, record and replay, and shared contract tests let you test agents and providers offline.
 
-> **Status:** early development. Version 0.1.1 is published to Maven Central. The next release, 0.1.2, is in development and adds conversations, context budgets, skills, serving agents over MCP, and deletion of old runs. Code and stored runs from 0.1.0 work with 0.1.1 unchanged; see [compat/](compat/README.md). To move on to 0.1.2, see [Upgrading](docs/guides/upgrading.md).
+> **Status:** early development. Version 0.1.1 is published to Maven Central. The next release, 0.1.2, is in development and adds conversations, context budgets, skills, serving agents over MCP, tool selection, and deletion of old runs. Code and stored runs from 0.1.0 and 0.1.1 work with it unchanged; see [compat/](compat/README.md). To move on to 0.1.2, see [Upgrading](docs/guides/upgrading.md).
 
 **New here?** Start with the [quickstart](docs/guides/quickstart.md), then the other [guides](docs/guides/README.md).
 
@@ -324,7 +324,7 @@ Outside the Maven build:
 | `clients/python` | The Python client for `langbraid-server` |
 | `spec` | JSON Schemas, the OpenAPI description, and shared examples and tests for other languages |
 | `telemetry` | Tested OpenTelemetry Collector setups |
-| `compat` | Checks that code written for 0.1.0 still works |
+| `compat` | Checks that code and stored runs from 0.1.0 and 0.1.1 still work |
 
 ## Examples
 
@@ -344,7 +344,7 @@ For Claude, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`. Set `OPENA
 
 ## Formats for other languages
 
-`spec/` holds JSON Schemas for run records, run events, run graphs and graph definitions, so tools in Python, Go, Rust or other languages can read LangBraid runs without Java. It also has the server's OpenAPI description, stream examples that every client must read correctly (including interrupted streams and unknown event types), and a Python test that explains failed runs from their records alone. The 0.1.0 schemas are kept in `spec/compat/v0.1.0`, and new records are checked against them.
+`spec/` holds JSON Schemas for run records, run events, run graphs and graph definitions, so tools in Python, Go, Rust or other languages can read LangBraid runs without Java. It also has the server's OpenAPI description, stream examples that every client must read correctly (including interrupted streams and unknown event types), and a Python test that explains failed runs from their records alone. The schemas of earlier releases are kept in `spec/compat`, and new records are checked against them.
 
 ## Guides
 

@@ -54,7 +54,8 @@ While an application is being upgraded, or if it has to go back, 0.1.1 can find 
 - a context budget, which every model that reports a context window gets, so always with Ollama, or a content store
 - a segment, from a compaction or from resuming with a changed agent
 - a loaded skill
+- tools that a tool selector chose, or that the model found with a search
 
-It then throws an `IllegalArgumentException` that names the field or entry, such as `Cannot read journal entry context_assembled version 1`, and changes nothing. An agent that has skills but loaded none can be read, and counts as a changed agent.
+It then throws an `IllegalArgumentException` that names the field or entry, such as `Cannot read journal entry context_assembled version 1`, and changes nothing. A run of an agent that has skills or a tool search but used neither can be read, and its agent counts as changed.
 
 **Don't let a 0.1.1 and a 0.1.2 server use the same store at the same time.** A server starts each run for its owner, so a 0.1.1 server can't read any run of a 0.1.2 server. It doesn't say so: it shows the run as `interrupted`, whatever it really is, and answers 409 to a resume. It refuses the idempotency keys of such runs with 422, and it doesn't know the keys of deleted runs, so a retry with one runs the request again.
