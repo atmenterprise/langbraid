@@ -401,7 +401,7 @@ class McpServerTest {
             long released = System.nanoTime();
             agents.release.countDown();
             for (Future<HttpResponse<String>> call : waiting) {
-                assertTrue(call.get().body().contains("Finally"));
+                assertTrue(call.get().body().contains("Finally"), call.get().body());
             }
             assertTrue(System.nanoTime() - released < Duration.ofSeconds(30).toNanos());
         }

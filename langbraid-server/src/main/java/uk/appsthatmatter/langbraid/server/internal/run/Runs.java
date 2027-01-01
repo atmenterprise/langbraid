@@ -134,11 +134,17 @@ public final class Runs {
         }
         log.accept(run);
         LiveRun started;
-        synchronized (lock(run.info().id().value())) {
-            started = launch(request, run,
+        String id = run.info().id().value();
+        synchronized (lock(id)) {
+            // A retry with the same key may have started it since the key was claimed.
+            boolean begun = key != null
+                    && (live.containsKey(id) || target.record(run.info().id()) != null);
+            started = begun ? live.get(id) : launch(request, run,
                     options -> target.start(input, options.withRunId(run.info().id())));
         }
-        await(started);
+        if (started != null) {
+            await(started);
+        }
         return new Started(true, describe(run));
     }
 
