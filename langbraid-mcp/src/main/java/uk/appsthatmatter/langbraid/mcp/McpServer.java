@@ -87,8 +87,7 @@ public final class McpServer implements AutoCloseable {
     /** The address to give to hosts, such as {@code http://127.0.0.1:8081/mcp}. */
     public URI uri() {
         InetSocketAddress address = server.getAddress();
-        String host = address.getAddress().getHostAddress();
-        return URI.create("http://" + (host.contains(":") ? "[" + host + "]" : host) + ":"
+        return URI.create("http://" + McpEndpoint.literal(address.getAddress()) + ":"
                 + address.getPort() + McpEndpoint.PATH);
     }
 
@@ -274,7 +273,7 @@ public final class McpServer implements AutoCloseable {
             McpEndpoint endpoint = new McpEndpoint(
                     new RunTools(offered, runs, acceptsDecisions),
                     authenticator == null ? request -> "local" : authenticator,
-                    local && hosts.isEmpty() ? McpEndpoint.localHosts() : hosts,
+                    local && hosts.isEmpty() ? McpEndpoint.localHosts(address.getAddress()) : hosts,
                     origins, version == null ? "dev" : version);
             ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
             try {

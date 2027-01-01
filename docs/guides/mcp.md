@@ -167,7 +167,7 @@ The rules are those of [`langbraid-server`](server.md#who-can-do-what), with the
 
 - **Every request is authenticated.** There are no MCP sessions, so there is no session ID that could stand for a user. Without an authenticator, the server only starts when bound to the local machine, and every request is made by the user `local`.
 - **Runs belong to the user who started them.** To other users, a run doesn't exist. `RunAccess` can change that.
-- **Host and Origin are checked**, so that web pages can't reach a local server through the user's browser. A server bound to the local machine only answers to names such as `localhost`. Behind a proxy, add its name with `allowedHosts`. Requests from a web origin are refused unless `allowedOrigins` has it.
+- **Host and Origin are checked**, so that web pages can't reach a local server through the user's browser. A server bound to the local machine only answers to names such as `localhost`. Behind a proxy, add its name with `allowedHosts`. Requests from a web origin are refused unless `allowedOrigins` has it. Pages of those origins can call the server from a browser.
 - **Requests over 1 MiB are refused.** Use a proxy for TLS and rate limits.
 
 ### Approvals

@@ -60,6 +60,7 @@ class McpServerTest {
             Authenticator.tokens(Map.of("alice-token", "alice", "bob-token", "bob"));
 
     private final Set<RunId> journals = ConcurrentHashMap.newKeySet();
+    private volatile boolean failReads;
     private final RunStore kept = new InMemoryRunStore();
     private final RunStore store = new RunStore() {
         @Override
@@ -70,6 +71,9 @@ class McpServerTest {
 
         @Override
         public List<JournalEntry> read(RunId run) {
+            if (failReads) {
+                throw new IllegalStateException("the store is down");
+            }
             return kept.read(run);
         }
     };
@@ -333,8 +337,75 @@ class McpServerTest {
                 .allowedOrigins("https://app.example.com"));
         assertEquals(421, post(behindProxy, "alice-token", list).statusCode());
         assertEquals(401, raw(behindProxy, "mcp.example.com", list));
+        McpServer inCompose = start(agents.offered().allowedHosts("mcp_server"));
+        assertEquals(401, raw(inCompose, "mcp_server:8081", list));
+
+        McpServer six = open(agents.offered().bind("::1", 0).start());
+        assertEquals(200, post(six, null, list).statusCode());
         assertEquals(403, post(start(agents.offered()), "alice-token", list,
                 "Origin", "https://app.example.com").statusCode());
+    }
+
+    @Test
+    void aWebPageOfAnAllowedOriginCanCall() throws Exception {
+        String origin = "https://app.example.com";
+        McpServer server = start(agents.offered().allowedOrigins(origin));
+
+        HttpResponse<String> asked = send(request(server, null).header("Origin", origin)
+                .header("Access-Control-Request-Headers", "authorization,content-type")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));
+        assertEquals(204, asked.statusCode());
+        assertEquals(origin, asked.headers().firstValue("Access-Control-Allow-Origin").get());
+        assertEquals("authorization,content-type",
+                asked.headers().firstValue("Access-Control-Allow-Headers").get());
+        HttpResponse<String> answer = post(server, "alice-token",
+                message("tools/list", "{}"), "Origin", origin);
+        assertEquals(200, answer.statusCode());
+        assertEquals(origin, answer.headers().firstValue("Access-Control-Allow-Origin").get());
+
+        HttpResponse<String> other = send(request(server, null)
+                .header("Origin", "https://evil.example")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));
+        assertEquals(403, other.statusCode());
+        assertTrue(other.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+    }
+
+    @Test
+    void aStoreThatFailsAfterTheStartDoesNotInviteASecondRun() {
+        McpServer server = start(agents.offered());
+        McpSyncClient alice = host(server, "alice-token");
+        failReads = true;
+        McpSchema.CallToolResult failed = call(alice, "greeter", Map.of("input", "Hi"));
+        failReads = false;
+
+        assertTrue(failed.isError());
+        assertTrue(text(failed).contains("again"), text(failed));
+        assertFalse(text(failed).contains("store is down"), text(failed));
+    }
+
+    @Test
+    void manyWaitingCallsLeaveRoomForTheRun() throws Exception {
+        McpServer server = start(agents.offered());
+        String start = message("tools/call", "{\"name\":\"slow\",\"arguments\":"
+                + "{\"input\":\"Go\"},\"_meta\":{\"" + KEY + "\":\"k1\"}}");
+        List<Future<HttpResponse<String>>> waiting = new ArrayList<>();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+                HttpClient http = HttpClient.newHttpClient()) {
+            for (int i = 0; i < 300; i++) {
+                waiting.add(threads.submit(() -> http.send(request(server, "alice-token")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(start)).build(),
+                        HttpResponse.BodyHandlers.ofString())));
+            }
+            Thread.sleep(1000);
+            long released = System.nanoTime();
+            agents.release.countDown();
+            for (Future<HttpResponse<String>> call : waiting) {
+                assertTrue(call.get().body().contains("Finally"));
+            }
+            assertTrue(System.nanoTime() - released < Duration.ofSeconds(30).toNanos());
+        }
+        assertEquals(1, runsOf("alice"));
     }
 
     @Test
@@ -417,6 +488,18 @@ class McpServerTest {
         assertEquals(List.of("o-7 for alice"), refunds);
         assertEquals("Refunded o-7",
                 text(call(one, "continue_run", Map.of("runId", runId(paused)))));
+    }
+
+    @Test
+    void decisionsThatAreNotAListAreAnError() {
+        McpSyncClient alice = host(start(agents.offered().acceptDecisions()), "alice-token");
+        String run = runId(call(alice, "support", REFUND));
+
+        McpSchema.CallToolResult refused = call(alice, "continue_run", Map.of("runId", run,
+                "decisions", "[{\"callId\":\"c1\",\"outcome\":\"approve\"}]"));
+
+        assertTrue(refused.isError());
+        assertEquals("decisions is a list", text(refused));
     }
 
     @Test

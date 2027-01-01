@@ -128,8 +128,25 @@ public final class RunTools {
 
     private Reply start(Caller caller, Offer offer, JsonNode arguments, String key)
             throws InterruptedException {
-        String run = runs.start(caller, offer.name(), offer.input(arguments), key);
-        return describe(caller, runs.await(caller, run), false);
+        String run;
+        try {
+            run = runs.start(caller, offer.name(), offer.input(arguments), key);
+        } catch (ApiException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            LOG.warn("Starting {} failed", offer.name(), e);
+            return Reply.error("The server failed, and the run may have started. Don't call "
+                    + offer.name() + " again without asking the user.");
+        }
+        try {
+            return describe(caller, runs.await(caller, run), false);
+        } catch (ApiException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            LOG.warn("Run {} could not be read", run, e);
+            return Reply.error("Run " + run + " was started, but the server couldn't read how it"
+                    + " is. Call " + CONTINUE + " with this run ID. Don't start it again.");
+        }
     }
 
     private Reply resume(Caller caller, JsonNode arguments) throws InterruptedException {
@@ -137,7 +154,10 @@ public final class RunTools {
         JsonNode decisions = arguments.path("decisions");
         // Refuses a run the caller may not see before anything else is said about it.
         runs.describe(caller, run);
-        if (!decisions.isMissingNode() && !decisions.isEmpty()) {
+        if (!decisions.isMissingNode() && !decisions.isNull() && !decisions.isArray()) {
+            throw ApiException.badRequest("decisions is a list");
+        }
+        if (!decisions.isEmpty()) {
             if (!acceptsDecisions) {
                 throw new ApiException(403, "forbidden",
                         "This server doesn't take decisions from MCP hosts");
@@ -220,9 +240,6 @@ public final class RunTools {
 
     /** Gives each rejection a reason, because the agent is told one. */
     private static ArrayNode checked(JsonNode decisions) {
-        if (!decisions.isArray()) {
-            throw ApiException.badRequest("decisions is a list");
-        }
         ArrayNode checked = JSON.createArrayNode();
         for (JsonNode decision : decisions) {
             if (!(decision instanceof ObjectNode object)) {

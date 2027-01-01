@@ -10,8 +10,9 @@ import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.transport.HeaderAccessor;
 import java.io.IOException;
-import java.net.URI;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,7 +34,6 @@ public final class McpEndpoint {
     private static final Logger LOG = LoggerFactory.getLogger(McpEndpoint.class);
     private static final int MAX_BODY = 1 << 20;
     private static final String VERSION_HEADER = "MCP-Protocol-Version";
-    private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "[::1]");
 
     private final RunTools tools;
     private final Authenticator authenticator;
@@ -57,9 +57,17 @@ public final class McpEndpoint {
         this.modern = new ModernProtocol(tools, json, version);
     }
 
-    /** The names of the local machine, as a Host header gives them. */
-    public static Set<String> localHosts() {
-        return LOCAL;
+    /** The names of the local machine, as a Host header gives them, and the address bound to. */
+    public static Set<String> localHosts(InetAddress bound) {
+        Set<String> names = new HashSet<>(Set.of("localhost", "127.0.0.1", "[::1]"));
+        names.add(literal(bound));
+        return names;
+    }
+
+    /** An address as URLs write it. */
+    public static String literal(InetAddress address) {
+        String text = address.getHostAddress();
+        return text.contains(":") ? "[" + text + "]" : text;
     }
 
     public void close() {
@@ -90,12 +98,21 @@ public final class McpEndpoint {
         Headers headers = exchange.getRequestHeaders();
         // A web page can make a browser send requests to a name it controls that resolves to
         // this machine. The Host and Origin headers give them away.
-        if (!origins.containsAll(headers.getOrDefault("Origin", List.of()))) {
+        List<String> origin = headers.getOrDefault("Origin", List.of());
+        if (origin.size() > 1 || !origins.containsAll(origin)) {
             return refuse(403, "Requests from this origin are not allowed");
         }
         List<String> host = headers.getOrDefault("Host", List.of());
         if (!hosts.isEmpty() && (host.size() != 1 || !hosts.contains(name(host.getFirst())))) {
             return refuse(421, "This server doesn't answer to that host name");
+        }
+        if (!origin.isEmpty()) {
+            allow(origin.getFirst(), exchange);
+            if (exchange.getRequestMethod().equals("OPTIONS")) {
+                // The browser asks whether the page may send a request. It never sends
+                // credentials with that, and learns nothing else.
+                return new Answer(204, null);
+            }
         }
         // The only place where a user comes from.
         Request request = new Request(exchange.getRequestMethod(),
@@ -124,6 +141,19 @@ public final class McpEndpoint {
             return refuse(413, "The body is over 1 MiB");
         }
         return dispatch(caller, headers, new String(body, StandardCharsets.UTF_8));
+    }
+
+    /** Lets a page of this origin, which is an allowed one, send requests and read answers. */
+    private static void allow(String origin, HttpExchange exchange) {
+        Headers response = exchange.getResponseHeaders();
+        response.set("Access-Control-Allow-Origin", origin);
+        response.set("Vary", "Origin");
+        response.set("Access-Control-Expose-Headers", "WWW-Authenticate");
+        response.set("Access-Control-Allow-Methods", "POST");
+        String asked = exchange.getRequestHeaders().getFirst("Access-Control-Request-Headers");
+        if (asked != null) {
+            response.set("Access-Control-Allow-Headers", asked);
+        }
     }
 
     private Answer dispatch(Caller caller, Headers headers, String body) {
@@ -181,12 +211,7 @@ public final class McpEndpoint {
 
     /** The name in a Host header, without the port. */
     private static String name(String host) {
-        try {
-            String name = URI.create("http://" + host).getHost();
-            return name == null ? "" : name.toLowerCase(Locale.ROOT);
-        } catch (IllegalArgumentException e) {
-            return "";
-        }
+        return host.replaceFirst(":\\d*$", "").toLowerCase(Locale.ROOT);
     }
 
     private record Accessor(Headers headers) implements HeaderAccessor {
