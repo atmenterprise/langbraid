@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import uk.appsthatmatter.langbraid.core.compaction.Compactor;
 import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
@@ -66,6 +67,7 @@ public final class AgentBuilder<T> {
     private RunStore store;
     private ContextPolicy contextPolicy;
     private ContentStore contentStore;
+    private Compactor compactor;
 
     AgentBuilder(String name) {
         this.name = Objects.requireNonNull(name, "name");
@@ -227,9 +229,29 @@ public final class AgentBuilder<T> {
     }
 
     /**
+     * Lets a run go on when its conversation gets close to the context budget: the older part is
+     * replaced by a summary, and the model continues from that. Without a compactor such a run
+     * ends with {@link uk.appsthatmatter.langbraid.core.run.Limit#CONTEXT}. It isn't on by
+     * default, because a summary costs a model call and leaves out details. See
+     * {@link Compactor}.
+     *
+     * <pre>{@code
+     * builder.compactor(Compactor.summarising())
+     * }</pre>
+     *
+     * <p>The compactor is not part of the agent's definition, so a run that was started without
+     * one can be resumed with one.
+     */
+    public AgentBuilder<T> compactor(Compactor value) {
+        compactor = Objects.requireNonNull(value, "compactor");
+        return this;
+    }
+
+    /**
      * Checks the configuration and creates the agent.
      *
-     * @throws IllegalStateException if there is no model, or it can't do what the agent needs
+     * @throws IllegalStateException if there is no model, it can't do what the agent needs, or
+     *     there is a compactor but no context budget
      * @throws IllegalArgumentException if a setting, tool or output type is not valid
      */
     public Agent<T> build() {
@@ -247,7 +269,7 @@ public final class AgentBuilder<T> {
                 allTools.stream().collect(Collectors.toMap(tool -> tool.spec().name(), tool -> tool)),
                 toolProviders.isEmpty());
         checkPrices();
-        return new Agent<>(new AgentDefinition<>(
+        AgentDefinition<T> definition = new AgentDefinition<>(
                 name,
                 model,
                 instructions,
@@ -269,7 +291,14 @@ public final class AgentBuilder<T> {
                 observer,
                 store == null ? new InMemoryRunStore() : store,
                 contextPolicy,
-                contentStore));
+                contentStore,
+                compactor);
+        if (compactor != null && !definition.hasContextBudget()) {
+            throw new IllegalStateException("Agent " + name + " has a compactor but no context"
+                    + " budget, so it would never be used. Set the model's context window or a"
+                    + " context policy with a number of tokens.");
+        }
+        return new Agent<>(definition);
     }
 
     @SuppressWarnings("unchecked")

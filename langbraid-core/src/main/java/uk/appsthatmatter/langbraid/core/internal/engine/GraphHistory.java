@@ -96,7 +96,7 @@ final class GraphHistory {
 
     /** Includes what the agents it called used, so that they share its limits. */
     private void addChild(RunStore store, RunId child) {
-        List<JournalEntry> journal = store.read(child);
+        List<JournalEntry> journal = JournalCodec.readLatestSegment(store, child);
         if (journal.isEmpty()) {
             return;
         }

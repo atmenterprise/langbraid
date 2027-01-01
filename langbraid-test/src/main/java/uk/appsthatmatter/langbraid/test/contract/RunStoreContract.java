@@ -32,6 +32,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,7 @@ import uk.appsthatmatter.langbraid.core.agent.GraphBuilder;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.compaction.Compactor;
 import uk.appsthatmatter.langbraid.core.content.ContentRef;
 import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.content.InMemoryContentStore;
@@ -697,6 +699,163 @@ public abstract class RunStoreContract {
         }
     }
 
+    /**
+     * Crashes at every append in turn while an agent summarises its conversation more than once.
+     * In between it uses another agent, and both do something that needs approval. The models
+     * must be sent the same as without a crash, and no summary that was saved is asked for again.
+     */
+    @ParameterizedTest(name = "crash {0}")
+    @EnumSource(CrashingStore.When.class)
+    @Timeout(180)
+    void goesOnFromASummary(CrashingStore.When when) throws Exception {
+        Set<ChatRequest> uncrashed = null;
+        for (int crashAt = -1; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            List<ChatRequest> requests = new CopyOnWriteArrayList<>();
+            String at = "crash at append " + crashAt + " " + when;
+            Outcome outcome = drive(
+                    process -> longAgent(process, effects, requests), store, effects);
+            RunId run = outcome.result().run();
+            assertEquals(ANSWER, outcome.result().output(), at);
+            for (String effect : List.of("send", "publish")) {
+                assertTrue(effects.count(effect) <= 1, at + ": " + effect + " twice");
+                assertTrue(effects.count(effect) == 1 || outcome.unknownOutcomes() > 0,
+                        at + ": " + effect + " never ran, and nobody asked");
+            }
+            assertEquals(1, effects.keys("upsert").size(), at);
+            assertEquals(Set.of("owner at acme"), effects.workedFor(), at);
+
+            List<String> children = new ArrayList<>();
+            int finished = finishedCalls(store, run, children);
+            assertEquals(CACHED.inputTokens() * finished, outcome.result().usage().inputTokens(),
+                    at + ": usage of calls before a summary");
+            long repeated = requests.size() - Set.copyOf(requests).size();
+            boolean answerLost = store.crashed() && when == CrashingStore.When.BEFORE_SAVING
+                    && store.crashedEntry().type().equals("model_call_finished");
+            assertEquals(answerLost ? 1 : 0, repeated, at + ": asked again");
+            long segments = store.read(run).stream()
+                    .filter(entry -> entry.type().equals("segment_started")).count();
+            // A rejected step has a short result, which can save a summary.
+            assertTrue(segments >= (outcome.unknownOutcomes() == 0 ? 2 : 1),
+                    at + ": segments " + segments);
+            if (uncrashed == null) {
+                uncrashed = Set.copyOf(requests);
+            } else if (outcome.unknownOutcomes() == 0) {
+                // Otherwise the model is told that nobody knows what happened.
+                assertEquals(uncrashed, Set.copyOf(requests), at);
+            }
+            // The run of the other agent started before the last summary.
+            assertEquals(1, children.size(), at);
+            String record = longAgent(store, effects, requests).runRecord(run).toJson();
+            assertTrue(record.contains(children.getFirst()), at);
+            if (crashAt >= 0 && !store.crashed()) {
+                assertTrue(crashAt > 30, "Too few crash points: " + crashAt);
+                break;
+            }
+        }
+    }
+
+    /** How many model calls a run finished, with those of the runs that it called. */
+    private static int finishedCalls(RunStore store, RunId run, List<String> children) {
+        int finished = 0;
+        for (JournalEntry entry : store.read(run)) {
+            if (entry.type().equals("model_call_finished")) {
+                finished++;
+            } else if (entry.type().equals("agent_called")) {
+                String child = Effects.data(entry).path("childRunId").asText();
+                // After a crash before it saved anything, another run was started instead.
+                if (store.exists(new RunId(child)) && !children.contains(child)) {
+                    children.add(child);
+                    finished += finishedCalls(store, new RunId(child), children);
+                }
+            }
+        }
+        return finished;
+    }
+
+    /** The tools that the agent with a long conversation uses, one after another. */
+    private static final List<String> LONG_PLAN = List.of("lookup", "upsert", "worker", "lookup",
+            "publish", "lookup", "lookup", "lookup");
+    private static final Pattern DONE = Pattern.compile("Step (\\d+) ok");
+
+    private static Agent<String> longAgent(
+            RunStore store, Effects effects, List<ChatRequest> requests) {
+        Agent<String> worker = Agent.builder(WORKER)
+                .model(recording(requests, ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(
+                                ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}"))
+                                .withUsage(CACHED),
+                        ScriptedReply.text("Step 3 ok" + ".".repeat(800)).withUsage(CACHED))))
+                .tools(effects.tool("send", ToolEffect.SIDE_EFFECT))
+                .requireApproval("send")
+                .store(store)
+                .build();
+        ScriptedModel info = ScriptedModel.byTurn(ScriptedReply.text(ANSWER));
+        ChatModel model = new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return info.info();
+            }
+
+            /** Does the step after the one that it was last told about. */
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+                    throws ModelException {
+                ScriptedReply reply;
+                if (request.tools().isEmpty()) {
+                    reply = ScriptedReply.text("Summary " + request.hashCode());
+                } else {
+                    Part last = request.messages().getLast().parts().getLast();
+                    int step = last instanceof Part.ToolResult result
+                            ? step(request, result) : 0;
+                    reply = step == LONG_PLAN.size()
+                            ? ScriptedReply.text(ANSWER)
+                            : ScriptedReply.toolCalls(ScriptedReply.toolCall(
+                                    "step" + (step + 1), LONG_PLAN.get(step),
+                                    LONG_PLAN.get(step).equals(WORKER)
+                                            ? "{\"input\":\"3\"}"
+                                            : "{\"id\":\"" + (step + 1) + "\"}"));
+                }
+                return reply.withUsage(CACHED).respond(request, onDelta);
+            }
+
+            /** A rejected step has no number in its result, but its call has. */
+            private static int step(ChatRequest request, Part.ToolResult result) {
+                Matcher done = DONE.matcher(result.content());
+                return done.find() ? Integer.parseInt(done.group(1))
+                        : Integer.parseInt(result.callId().substring("step".length()));
+            }
+        };
+        return Agent.builder("crash-test")
+                .model(recording(requests, model))
+                .tools(effects.step("lookup", ToolEffect.READ_ONLY),
+                        effects.step("upsert", ToolEffect.IDEMPOTENT),
+                        effects.step("publish", ToolEffect.SIDE_EFFECT),
+                        worker.asTool("Does the work"))
+                .requireApproval("publish")
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1200))
+                .compactor(Compactor.summarising())
+                .store(store)
+                .build();
+    }
+
+    private static ChatModel recording(List<ChatRequest> requests, ChatModel model) {
+        return new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return model.info();
+            }
+
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+                    throws ModelException {
+                requests.add(request);
+                return model.chat(request, onDelta);
+            }
+        };
+    }
+
     private static final int LARGE = 200_000;
 
     /** Every large result is in the content store, and every call has the sections it sent. */
@@ -1299,11 +1458,17 @@ public abstract class RunStoreContract {
     /** Runs to completion, restarting the "process" after a crash and making decisions. */
     private static Outcome drive(Scenario scenario, CrashingStore store, Effects effects)
             throws InterruptedException {
+        return drive(process -> scenario.agent(process, effects), store, effects);
+    }
+
+    private static Outcome drive(
+            Function<RunStore, Agent<String>> process, CrashingStore store, Effects effects)
+            throws InterruptedException {
         RunId run = null;
         int unknown = 0;
         for (int restarts = 0; restarts < 3; restarts++) {
             try {
-                Agent<String> agent = scenario.agent(store.process(), effects);
+                Agent<String> agent = process.apply(store.process());
                 RunResult<String> result = run == null
                         ? agent.run("Go", OWNER)
                         : agent.resume(run, List.of(), APPROVER);
@@ -1313,7 +1478,8 @@ public abstract class RunStoreContract {
                         if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
                             assertTrue(wasStarted(store, pending.callId()),
                                     pending + " never started, so its outcome is known");
-                            unknown += pending.toolName().equals("send") ? 1 : 0;
+                            unknown += Set.of("send", "publish").contains(pending.toolName())
+                                    ? 1 : 0;
                             decisions.add(pending.reject("tester", "it may have been sent"));
                         } else {
                             decisions.add(pending.approve("tester"));
@@ -1554,6 +1720,14 @@ public abstract class RunStoreContract {
             return Tools.of(name, "Does " + name, Item.class, effect, (item, context) -> {
                 record(name, context);
                 return name + " ok";
+            });
+        }
+
+        /** As above, but its result says which step it did, and is long. */
+        Tool step(String name, ToolEffect effect) {
+            return Tools.of(name, "Does " + name, Item.class, effect, (item, context) -> {
+                record(name, context);
+                return "Step " + item.id() + " ok" + ".".repeat(800);
             });
         }
 

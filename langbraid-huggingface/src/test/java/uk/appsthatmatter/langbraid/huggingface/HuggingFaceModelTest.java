@@ -81,6 +81,23 @@ class HuggingFaceModelTest {
         }
     }
 
+    /** After a summary a conversation is shorter, but still has calls that were named before. */
+    @Test
+    void namesNoToolCallLikeAnEarlierOne() throws Exception {
+        String call = "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                + "{\"index\":0,\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}}]},"
+                + "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        try (HttpCassette server = HttpCassette.always(200, SSE, call)) {
+            ChatResponse response = model(server, HuggingFaceModel.builder("m")).chat(new ChatRequest("", List.of(Message.user("Hi"),
+                    new Message(Message.Role.ASSISTANT,
+                            List.of(new Part.ToolCall("call_3_0", "a", "{}", null))),
+                    new Message(Message.Role.TOOL,
+                            List.of(new Part.ToolResult("call_3_0", "a", "ok", false)))),
+                    List.of(), null, 100), delta -> { });
+            assertEquals("call_4_0", response.message().toolCalls().getFirst().id());
+        }
+    }
+
     @Test
     void joinsToolCallArgumentsAndNamesCallsWithoutIds() throws Exception {
         String calls = "data: {\"choices\":[{\"delta\":{\"tool_calls\":["

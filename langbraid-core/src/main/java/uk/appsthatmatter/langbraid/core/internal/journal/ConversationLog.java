@@ -143,13 +143,21 @@ public final class ConversationLog {
                         conversation == null ? null : conversation.value()))));
     }
 
-    /** Whether this is the journal of an agent's run that belongs to the conversation. */
+    /**
+     * Whether this is the journal of an agent's run that belongs to the conversation, or what
+     * {@link JournalCodec#readLatestSegment} returned for it.
+     */
     public static boolean isTurnOf(ConversationId conversation, List<JournalEntry> journal) {
-        return !journal.isEmpty()
-                // The journal of a turn that was given up before it started.
-                && !journal.getFirst().endsRun()
-                && JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted run
-                && conversation.value().equals(run.conversationId());
+        // The journal of a turn that was given up before it started has only an end.
+        if (journal.isEmpty() || journal.getFirst().endsRun()) {
+            return false;
+        }
+        String belongsTo = switch (JournalCodec.decode(journal.getFirst())) {
+            case JournalEvent.RunStarted run -> run.conversationId();
+            case JournalEvent.SegmentStarted segment -> segment.run().conversationId();
+            default -> null;
+        };
+        return conversation.value().equals(belongsTo);
     }
 
     /** Every turn in the entries of a conversation's journal, oldest first. */

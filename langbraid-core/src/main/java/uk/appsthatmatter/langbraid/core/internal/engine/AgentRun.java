@@ -66,6 +66,20 @@ public final class AgentRun<T> {
     private final ContextAssembler context;
     /** What a call that didn't fit would have sent, which is saved with the end of the run. */
     private JournalEvent.ContextAssembled tooLarge;
+    private final RunCompactor runCompactor;
+    /** What the run is, for the segments it starts. */
+    private JournalEvent.RunOrigin origin;
+    private String fingerprint;
+    private List<TraceRef> traces = List.of();
+    /** Whether the agent changed, so that the next call can't go on with what was sent before. */
+    private boolean agentChanged;
+    /** A new segment that is saved with the next model call, or null. */
+    private NewSegment newSegment;
+    /** How many messages there were when a summary couldn't be used, or -1. */
+    private int unusableSummaryAt = -1;
+
+    /** @param causes what led to the next model call, and the calls that wrote the summary */
+    private record NewSegment(JournalEvent.SegmentReason reason, List<String> causes) {}
 
     private AgentRun(AgentDefinition<T> agent, RunScope run) {
         this.agent = agent;
@@ -74,6 +88,7 @@ public final class AgentRun<T> {
         this.output = agent.output();
         ContextBudget budget = ContextBudget.of(agent);
         this.context = new ContextAssembler(agent, run, budget);
+        this.runCompactor = new RunCompactor(agent, run, modelCaller);
         run.keepResults(new SavedResults(agent, run.runId(), budget));
     }
 
@@ -140,7 +155,7 @@ public final class AgentRun<T> {
             return new RunResult.AwaitingDecision<>(
                     id, history.pending(agent.store()), history.usage());
         }
-        EarlierTurns earlier = earlierTurns(agent.store(), history.started());
+        EarlierTurns earlier = earlierTurns(agent.store(), history);
         try (RunControl control = RunControl.resumed(agent.limits(), agent.prices(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(history, agent.name(), control, agent.store(),
@@ -155,6 +170,7 @@ public final class AgentRun<T> {
             }
             Checked checked = checkDecisions(history, decisions, tools, agent.store());
             checkContent(agent, agent.store(), history);
+            run.results().addCarried(history.carriedResults(), true);
             run.results().addOwn(history.savedResults(), true);
             // Reasoning of this run goes on following the messages it was written after, even if
             // the agent has another model now.
@@ -222,6 +238,7 @@ public final class AgentRun<T> {
             }
             Checked checked = checkDecisions(history, decisions, tools, store);
             // The run that was resumed has checked them, unless it couldn't find this agent.
+            run.results().addCarried(history.carriedResults(), false);
             run.results().addOwn(history.savedResults(), false);
             return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
                     toolbox, history, fingerprint, changed, decisions, checked,
@@ -319,9 +336,13 @@ public final class AgentRun<T> {
         };
     }
 
-    /** The turns that a run continues from, or none if it isn't in a conversation. */
-    private static EarlierTurns earlierTurns(RunStore store, JournalEvent.RunStarted started) {
-        return started.previousRunId() == null
+    /**
+     * The turns that a run continues from, or none if it isn't in a conversation, or has started
+     * a new segment, which has their messages.
+     */
+    private static EarlierTurns earlierTurns(RunStore store, RunHistory history) {
+        JournalEvent.RunOrigin started = history.started();
+        return started.previousRunId() == null || history.segment() != null
                 ? EarlierTurns.NONE
                 : EarlierTurns.load(store, new ConversationId(started.conversationId()),
                         new RunId(started.previousRunId()));
@@ -331,7 +352,7 @@ public final class AgentRun<T> {
     private void continueFrom(
             EarlierTurns earlier, String fingerprint, ModelInfo model, Toolbox tools) {
         conversation.startAfter(earlier.messages(EarlierTurns.Origin.of(fingerprint, model),
-                !tools.specs().isEmpty(), agent.prompts()));
+                !tools.specs().isEmpty(), agent.prompts()), earlier.summary());
         run.results().addEarlier(earlier.savedResults());
         context.answered(earlier.reported(
                 EarlierTurns.Origin.of(fingerprint, agent.model().info())));
@@ -462,7 +483,7 @@ public final class AgentRun<T> {
             newTurn.log(agent.name());
         }
         RunId previous = newTurn == null ? null : newTurn.previous();
-        run.journal().append(run.opening(new JournalEvent.RunStarted(
+        JournalEvent.RunStarted started = new JournalEvent.RunStarted(
                 agent.name(),
                 fingerprint,
                 caller == null ? null : caller.runId().value(),
@@ -475,13 +496,26 @@ public final class AgentRun<T> {
                 run.user(),
                 run.tenant(),
                 newTurn == null ? null : newTurn.conversation().value(),
-                previous == null ? null : previous.value())));
+                previous == null ? null : previous.value());
+        run.journal().append(run.opening(started));
+        identify(JournalEvent.RunOrigin.of(started), fingerprint, List.of());
         if (newTurn != null) {
             newTurn.started();
         }
         run.events().runStarted(agent.name(), false);
         conversation.add(message);
         return Turn.callModel(List.of());
+    }
+
+    /** Remembers what a new segment says about the run. */
+    private void identify(
+            JournalEvent.RunOrigin value, String current, List<TraceRef> earlierTraces) {
+        origin = value;
+        fingerprint = current;
+        traces = new ArrayList<>(earlierTraces);
+        if (run.observation().trace() != null) {
+            traces.add(run.observation().trace());
+        }
     }
 
     /** Starts a new segment of a run from its journal. */
@@ -512,6 +546,7 @@ public final class AgentRun<T> {
             state.decided(made);
         }
         run.journal().append(opening);
+        identify(history.started(), fingerprint, history.traces());
         run.events().runStarted(agent.name(), true);
         Map<String, String> childRuns = new HashMap<>();
         for (ToolCallState state : history.turn().values()) {
@@ -520,8 +555,18 @@ public final class AgentRun<T> {
             }
         }
         run.resumeChildren(childRuns, checked.forChildren(), allowChangedAgent);
-        history.messages().forEach(conversation::add);
+        JournalEvent.SegmentStarted segment = history.segment();
+        if (segment == null) {
+            history.messages().forEach(conversation::add);
+        } else {
+            List<Message> earlier = segment.messages().subList(0, segment.earlier());
+            conversation.startSegment(new SegmentContent(earlier, history.messages(),
+                    segment.input(), segment.summary()), segment.firstMessage());
+            context.startSegment(segment.rate());
+        }
+        agentChanged = changed || history.changed();
         if (!changed) {
+            runCompactor.resume(history);
             ModelInfo next = agent.model().info();
             if (history.reported(next) != null) {
                 context.answered(history.reported(next));
@@ -534,7 +579,7 @@ public final class AgentRun<T> {
         }
         checkStopReason(response);
         return new Turn(history.responseCallId(), response.message(),
-                conversation.size() - 1, null, history.turn());
+                conversation.position(conversation.size() - 1), null, history.turn());
     }
 
     private RunResult<T> converse(Toolbox tools, Turn first)
@@ -576,20 +621,28 @@ public final class AgentRun<T> {
             throws ModelException, InterruptedException {
         run.control().checkStopped();
         run.control().checkTokens();
-        ContextAssembler.Assembly assembly = assemble(tools);
-        if (!assembly.fits()) {
-            assembly = makeRoom(assembly);
-        }
+        ContextAssembler.Assembly assembly = prepare(tools, causes);
         ChatRequest request = assembly.request();
         CallScope call = run.newCall();
         ModelOutput stream = new ModelOutput(run.events(), call.callId(), agent.holdText());
         ModelInfo model = agent.model().info();
         JournalEvent started = new JournalEvent.ModelCallStarted(
-                call.callId(), causes, model.provider(), model.model(), conversation.size(),
-                conversation.earlierSize() == 0 ? null : conversation.earlierSize());
-        append(assembly.event() == null
-                ? List.of(started)
-                : List.of(started, assembly.eventFor(call.callId())));
+                call.callId(), newSegment == null ? causes : newSegment.causes(),
+                model.provider(), model.model(), conversation.size(),
+                conversation.earlierSize() == 0 ? null : conversation.earlierSize(),
+                conversation.summary() == null ? null : conversation.summary().tools(), null);
+        List<JournalEvent> events = new ArrayList<>();
+        if (newSegment != null) {
+            events.add(segmentStarted());
+            // The segment has the message.
+            unsaved = null;
+        }
+        events.add(started);
+        if (assembly.event() != null) {
+            events.add(assembly.eventFor(call.callId()));
+        }
+        append(events);
+        newSegment = null;
         ModelCaller.Answer answer = modelCaller.call(request, call, stream);
         ChatResponse response = answer.response();
         run.journal().append(
@@ -606,8 +659,57 @@ public final class AgentRun<T> {
         return new Turn(call.callId(), response.message(), position, stream, Map.of());
     }
 
-    /** Works out what to send, and shortens the latest tool results if they don't fit. */
-    private ContextAssembler.Assembly assemble(Toolbox tools) {
+    /**
+     * Works out what the next call sends. Starts a new segment first if the agent changed, or if
+     * the conversation is getting too long and the agent has a compactor.
+     *
+     * @param causes what led to the call
+     * @throws RunStopped if the call doesn't fit its budget and can't be made to
+     */
+    private ContextAssembler.Assembly prepare(Toolbox tools, List<String> causes)
+            throws ModelException, InterruptedException {
+        if (agentChanged) {
+            startSegment(JournalEvent.SegmentReason.AGENT_CHANGED,
+                    SegmentContent.all(conversation), causes, 1);
+            agentChanged = false;
+        }
+        boolean unsent = unsaved != null || newSegment != null;
+        // A call that was already decided is sent as it was.
+        boolean canCompact = agent.compactor() != null && !context.isDecided(unsent);
+        Message last = conversation.messages().getLast();
+        if (canCompact) {
+            // Older messages are summarised before the latest results are shortened for them.
+            ContextAssembler.Assembly whole = assemble(tools, false);
+            if (runCompactor.isUnfinished() || whole.isCrowded() && unusableSummaryAt < 0) {
+                ContextAssembler.Assembly shorter = makeRoom(whole, tools, causes, false);
+                if (shorter != null) {
+                    return shorter;
+                }
+            }
+            if (whole.fits()) {
+                return whole;
+            }
+        }
+        ContextAssembler.Assembly assembly = assemble(tools, unsent);
+        if (assembly.fits()) {
+            return assembly;
+        }
+        ContextAssembler.Assembly shorter = null;
+        if (canCompact && unusableSummaryAt != conversation.size()) {
+            conversation.replaceUnsent(last);
+            shorter = makeRoom(assembly, tools, causes, true);
+        }
+        if (shorter == null) {
+            throw tooLarge(assembly);
+        }
+        return shorter;
+    }
+
+    /**
+     * @param shorten whether the latest tool results can be shortened if they don't fit, which
+     *     they can until they are sent
+     */
+    private ContextAssembler.Assembly assemble(Toolbox tools, boolean shorten) {
         ContextAssembler.Assembly assembly = context.assemble(
                 new ChatRequest(
                         agent.instructions(),
@@ -615,35 +717,101 @@ public final class AgentRun<T> {
                         tools.specs(),
                         output.requestSchemaJson(),
                         agent.maxOutputTokens()),
-                conversation.earlierSize(), unsaved != null, unsavedPartials);
-        if (unsaved != null) {
+                conversation, shorten, unsavedPartials);
+        if (shorten) {
             Message sent = assembly.request().messages().getLast();
             conversation.replaceUnsent(sent);
-            unsaved = new JournalEvent.MessageAdded(sent);
+            if (newSegment == null) {
+                unsaved = new JournalEvent.MessageAdded(sent);
+            }
         }
         return assembly;
     }
 
     /**
-     * SEAM for compaction: the only place that handles a call which doesn't fit its budget.
+     * Replaces the older part of the conversation by a summary. This is the only place that does
+     * something about a conversation that is too long. Every tool call has its result here, and
+     * nothing has been written for the next call yet.
      *
-     * <p>Today it ends the run with {@link Limit#CONTEXT}. If
-     * {@link ContextAssembler.Assembly#fitsWithoutHistory}, only the conversation so far is too
-     * long, so a new segment could start here from a summary: save {@code unsaved}, write the
-     * segment's first event, replace the messages in {@code conversation}, tell {@code context}
-     * to forget what was reported ({@code answered(null)}), and return
-     * {@code assemble(tools)}. Otherwise nothing can be left out, and the run must end.
-     *
-     * <p>Nothing has been written for the call yet, and it has no ID. {@code unsaved} is the
-     * message that would have been sent next, if there is one.
-     *
-     * @return what to send instead, which must fit
-     * @throws RunStopped if there is nothing to send instead
+     * @param mustFit whether the call can't be made otherwise. If not, only a summary that saves
+     *     enough is worth a call.
+     * @return what to send instead, which fits, or null if there is nothing to summarise or no
+     *     usable summary
+     * @throws RunStopped if the call doesn't fit even so. It isn't tried twice, so a run can't
+     *     go on summarising without end.
      */
-    private ContextAssembler.Assembly makeRoom(ContextAssembler.Assembly assembly) {
+    private ContextAssembler.Assembly makeRoom(ContextAssembler.Assembly full, Toolbox tools,
+            List<String> causes, boolean mustFit) throws ModelException, InterruptedException {
+        RunCompactor.Plan plan = runCompactor.plan(conversation, full, mustFit);
+        if (plan == null) {
+            return null;
+        }
+        List<String> before = newSegment == null ? causes : newSegment.causes();
+        RunCompactor.Result result = runCompactor.compact(conversation, plan, before);
+        // One that saves nothing isn't worth replacing a conversation that can still fit.
+        if (result == null || !mustFit && ContextAssembler.size(result.content().messages())
+                >= ContextAssembler.size(conversation.messages())) {
+            unusableSummaryAt = conversation.size();
+            return null;
+        }
+        unusableSummaryAt = -1;
+        List<String> all = new ArrayList<>(before);
+        all.addAll(result.calls());
+        startSegment(JournalEvent.SegmentReason.CONTEXT, result.content(), all,
+                plan.rate());
+        ContextAssembler.Assembly shorter = assemble(tools, true);
+        if (!shorter.fits()) {
+            throw tooLarge(shorter);
+        }
+        return shorter;
+    }
+
+    /**
+     * Starts a new segment: the model is sent these messages from the next call on, instead of
+     * the conversation so far. This is the only way to leave anything out, or to change the
+     * instructions or tools that the model was given.
+     *
+     * <p>Call it just before a model call, when every tool call of the run has its result and the
+     * next request isn't assembled yet. The tools are those of the {@link Toolbox} that the
+     * request is then assembled with. Nothing is written here: {@link #callModel} saves the
+     * segment together with the start of the call, so a run that stops in between decides again
+     * from what it had before. Its last message counts as not sent, so it can still be shortened.
+     *
+     * <p>It can be called again before that call, for example to summarise what an agent that
+     * changed can't send either. Then the last segment is the one that is saved.
+     *
+     * @param content from {@link SegmentContent#all} to keep every message
+     * @param causes what led to the next call
+     * @param rate tokens for each estimated token, or 1 if it isn't known for what is sent now
+     */
+    private void startSegment(JournalEvent.SegmentReason reason, SegmentContent content,
+            List<String> causes, double rate) {
+        int first = newSegment != null
+                ? conversation.first()
+                : conversation.position(conversation.size() - (unsaved == null ? 0 : 1));
+        newSegment = new NewSegment(
+                newSegment == null ? reason : newSegment.reason(), causes);
+        conversation.startSegment(content, first);
+        // What was reported or decided was about other messages.
+        context.startSegment(rate);
+        run.results().keepMentioned(conversation.messages());
+    }
+
+    /** Everything that is needed to go on from here. See {@link JournalEvent.SegmentStarted}. */
+    private JournalEvent segmentStarted() {
+        return new JournalEvent.SegmentStarted(newSegment.reason(), origin, fingerprint,
+                conversation.summary(), conversation.messages(), conversation.earlierSize(),
+                conversation.inputPosition() - conversation.earlierSize(), conversation.first(),
+                newSegment.causes(), run.lastCallNumber(), run.control().modelCalls(),
+                run.control().usage(), run.control().runCost(), run.results().carried(),
+                List.copyOf(traces), context.segmentRate());
+    }
+
+    /** Ends the run because the next call can't be made to fit. */
+    private RunStopped tooLarge(ContextAssembler.Assembly assembly) {
         tooLarge = assembly.eventFor(null);
         run.control().reachLimit(Limit.CONTEXT, tooLarge.budget(), tooLarge.tokens());
-        throw new RunStopped();
+        return new RunStopped();
     }
 
     private void checkStopReason(ChatResponse response) {

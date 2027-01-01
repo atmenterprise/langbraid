@@ -15,15 +15,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ToolAddition;
+import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 
 /** Converts between journal events and stored entries. */
 public final class JournalCodec {
 
     private static final int FORMAT_VERSION = 1;
+    private static final String SEGMENT_STARTED = "segment_started";
 
     /** The stored names. They must not change, even if the records are renamed. */
     private static final Map<String, Class<? extends JournalEvent>> TYPES = Map.ofEntries(
@@ -37,6 +40,7 @@ public final class JournalCodec {
             Map.entry("model_call_finished", JournalEvent.ModelCallFinished.class),
             Map.entry("tool_requested", JournalEvent.ToolRequested.class),
             Map.entry("tool_started", JournalEvent.ToolStarted.class),
+            Map.entry(SEGMENT_STARTED, JournalEvent.SegmentStarted.class),
             Map.entry("agent_called", JournalEvent.AgentCalled.class),
             Map.entry("tool_finished", JournalEvent.ToolFinished.class),
             Map.entry("run_finished", JournalEvent.RunFinished.class),
@@ -101,6 +105,16 @@ public final class JournalCodec {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot write " + event.getClass(), e);
         }
+    }
+
+    /**
+     * Reads what is needed to continue a run: everything from its latest segment on, or the whole
+     * journal if it has none. The entries keep their sequence numbers. Runs that the run called
+     * before that are only listed in the whole journal.
+     */
+    public static List<JournalEntry> readLatestSegment(RunStore store, RunId run) {
+        List<JournalEntry> segment = store.readFromLast(run, SEGMENT_STARTED);
+        return segment.isEmpty() ? store.read(run) : segment;
     }
 
     public static JournalEvent decode(JournalEntry entry) {

@@ -20,6 +20,7 @@ import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -57,6 +58,14 @@ final class RunRecordWriter {
     private JournalEvent.RunCost cost;
     /** The model that a call's next attempt goes to, after a fallback, by call ID. */
     private final Map<String, JournalEvent.ModelFallback> fallingBack = new HashMap<>();
+    /** What each call that summarises the conversation sends, by call ID. */
+    private final Map<String, JournalEvent.Summarising> summarising = new HashMap<>();
+    /** The tools whose content the summary that a call sends can repeat, by call ID. */
+    private final Map<String, Set<String>> summaryTools = new HashMap<>();
+    /** The answers of those calls, by call ID. */
+    private final Map<String, Message> summaries = new LinkedHashMap<>();
+    /** The position of the first message that is still sent. */
+    private int firstMessage;
 
     RunRecordWriter(RunId id, ValueCapture values) {
         this.values = values;
@@ -68,6 +77,7 @@ final class RunRecordWriter {
         switch (event) {
             case JournalEvent.RunStarted e -> startRun(at, e);
             case JournalEvent.MessageAdded e -> messages.add(e.message());
+            case JournalEvent.SegmentStarted e -> startSegment(at, e);
             case JournalEvent.ModelCallStarted e -> startModelCall(at, e);
             case JournalEvent.ContextAssembled e -> addContext(e);
             case JournalEvent.ModelAttemptStarted e -> startAttempt(at, e);
@@ -108,6 +118,12 @@ final class RunRecordWriter {
                     .put("currency", cost.currency())
                     .put("amount", cost.amount()));
         }
+        // No call sent them as they are, so they come after everything that was sent.
+        List<Message> all = new ArrayList<>(messages);
+        summaries.forEach((callId, message) -> {
+            operation(callId).put("responseMessage", all.size());
+            all.add(message);
+        });
         ObjectNode record = Json.object()
                 .put("format", RunRecord.FORMAT)
                 .put("version", RunRecord.VERSION);
@@ -115,7 +131,7 @@ final class RunRecordWriter {
         record.set("conversation", started == null
                 // A graph has no conversation of its own. Its agents' runs have theirs.
                 ? conversations.write("", List.of(), List.of())
-                : conversations.write(started.instructions(), started.tools(), messages));
+                : conversations.write(started.instructions(), started.tools(), all));
         record.putArray("operations").addAll(operations.values());
         return new RunRecord(record);
     }
@@ -189,6 +205,37 @@ final class RunRecordWriter {
         return values.json(Redaction.Field.STATE, step.path("node").asText(), stateJson);
     }
 
+    /** Adds the messages that are sent from here on, after all those that were sent before. */
+    private void startSegment(Instant at, JournalEvent.SegmentStarted e) {
+        List<Message> own = e.messages().subList(e.earlier(), e.messages().size());
+        for (Message message : own) {
+            resultTools.offeredIn(message);
+        }
+        e.savedResults().forEach(saved -> resultTools.offered(saved.tool()));
+        if (e.summary() != null && e.earlier() == 0
+                && own.getFirst().parts().getFirst() instanceof Part.Text text) {
+            resultTools.summary(text.text(), e.summary().tools());
+        }
+        firstMessage = messages.size();
+        messages.addAll(own);
+        usage = e.usage();
+        cost = e.cost();
+        if (!run.has("segments")) {
+            run.putArray("segments");
+        }
+        ObjectNode segment = ((ArrayNode) run.get("segments")).addObject()
+                .put("startedAt", at.toString())
+                .put("reason", ConversationWriter.lowerCase(e.reason()))
+                .put("firstMessage", firstMessage)
+                .put("messageCount", own.size());
+        if (e.earlier() > 0) {
+            segment.put(EARLIER_MESSAGES, e.earlier());
+        } else if (e.summary() != null) {
+            segment.set("summary", values.derived(
+                    Set.copyOf(e.summary().tools()), e.summary().text()));
+        }
+    }
+
     private void startModelCall(Instant at, JournalEvent.ModelCallStarted e) {
         ObjectNode call = startOperation(at, e.callId(), "model_call", e.causedBy())
                 .put("provider", e.provider())
@@ -200,8 +247,22 @@ final class RunRecordWriter {
                 ? started.outputSchemaJson()
                 : changedTo.outputSchemaJson();
         ObjectNode request = call.putObject("request")
-                .put("messageCount", e.messageCount())
+                .put("messageCount", e.summarising() == null
+                        ? firstMessage + e.messageCount()
+                        : e.messageCount())
                 .put("maxOutputTokens", maxOutputTokens);
+        if (e.summaryTools() != null) {
+            summaryTools.put(e.callId(), Set.copyOf(e.summaryTools()));
+        }
+        if (e.summarising() != null) {
+            summarising.put(e.callId(), e.summarising());
+            call.put("purpose", "summary");
+            call.putArray("attempts");
+            return;
+        }
+        if (firstMessage > 0) {
+            request.put("firstMessage", firstMessage);
+        }
         if (e.earlierMessageCount() != null) {
             request.put(EARLIER_MESSAGES, e.earlierMessageCount());
         }
@@ -251,14 +312,20 @@ final class RunRecordWriter {
             attempt.put("provider", fallback.toProvider()).put("model", fallback.toModel());
         }
         ChatRequest changed = e.changedRequest();
-        if (changed != null) {
-            attempt.set("changedRequest", conversations.write(changed));
+        JournalEvent.Summarising summary = summarising.get(e.callId());
+        if (summary != null) {
+            attempt.set("changedRequest", conversations.writeDerived(
+                    changed == null ? summary.request() : changed, Set.copyOf(summary.tools())));
+        } else if (changed != null) {
+            attempt.set("changedRequest", conversations.write(
+                    changed, summaryTools.get(e.callId())));
         } else if (changedTo != null) {
             // The run resumed with a changed agent, so the record's instructions weren't sent.
             JsonNode request = operation(e.callId()).path("request");
             int count = request.path("messageCount").asInt();
             ObjectNode sent = conversations.write(
-                    changedTo.instructions(), changedTo.tools(), messages.subList(0, count));
+                    changedTo.instructions(), changedTo.tools(),
+                    messages.subList(firstMessage, count));
             if (request.has(EARLIER_MESSAGES)) {
                 sent.set(EARLIER_MESSAGES, request.get(EARLIER_MESSAGES));
             }
@@ -309,6 +376,15 @@ final class RunRecordWriter {
                 .put("stopReason", ConversationWriter.lowerCase(e.response().stopReason()));
         call.set("usage", usage(e.response().usage()));
         usage = usage.plus(e.response().usage());
+        JournalEvent.Summarising summary = summarising.get(e.callId());
+        if (summary != null) {
+            // Its reasoning isn't used, and could repeat what has to be redacted.
+            String text = e.response().message().text();
+            resultTools.summary(text, summary.tools());
+            summaries.put(e.callId(),
+                    new Message(Message.Role.ASSISTANT, List.of(new Part.Text(text))));
+            return;
+        }
         messages.add(e.response().message());
     }
 

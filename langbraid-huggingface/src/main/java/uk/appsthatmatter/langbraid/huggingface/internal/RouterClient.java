@@ -55,7 +55,7 @@ public final class RouterClient {
                 if (response.statusCode() != 200) {
                     throw httpError(response, body);
                 }
-                return new ResponseReader(settings.model(), request.messages().size())
+                return new ResponseReader(settings.model(), ResponseReader.callNumber(request))
                         .read(body, onDelta);
             }
         } catch (InterruptedException e) {

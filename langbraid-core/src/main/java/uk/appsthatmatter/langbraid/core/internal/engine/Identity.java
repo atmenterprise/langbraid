@@ -13,7 +13,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
  */
 public record Identity(String user, String tenant) {
 
-    static Identity of(JournalEvent.RunStarted started) {
+    static Identity of(JournalEvent.RunOrigin started) {
         return new Identity(started.user(), started.tenant());
     }
 

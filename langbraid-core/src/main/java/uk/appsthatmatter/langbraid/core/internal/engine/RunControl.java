@@ -196,6 +196,11 @@ final class RunControl implements AutoCloseable {
         return shortest;
     }
 
+    /** How many requests were sent, including by the runs below this one. */
+    int modelCalls() {
+        return modelCalls.get();
+    }
+
     /** Includes usage by the runs below this one. */
     Usage usage() {
         return used.get();

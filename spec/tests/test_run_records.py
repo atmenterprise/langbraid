@@ -48,6 +48,15 @@ class RunRecordCausesTest(unittest.TestCase):
         self.assertEqual(1, len(causes), causes)
         self.assertRegex(causes[0], r"The run reached its context limit: used \d+ of 250\.")
 
+    def test_a_summarised_conversation(self) -> None:
+        self.assertEqual(
+            [
+                "The conversation came close to its context budget, so older messages were"
+                " replaced by a summary: 'Order 7 was shipped.'."
+            ],
+            self.causes("summarised-conversation"),
+        )
+
     def test_a_failed_tool(self) -> None:
         self.assertEqual(
             ["Tool send failed: 'send failed: mail server refused the connection'."],

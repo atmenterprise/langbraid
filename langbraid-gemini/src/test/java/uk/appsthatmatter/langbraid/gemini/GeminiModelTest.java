@@ -13,8 +13,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -137,6 +139,40 @@ class GeminiModelTest {
             assertEquals("{\"x\":1}", toolCalls.get(1).argumentsJson());
             assertTrue(toolCalls.get(0).providerData().json().contains("\"id\":\"call_1_0\""));
         }
+    }
+
+    /** After a summary a conversation is shorter, but still has calls that were named before. */
+    @Test
+    void namesNoToolCallLikeAnEarlierOne() throws Exception {
+        String call = chunk("{\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":["
+                + "{\"functionCall\":{\"name\":\"a\",\"args\":{}}}]},\"finishReason\":\"STOP\"}]}");
+        try (HttpCassette server = HttpCassette.always(200, SSE, call)) {
+            ChatResponse response = model(server, GeminiModel.builder("m"))
+                    .chat(afterACall("call_3_0"), d -> { });
+            assertEquals("call_4_0", response.message().toolCalls().getFirst().id());
+        }
+    }
+
+    @Test
+    void saysSoIfACallOfThisTurnHasNoSignature() throws Exception {
+        for (String name : List.of("gemini-3-pro-preview", "gemini-2.5-flash")) {
+            try (HttpCassette server = HttpCassette.always(200, SSE, DONE)) {
+                model(server, GeminiModel.builder(name)).chat(afterACall("x"), d -> { });
+                JsonNode part = server.requests().getFirst().at("/contents/1/parts/0");
+                assertEquals(name.startsWith("gemini-3") ? Base64.getEncoder().encodeToString(
+                        "skip_thought_signature_validator".getBytes(StandardCharsets.US_ASCII))
+                        : "", part.path("thoughtSignature").asText());
+            }
+        }
+    }
+
+    private static ChatRequest afterACall(String id) {
+        return new ChatRequest("", List.of(Message.user("Hi"),
+                new Message(Message.Role.ASSISTANT,
+                        List.of(new Part.ToolCall(id, "a", "{}", null))),
+                new Message(Message.Role.TOOL,
+                        List.of(new Part.ToolResult(id, "a", "ok", false)))),
+                List.of(), null, 100);
     }
 
     @Test

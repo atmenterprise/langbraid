@@ -31,7 +31,7 @@ public final class GeminiCall {
             return InterruptibleStream.run(
                     () -> client.models.generateContentStream(
                             settings.model(), body.contents(), body.config()),
-                    new ResponseReader(settings.model(), request.messages().size()), onDelta);
+                    new ResponseReader(settings.model(), ResponseReader.callNumber(request)), onDelta);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ModelException("Interrupted while waiting for Gemini", false, e);
@@ -83,7 +83,7 @@ public final class GeminiCall {
 
     private static Body body(Settings settings, ChatRequest request) throws ModelException {
         try {
-            return new Body(RequestBody.contents(request), RequestBody.config(settings, request));
+            return new Body(RequestBody.contents(settings, request), RequestBody.config(settings, request));
         } catch (IllegalArgumentException e) {
             throw new ModelException("Cannot send this request to Gemini: " + e.getMessage(),
                     false, e);

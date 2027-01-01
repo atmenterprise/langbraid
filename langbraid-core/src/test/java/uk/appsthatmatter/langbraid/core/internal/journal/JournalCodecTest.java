@@ -26,6 +26,7 @@ import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.model.ToolAddition;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
@@ -57,6 +58,13 @@ class JournalCodecTest {
                         "ana", "acme", "c", "q"),
                 new JournalEvent.MessageAdded(results),
                 new JournalEvent.ModelCallStarted("r/1", List.of("r/0"), "test", "m", 1, 4),
+                new JournalEvent.SegmentStarted(JournalEvent.SegmentReason.CONTEXT,
+                        new JournalEvent.RunOrigin("a", "p", "p/1", "ana", "acme", "c", "q"),
+                        "sha256:0", new JournalEvent.Summary("It went well", List.of("search")),
+                        List.of(input, answer, results), 0, 0, 7, List.of("r/0"), 8, 5, usage,
+                        new JournalEvent.RunCost("USD", new BigDecimal("0.5")),
+                        List.of(new JournalEvent.SavedResult("q", "search", CONTENT)),
+                        List.of(new TraceRef("trace", "span")), 1.5),
                 new JournalEvent.ContextAssembled("r/1", 30, true, 40L,
                         List.of(new JournalEvent.ContextSection("instructions", 30)),
                         List.of(new JournalEvent.ShortenedResult(
@@ -155,6 +163,15 @@ class JournalCodecTest {
         assertEquals("{\"callId\":\"r/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"m\","
                 + "\"messageCount\":1}", stored.dataJson());
         assertEquals(call, JournalCodec.decode(stored));
+    }
+
+    @Test
+    void readsBackACallThatSummarises() {
+        JournalEvent call = new JournalEvent.ModelCallStarted("r/1", List.of(), "test", "m", 0,
+                null, List.of("search"), new JournalEvent.Summarising(new ChatRequest("Summarise",
+                        List.of(Message.user("{}")), List.of(), null, 9), List.of("search"), 3,
+                        800, 50, 1.25, 1000));
+        assertEquals(call, JournalCodec.decode(JournalCodec.encode(0, Instant.EPOCH, call)));
     }
 
     @Test

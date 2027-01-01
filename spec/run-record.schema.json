@@ -149,6 +149,48 @@
         "context": {
           "$ref": "#/$defs/context",
           "description": "What the next model call would have sent, if the run reached its context limit."
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "startedAt",
+              "reason",
+              "firstMessage",
+              "messageCount"
+            ],
+            "properties": {
+              "startedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it started: context if the conversation came close to its budget, or agent_changed if the run resumed with a changed agent. New reasons may be added."
+              },
+              "firstMessage": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Index in the conversation of the segment's first message."
+              },
+              "messageCount": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many messages it started with. They repeat what was kept from before, without reasoning."
+              },
+              "earlierMessageCount": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many messages of earlier turns are still sent before the segment's own. Absent if there are none, or if the segment's messages include them."
+              },
+              "summary": {
+                "$ref": "#/$defs/captured",
+                "description": "What replaced the older part of the conversation. The segment's first message starts with it."
+              }
+            }
+          },
+          "description": "Present if the model was sent a new conversation during the run, oldest first. From then on, calls sent only the messages from firstMessage on."
         }
       },
       "allOf": [
@@ -494,6 +536,10 @@
               "model": {
                 "type": "string"
               },
+              "purpose": {
+                "type": "string",
+                "description": "summary if the call summarised the conversation instead of continuing it. Its attempts have the changedRequest that was sent, and no other call sent its responseMessage as it is. Absent for other calls."
+              },
               "status": {
                 "enum": [
                   "running",
@@ -512,7 +558,12 @@
                   "messageCount": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation. If the run continues from an earlier turn, those of the earlier turns came first. An attempt with a changedRequest sent that instead."
+                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation. If the run continues from an earlier turn, those of the earlier turns came first. If there is a firstMessage, the messages before that were left out. An attempt with a changedRequest sent that instead."
+                  },
+                  "firstMessage": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The call left out the messages before this index, because a new segment had started. Absent if it sent all from the start."
                   },
                   "earlierMessageCount": {
                     "type": "integer",
@@ -566,7 +617,7 @@
                     },
                     "changedRequest": {
                       "$ref": "#/$defs/conversation",
-                      "description": "What was sent, if the application changed the request for this attempt."
+                      "description": "What was sent, if the application changed the request for this attempt, or if the call summarised the conversation."
                     },
                     "provider": {
                       "type": "string",
