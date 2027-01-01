@@ -25,11 +25,15 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
+import uk.appsthatmatter.langbraid.core.compaction.Compactor;
+import uk.appsthatmatter.langbraid.core.content.InMemoryContentStore;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
@@ -38,8 +42,12 @@ import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.skill.Skill;
+import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 
 /**
@@ -88,6 +96,73 @@ class RunRecordCasesTest {
                 text("never")))
                 .limits(Limits.defaults().withMaxModelCalls(2)).build();
         write("reached-limit", agent.runRecord(agent.run("Look up orders").run()));
+    }
+
+    @Test
+    void reachedContextLimit() {
+        Tool verbose = Tools.of("lookup", "Look up an order", Order.class, ToolEffect.READ_ONLY,
+                (order, context) -> "x".repeat(30_000));
+        ScriptedModel model = ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "lookup", "{\"id\":\"7\"}"))
+                        .withUsage(new Usage(130, 5)), text("never"));
+        Agent<String> agent = Agent.builder("orders").model(model).tools(verbose).store(store)
+                .contentStore(new InMemoryContentStore())
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(250)).build();
+        write("context-limit", agent.runRecord(agent.run("Look up order 7").run()));
+    }
+
+    @Test
+    void summarisedConversation() {
+        Tool verbose = Tools.of("lookup", "Look up an order", Order.class, ToolEffect.READ_ONLY,
+                (order, context) -> "Order " + order.id() + " was shipped. " + "x".repeat(4200));
+        ScriptedModel model = ScriptedModel.of(
+                toolCalls(toolCall("1", "lookup", "{\"id\":\"7\"}")),
+                toolCalls(toolCall("2", "lookup", "{\"id\":\"8\"}")),
+                text("Order 7 was shipped."),
+                text("Orders 7 and 8 were shipped."));
+        Agent<String> agent = Agent.builder("orders").model(model).tools(verbose).store(store)
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(2400))
+                .compactor(Compactor.summarising()).build();
+        RunResult<String> result = agent.run("Where are orders 7 and 8?");
+        assertInstanceOf(RunResult.Completed.class, result);
+        write("summarised-conversation", agent.runRecord(result.run()));
+    }
+
+    @Test
+    void loadedSkill() {
+        ScriptedModel model = ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "load_skill", "{\"name\":\"shipping\"}")),
+                toolCalls(toolCall("2", "send", "{\"id\":\"7\"}")),
+                text("Order 7 is on its way."));
+        Skills skills = Skills.of(Skill.of("shipping", "Use to send orders", "Send it once.")
+                .withTools(send()));
+        for (boolean additions : List.of(true, false)) {
+            Agent<String> agent = Agent.builder("orders").store(store).skills(skills)
+                    .model(additions ? model : model.withCapabilities(
+                            ModelInfo.Capability.TOOLS)).build();
+            RunResult<String> result = agent.run("Send order 7");
+            assertInstanceOf(RunResult.Completed.class, result);
+            write(additions ? "loaded-skill" : "loaded-skill-in-a-new-segment",
+                    agent.runRecord(result.run()));
+        }
+    }
+
+    @Test
+    void chosenTools() {
+        ScriptedReply lookup = toolCalls(toolCall("2", "lookup", "{\"id\":\"7\"}"));
+        Tool lookupTool = Tools.of("lookup", "Look up an order", Order.class,
+                ToolEffect.READ_ONLY, (order, context) -> "Order " + order.id() + " is packed");
+        Agent<String> searching = Agent.builder("orders").store(store)
+                .model(ScriptedModel.byTurn(
+                        toolCalls(toolCall("1", "search_tools", "{\"query\":\"look up order\"}")),
+                        lookup, text("Order 7 is packed.")))
+                .tools(lookupTool, send()).toolSelector(ToolSelector.search(1)).build();
+        write("found-tools", searching.runRecord(searching.run("Where is order 7?").run()));
+        Agent<String> choosing = Agent.builder("orders").store(store)
+                .model(ScriptedModel.byTurn(lookup, text("Order 7 is packed.")))
+                .tools(lookupTool, send()).toolSelector(selection ->
+                        selection.messages().size() == 1 ? List.of("lookup") : List.of()).build();
+        write("chosen-tools", choosing.runRecord(choosing.run("Where is order 7?").run()));
     }
 
     @Test
@@ -262,6 +337,24 @@ class RunRecordCasesTest {
         @Override
         public List<JournalEntry> read(RunId id) {
             return inner.read(id);
+        }
+
+        @Override
+        public boolean exists(RunId id) {
+            return inner.exists(id);
+        }
+
+        @Override
+        public List<JournalEntry> readFromLast(RunId id, String type) {
+            return inner.readFromLast(id, type);
+        }
+
+        @Override
+        public synchronized void delete(RunId id) {
+            if (dead) {
+                throw new Killed();
+            }
+            inner.delete(id);
         }
     }
 }

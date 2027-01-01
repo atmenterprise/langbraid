@@ -38,6 +38,7 @@ import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
@@ -59,6 +60,7 @@ public final class GraphRun<S extends Record> {
     private final Map<String, List<Decision>> childDecisions;
     private final boolean allowChangedAgent;
     private final AtomicInteger stepCount;
+    private final BranchSlots branchSlots;
 
     private GraphRun(
             GraphDefinition<S> graph,
@@ -72,16 +74,17 @@ public final class GraphRun<S extends Record> {
         this.childDecisions = new ConcurrentHashMap<>(childDecisions);
         this.allowChangedAgent = allowChangedAgent;
         this.stepCount = new AtomicInteger(steps.size());
+        this.branchSlots = new BranchSlots(graph.maxParallelBranches());
     }
 
     /** Runs the graph on the current thread. */
     public static <S extends Record> RunResult<S> start(
-            GraphDefinition<S> graph, S input, RunId id, Consumer<RunEvent> onEvent,
-            Cancellation cancellation) {
+            GraphDefinition<S> graph, S input, RunId id, Identity identity,
+            Consumer<RunEvent> onEvent, Cancellation cancellation) {
         Objects.requireNonNull(input, "input");
         try (RunControl control = RunControl.root(graph.limits(), Prices.none(), cancellation)) {
-            RunScope run = RunScope.root(id == null ? RunId.random() : id, graph.name(), control,
-                    graph.store(),
+            RunScope run = RunScope.root(id == null ? RunId.random() : id, graph.name(), identity,
+                    control, graph.store(),
                     new EventSink(onEvent), graph.observer());
             GraphRun<S> graphRun = new GraphRun<>(graph, run, Map.of(), Map.of(), false);
             return graphRun.execute(List.of(), () -> graphRun.begin(input));
@@ -131,11 +134,12 @@ public final class GraphRun<S extends Record> {
         }
         Map<String, List<Decision>> forChildren =
                 checkDecisions(graph, graph.store(), history, decisions);
+        checkContent(graph, graph.store(), history);
         try (RunControl control = RunControl.resumed(graph.limits(), Prices.none(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(id, history.size(), history.lastCallNumber(),
-                    graph.name(), control, graph.store(), new EventSink(onEvent),
-                    graph.observer());
+                    graph.name(), Identity.of(history.started()), control, graph.store(),
+                    new EventSink(onEvent), graph.observer());
             GraphRun<S> graphRun = new GraphRun<>(
                     graph, run, history.steps(), forChildren, allowChangedAgent);
             return graphRun.execute(history.traces(),
@@ -186,7 +190,7 @@ public final class GraphRun<S extends Record> {
         try (RunControl control = caller.run().control().childResumed(graph.limits(),
                 Prices.none(), history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.nestedResumed(id, history.size(), history.lastCallNumber(),
-                    graph.name(), control, caller);
+                    graph.name(), Identity.of(history.started()), control, caller);
             GraphRun<S> graphRun = new GraphRun<>(
                     graph, run, history.steps(), forChildren, allowChangedAgent);
             return graphRun.execute(history.traces(),
@@ -200,9 +204,28 @@ public final class GraphRun<S extends Record> {
         checkDecisions(graph, store, GraphHistory.read(store, id), decisions);
     }
 
+    /** Checks what the unfinished agents of a nested graph run saved. */
+    static void checkNestedContent(GraphDefinition<?> graph, RunStore store, RunId id) {
+        if (store.exists(id)) {
+            checkContent(graph, store, GraphHistory.read(store, id));
+        }
+    }
+
+    private static void checkContent(
+            GraphDefinition<?> graph, RunStore store, GraphHistory history) {
+        if (history.finished() != null) {
+            return;
+        }
+        for (StepState step : history.steps().values()) {
+            if (step.finished() == null && step.childRunId() != null
+                    && graph.nodes().get(step.node()) instanceof GraphNode.AgentCall<?, ?> call) {
+                AgentRun.checkNestedContent(call.agent(), store, new RunId(step.childRunId()));
+            }
+        }
+    }
+
     /** The calls a paused graph run waits for, including those of the runs it started. */
-    static List<PendingDecision> pendingIn(RunStore store, RunId id) {
-        GraphHistory history = GraphHistory.read(store, id);
+    static List<PendingDecision> pendingIn(RunStore store, GraphHistory history) {
         return history.isPaused() ? pending(store, history) : List.of();
     }
 
@@ -322,21 +345,20 @@ public final class GraphRun<S extends Record> {
 
     private S begin(S input) {
         CallScope caller = run.caller();
-        run.journal().append(new JournalEvent.GraphStarted(
+        run.journal().append(run.opening(new JournalEvent.GraphStarted(
                 graph.name(),
                 graph.fingerprint(),
                 caller == null ? null : caller.runId().value(),
                 caller == null ? null : caller.callId(),
-                Json.write(input)));
-        recordTrace();
+                Json.write(input),
+                run.user(),
+                run.tenant())));
         run.events().runStarted(graph.name(), false);
         return input;
     }
 
     private S reopen(GraphHistory history, String fingerprint, List<Decision> decisions) {
-        run.journal().append(new JournalEvent.RunResumed(fingerprint, null));
-        recordTrace();
-        run.events().runStarted(graph.name(), true);
+        List<JournalEvent> opening = run.opening(new JournalEvent.RunResumed(fingerprint, null));
         Map<String, StepState> byCallId = new HashMap<>();
         steps.values().forEach(step -> byCallId.put(step.callId(), step));
         for (Decision decision : decisions) {
@@ -348,17 +370,12 @@ public final class GraphRun<S extends Record> {
             JournalEvent.DecisionMade made = new JournalEvent.DecisionMade(decision.callId(),
                     decision.outcome(), decision.decidedBy(), decision.reason(),
                     decision.argumentsJson());
-            run.journal().append(made);
+            opening.add(made);
             step.decided(made);
         }
+        run.journal().append(opening);
+        run.events().runStarted(graph.name(), true);
         return graph.readState(history.started().stateJson());
-    }
-
-    private void recordTrace() {
-        TraceRef trace = run.observation().trace();
-        if (trace != null) {
-            run.journal().append(new JournalEvent.TraceRecorded(trace.traceId(), trace.spanId()));
-        }
     }
 
     /**
@@ -474,6 +491,10 @@ public final class GraphRun<S extends Record> {
                 case GraphNode.Parallel<S> parallel -> runBranches(path, parallel, step, state);
             };
             return visit;
+        } catch (OutcomeUnknownException e) {
+            // Only from a side-effect step: as if the run had stopped while it was running.
+            failure = e;
+            return waitFor(step, PendingDecision.Reason.OUTCOME_UNKNOWN);
         } catch (RuntimeException | Error | InterruptedException e) {
             failure = e;
             throw e;
@@ -496,6 +517,10 @@ public final class GraphRun<S extends Record> {
         } catch (Exception e) {
             // An interrupted step usually throws, which is not a failure of the step.
             run.control().checkStopped();
+            if (e instanceof OutcomeUnknownException unknown
+                    && node.effect() == ToolEffect.SIDE_EFFECT) {
+                throw unknown;
+            }
             throw stepFailed(call.callId(), node.name(), e);
         }
     }
@@ -505,7 +530,7 @@ public final class GraphRun<S extends Record> {
         String child = step.childRunId();
         RunResult<O> result;
         try {
-            result = child != null && !run.journal().store().read(new RunId(child)).isEmpty()
+            result = child != null && run.journal().store().exists(new RunId(child))
                     ? AgentRun.resumeNested(node.agent(), new RunId(child),
                             childDecisions.getOrDefault(child, List.of()), allowChangedAgent, call)
                     : AgentRun.startNested(node.agent(), node.input().apply(state), call);
@@ -548,9 +573,14 @@ public final class GraphRun<S extends Record> {
     private Visit<S> runBranches(
             String path, GraphNode.Parallel<S> node, StepState step, S state)
             throws InterruptedException {
+        // Only branches have a path with a slash in it.
+        boolean inBranch = path.contains("/");
+        if (inBranch) {
+            branchSlots.leave();
+        }
         List<FutureTask<Flow<S>>> tasks = new ArrayList<>();
         for (String branch : node.branches()) {
-            FutureTask<Flow<S>> task = new FutureTask<>(() -> runFlow(
+            FutureTask<Flow<S>> task = new FutureTask<>(() -> runBranch(
                     path + "/" + branch, branch, state, List.of(step.callId())));
             Thread.ofVirtual().name("langbraid-branch-" + branch).start(task);
             tasks.add(task);
@@ -559,19 +589,25 @@ public final class GraphRun<S extends Record> {
         List<String> ends = new ArrayList<>();
         List<PendingDecision> pending = new ArrayList<>();
         RuntimeException failure = null;
-        for (int i = 0; i < tasks.size(); i++) {
-            try {
-                switch (await(tasks.get(i))) {
-                    case Flow.Ended<S> ended -> {
-                        results.put(node.branches().get(i), ended.state());
-                        ends.addAll(ended.lastSteps());
+        try {
+            for (int i = 0; i < tasks.size(); i++) {
+                try {
+                    switch (await(tasks.get(i))) {
+                        case Flow.Ended<S> ended -> {
+                            results.put(node.branches().get(i), ended.state());
+                            ends.addAll(ended.lastSteps());
+                        }
+                        case Flow.Waiting<S> waiting -> pending.addAll(waiting.pending());
                     }
-                    case Flow.Waiting<S> waiting -> pending.addAll(waiting.pending());
+                } catch (RuntimeException e) {
+                    run.control().checkStopped();
+                    // Let the other branches finish, so that the journal has their results.
+                    failure = failure == null ? e : failure;
                 }
-            } catch (RuntimeException e) {
-                run.control().checkStopped();
-                // Let the other branches finish, so that the journal has their results.
-                failure = failure == null ? e : failure;
+            }
+        } finally {
+            if (inBranch) {
+                branchSlots.enterAgain();
             }
         }
         if (failure != null) {
@@ -588,6 +624,19 @@ public final class GraphRun<S extends Record> {
             throw stepFailed(step.callId(), node.name(), e);
         }
         return finishStep(step, node, joined, ends);
+    }
+
+    private Flow<S> runBranch(String path, String branch, S state, List<String> causes)
+            throws InterruptedException {
+        Interruptible.run(run.cancellation(), () -> {
+            branchSlots.enter();
+            return null;
+        });
+        try {
+            return runFlow(path, branch, state, causes);
+        } finally {
+            branchSlots.leave();
+        }
     }
 
     private Flow<S> await(FutureTask<Flow<S>> task) throws InterruptedException {

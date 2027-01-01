@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.content.ContentStoreException;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
@@ -21,4 +22,11 @@ interface NestedRunTool extends Tool {
      * @throws IllegalArgumentException if a decision doesn't match a pending call
      */
     void checkDecisions(RunStore store, RunId run, List<Decision> decisions);
+
+    /**
+     * Checks what the tool's run and the runs below it saved, before the calling run resumes.
+     *
+     * @throws ContentStoreException if something is missing or has changed
+     */
+    void checkContent(RunStore store, RunId run);
 }

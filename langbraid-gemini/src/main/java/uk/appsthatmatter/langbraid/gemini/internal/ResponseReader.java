@@ -13,6 +13,7 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.run.Usage;
@@ -30,16 +31,33 @@ final class ResponseReader {
             "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT");
 
     private final String model;
-    private final int messageCount;
+    private final int callNumber;
     private final List<ObjectNode> parts = new ArrayList<>();
     private JsonNode last;
     private String finishReason = "";
     private int calls;
 
-    /** @param messageCount the number of messages in the request, used to name tool calls */
-    ResponseReader(String model, int messageCount) {
+    /**
+     * The number of messages in the request, or the next one that no tool call in it was named
+     * with. A conversation gets shorter when a summary replaces the older part of it.
+     */
+    static int callNumber(ChatRequest request) {
+        int number = request.messages().size();
+        while (isUsed(request, "call_" + number + "_")) {
+            number++;
+        }
+        return number;
+    }
+
+    private static boolean isUsed(ChatRequest request, String prefix) {
+        return request.messages().stream().flatMap(message -> message.toolCalls().stream())
+                .anyMatch(call -> call.id().startsWith(prefix));
+    }
+
+    /** @param callNumber what {@link #callNumber} returns, used to name tool calls */
+    ResponseReader(String model, int callNumber) {
         this.model = model;
-        this.messageCount = messageCount;
+        this.callNumber = callNumber;
     }
 
     void accept(JsonNode chunk, Consumer<ChatDelta> onDelta) {
@@ -71,7 +89,7 @@ final class ResponseReader {
             ObjectNode call = (ObjectNode) part.get("functionCall");
             if (call.path("id").asText("").isEmpty()) {
                 // Same every time, so that recorded requests can be replayed.
-                call.put("id", "call_" + messageCount + "_" + calls);
+                call.put("id", "call_" + callNumber + "_" + calls);
             }
             calls++;
             parts.add(part);
@@ -144,12 +162,16 @@ final class ResponseReader {
         return last.path("promptFeedback").path("blockReason").asText("");
     }
 
-    /** Output includes thinking, which Gemini counts separately. */
+    /**
+     * Output includes thinking, which Gemini counts separately. The prompt count already
+     * includes cached tokens.
+     */
     private static Usage usage(JsonNode usage) {
         return new Usage(
                 usage.path("promptTokenCount").asLong()
                         + usage.path("toolUsePromptTokenCount").asLong(),
                 usage.path("candidatesTokenCount").asLong()
-                        + usage.path("thoughtsTokenCount").asLong());
+                        + usage.path("thoughtsTokenCount").asLong(),
+                usage.path("cachedContentTokenCount").asLong(), 0);
     }
 }

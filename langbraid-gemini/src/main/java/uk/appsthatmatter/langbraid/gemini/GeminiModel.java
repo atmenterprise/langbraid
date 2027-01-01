@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.gemini;
 
 import com.google.genai.Client;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
@@ -40,10 +41,12 @@ public final class GeminiModel implements ChatModel {
 
     private final Client client;
     private final Settings settings;
+    private final Long contextWindow;
 
-    private GeminiModel(Client client, Settings settings) {
+    private GeminiModel(Client client, Settings settings, Long contextWindow) {
         this.client = client;
         this.settings = settings;
+        this.contextWindow = contextWindow;
     }
 
     public static Builder builder(String model) {
@@ -53,13 +56,25 @@ public final class GeminiModel implements ChatModel {
     @Override
     public ModelInfo info() {
         return new ModelInfo(PROVIDER, settings.model(),
-                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT));
+                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT),
+                contextWindow);
     }
 
     @Override
     public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
             throws ModelException {
         return GeminiCall.run(client, settings, request, onDelta);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Vertex AI counts every request. The Gemini Developer API counts only messages, so there
+     * the count is empty for a request with instructions, tools or an output schema.
+     */
+    @Override
+    public OptionalLong countTokens(ChatRequest request) throws ModelException {
+        return GeminiCall.countTokens(client, settings, request);
     }
 
     /** Configures a {@link GeminiModel}. */
@@ -70,6 +85,7 @@ public final class GeminiModel implements ChatModel {
         private boolean thoughts = true;
         private ThinkingLevel thinkingLevel;
         private Double temperature;
+        private Long contextWindow;
 
         private Builder(String model) {
             this.model = Objects.requireNonNull(model, "model");
@@ -105,10 +121,23 @@ public final class GeminiModel implements ChatModel {
             return this;
         }
 
+        /**
+         * The model's context window in tokens, reported by {@link ModelInfo#contextWindow()}.
+         * Unset by default, which means unknown.
+         */
+        public Builder contextWindow(long tokens) {
+            if (tokens < 1) {
+                throw new IllegalArgumentException("contextWindow must be positive");
+            }
+            contextWindow = tokens;
+            return this;
+        }
+
         public GeminiModel build() {
             Client configured = client == null ? new Client() : client;
             return new GeminiModel(configured, new Settings(model, thoughts,
-                    thinkingLevel == null ? null : thinkingLevel.name(), temperature));
+                    thinkingLevel == null ? null : thinkingLevel.name(), temperature),
+                    contextWindow);
         }
     }
 }

@@ -8,10 +8,12 @@ decisions and reads run records. It doesn't run agents itself.
 
 from .aio import AsyncClient, AsyncStream
 from .client import FINISHED, Client, Stream
-from .errors import Conflict, Forbidden, LangbraidError, NotFound, Unauthenticated
+from .errors import (
+    Conflict, ConversationBusy, Forbidden, LangbraidError, NotFound, Unauthenticated,
+)
 from .sse import Event, Texts, parse
 
 __all__ = [
-    "AsyncClient", "AsyncStream", "Client", "Conflict", "Event", "FINISHED", "Forbidden",
-    "LangbraidError", "NotFound", "Stream", "Texts", "Unauthenticated", "parse",
+    "AsyncClient", "AsyncStream", "Client", "Conflict", "ConversationBusy", "Event",
+    "FINISHED", "Forbidden", "LangbraidError", "NotFound", "Stream", "Texts", "Unauthenticated", "parse",
 ]

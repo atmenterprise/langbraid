@@ -44,8 +44,29 @@ public final class RunTimeline {
         line("Run %s by %s: %s%s, %s%s", text(run, "id"), by,
                 text(run, "status"), duration(run), usage(run.path("usage")),
                 run.has("cost") ? ", " + cost(run.path("cost")) : "");
+        if (run.has("conversationId")) {
+            detail("turn of", "conversation " + text(run, "conversationId")
+                    + (run.has("previousRunId")
+                            ? ", after run " + text(run, "previousRunId") : ""));
+        }
         if (run.has("input")) {
             detail("input", value(run.path("input")));
+        }
+        for (JsonNode skill : run.path("skills")) {
+            if (!skill.has("loadedBy")) {
+                detail("skill", text(skill, "name") + ", loaded in an earlier turn");
+            }
+        }
+        for (JsonNode selection : run.path("toolSelections")) {
+            if (!selection.has("foundBy")) {
+                detail("chosen", "at +" + seconds(start, text(selection, "at")) + " tools "
+                        + names(selection));
+            }
+        }
+        for (JsonNode segment : run.path("segments")) {
+            detail("segment", "at +" + seconds(start, text(segment, "startedAt")) + " because of "
+                    + text(segment, "reason").replace('_', ' ')
+                    + (segment.has("summary") ? ": " + value(segment.path("summary")) : ""));
         }
     }
 
@@ -54,7 +75,8 @@ public final class RunTimeline {
         numbers.put(text(operation, "id"), number);
         String title = switch (text(operation, "type")) {
             case "model_call" -> "model " + text(operation, "provider")
-                    + "/" + text(operation, "model");
+                    + "/" + text(operation, "model")
+                    + (operation.has("purpose") ? " for a " + text(operation, "purpose") : "");
             case "tool_call" -> "tool " + text(operation, "tool");
             case "step" -> "step " + text(operation, "node");
             default -> text(operation, "type");
@@ -102,7 +124,26 @@ public final class RunTimeline {
     }
 
     private void writeModelCall(JsonNode call) {
-        detail("sent", call.path("request").path("messageCount").asInt() + " messages");
+        JsonNode request = call.path("request");
+        boolean summary = text(call, "purpose").equals("summary");
+        int first = request.path("firstMessage").asInt();
+        detail("sent", summary
+                ? "the older part of the conversation"
+                : request.path("messageCount").asInt() - first + " messages"
+                + (first > 0 ? " of a new segment" : "")
+                + (request.has("earlierMessageCount")
+                        ? ", after " + request.path("earlierMessageCount").asInt()
+                                + " from earlier turns"
+                        : ""));
+        for (JsonNode addition : record.path("conversation").path("toolAdditions")) {
+            if (!summary && addition.path("afterMessage").asInt()
+                    == request.path("messageCount").asInt()) {
+                List<String> added = new ArrayList<>();
+                addition.path("tools").forEach(tool -> added.add(text(tool, "name")));
+                detail("added", "tools " + String.join(", ", added));
+            }
+        }
+        writeContext(request.path("context"));
         int number = 0;
         for (JsonNode attempt : call.path("attempts")) {
             number++;
@@ -110,7 +151,7 @@ public final class RunTimeline {
                 detail("attempt " + number, "sent to fallback "
                         + text(attempt, "provider") + "/" + text(attempt, "model"));
             }
-            if (attempt.has("changedRequest")) {
+            if (attempt.has("changedRequest") && !summary) {
                 detail("attempt " + number, "an interceptor changed the request");
             }
             if (attempt.has("error")) {
@@ -128,7 +169,8 @@ public final class RunTimeline {
         if (call.has("cost")) {
             JsonNode cost = call.path("cost");
             detail("cost", cost(cost) + " at " + decimal(cost.path("inputPerMillionTokens"))
-                    + " in and " + decimal(cost.path("outputPerMillionTokens"))
+                    + " in" + cachePrices(cost)
+                    + " and " + decimal(cost.path("outputPerMillionTokens"))
                     + " out per million tokens");
         }
         JsonNode message = record.path("conversation").path("messages")
@@ -141,6 +183,24 @@ public final class RunTimeline {
                         text(part, "name") + " " + value(part.path("arguments")));
                 default -> { }
             }
+        }
+    }
+
+    private void writeContext(JsonNode context) {
+        if (context.isMissingNode()) {
+            return;
+        }
+        List<String> sections = new ArrayList<>();
+        context.path("sections").forEach(section ->
+                sections.add(text(section, "name") + " " + text(section, "tokens")));
+        detail("context", text(context, "tokens")
+                + (context.has("budget") ? " of " + text(context, "budget") : "") + " tokens, "
+                + (context.path("counted").asBoolean() ? "counted" : "estimated") + ": "
+                + String.join(", ", sections));
+        for (JsonNode result : context.path("shortened")) {
+            detail("shortened", text(result, "tool") + " from " + text(result, "size") + " to "
+                    + text(result, "sentSize") + " bytes"
+                    + (result.has("contentId") ? ", saved as " + text(result, "contentId") : ""));
         }
     }
 
@@ -163,9 +223,29 @@ public final class RunTimeline {
         if (call.has("result")) {
             detail("result", value(call.path("result")));
         }
+        for (JsonNode skill : record.path("run").path("skills")) {
+            if (text(skill, "loadedBy").equals(text(call, "id"))) {
+                detail("loaded", "skill " + text(skill, "name") + " "
+                        + text(skill, "contentHash"));
+            }
+        }
+        for (JsonNode selection : record.path("run").path("toolSelections")) {
+            if (text(selection, "foundBy").equals(text(call, "id"))) {
+                detail("found", "tools " + names(selection));
+            }
+        }
+        if (call.has("resultContent")) {
+            JsonNode content = call.path("resultContent");
+            detail("saved", text(content, "size") + " bytes as " + text(content, "id"));
+        }
         for (JsonNode source : call.path("sources")) {
             detail("source", text(source, "title") + " " + text(source, "uri"));
         }
+    }
+
+    private static String names(JsonNode selection) {
+        return String.join(", ", selection.path("tools").valueStream()
+                .map(JsonNode::asText).toList());
     }
 
     /** Says why a call waits, or waited, for a person. */
@@ -209,6 +289,7 @@ public final class RunTimeline {
         if (!limit.isMissingNode()) {
             line("Limit reached: %s, used %s of %s",
                     text(limit, "name"), text(limit, "used"), text(limit, "allowed"));
+            writeContext(run.path("context"));
         }
     }
 
@@ -244,7 +325,27 @@ public final class RunTimeline {
     }
 
     private static String usage(JsonNode usage) {
-        return text(usage, "inputTokens") + " tokens in, " + text(usage, "outputTokens") + " out";
+        List<String> cached = new ArrayList<>();
+        if (usage.has("cacheReadInputTokens")) {
+            cached.add(text(usage, "cacheReadInputTokens") + " read from cache");
+        }
+        if (usage.has("cacheWriteInputTokens")) {
+            cached.add(text(usage, "cacheWriteInputTokens") + " written to cache");
+        }
+        return text(usage, "inputTokens") + " tokens in"
+                + (cached.isEmpty() ? "" : " (" + String.join(", ", cached) + ")")
+                + ", " + text(usage, "outputTokens") + " out";
+    }
+
+    private static String cachePrices(JsonNode cost) {
+        String prices = "";
+        if (cost.has("cacheReadPerMillionTokens")) {
+            prices += ", " + decimal(cost.path("cacheReadPerMillionTokens")) + " cache read";
+        }
+        if (cost.has("cacheWritePerMillionTokens")) {
+            prices += ", " + decimal(cost.path("cacheWritePerMillionTokens")) + " cache write";
+        }
+        return prices;
     }
 
     /** Returns how long something took, or nothing if it hasn't ended. */

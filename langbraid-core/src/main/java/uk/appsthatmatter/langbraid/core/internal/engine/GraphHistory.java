@@ -29,8 +29,7 @@ final class GraphHistory {
     private long size;
     private int lastCallNumber;
     private int modelCalls;
-    private long inputTokens;
-    private long outputTokens;
+    private Usage usage = Usage.NONE;
     private long cost;
     private JournalEvent last;
 
@@ -46,6 +45,15 @@ final class GraphHistory {
         if (journal.isEmpty()) {
             throw new IllegalArgumentException("Unknown run " + id);
         }
+        return of(store, id, journal);
+    }
+
+    /**
+     * Reads a journal that is already loaded and not empty.
+     *
+     * @throws IllegalArgumentException if it is not a graph's
+     */
+    static GraphHistory of(RunStore store, RunId id, List<JournalEntry> journal) {
         GraphHistory history = new GraphHistory(id);
         for (JournalEntry entry : journal) {
             history.add(store, JournalCodec.decode(entry));
@@ -79,6 +87,9 @@ final class GraphHistory {
             case JournalEvent.StepFinished e -> byCallId.get(e.callId()).finished(e);
             case JournalEvent.DecisionRequested e -> byCallId.get(e.callId()).awaiting(e.reason());
             case JournalEvent.DecisionMade e -> byCallId.get(e.callId()).decided(e);
+            case JournalEvent.SkillLoaded e -> { }
+            case JournalEvent.ToolsAdded e -> { }
+            case JournalEvent.ToolsSelected e -> { }
             case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
             default -> {
                 // Pauses, failures and the end of the run need nothing more than the last event.
@@ -88,13 +99,13 @@ final class GraphHistory {
 
     /** Includes what the agents it called used, so that they share its limits. */
     private void addChild(RunStore store, RunId child) {
-        if (store.read(child).isEmpty()) {
+        List<JournalEntry> journal = JournalCodec.readLatestSegment(store, child);
+        if (journal.isEmpty()) {
             return;
         }
-        RunHistory history = RunHistory.read(store, child);
+        RunHistory history = RunHistory.of(store, child, journal);
         modelCalls += history.modelCalls();
-        inputTokens += history.usage().inputTokens();
-        outputTokens += history.usage().outputTokens();
+        usage = usage.plus(history.usage());
         cost += history.cost();
     }
 
@@ -136,7 +147,7 @@ final class GraphHistory {
     }
 
     Usage usage() {
-        return new Usage(inputTokens, outputTokens);
+        return usage;
     }
 
     /** Millionths of the prices' currency, including what the agents it called spent. */

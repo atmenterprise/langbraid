@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>uk.appsthatmatter.langbraid</groupId>
+    <artifactId>langbraid-compat-rolling</artifactId>
+    <version>0.1.2-SNAPSHOT</version>
+    <name>LangBraid rolling upgrade: ${module} with ${langbraid.version}</name>
+    <description>Compiles the classes that write and finish stored runs against one version of
+        LangBraid, from this checkout or a release, and runs them. run-rolling.sh passes what one
+        version wrote to the other; nothing here is published.</description>
+    <properties>
+        <langbraid.version>0.1.2-SNAPSHOT</langbraid.version>
+        <module>langbraid-test</module>
+        <!-- More tests, for one version only. -->
+        <only>src/both</only>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>uk.appsthatmatter.langbraid</groupId>
+                <artifactId>langbraid</artifactId>
+                <version>${langbraid.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+    <dependencies>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-test</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-server</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-postgres</artifactId></dependency>
+        <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>org.testcontainers</groupId><artifactId>testcontainers-postgresql</artifactId><scope>test</scope></dependency>
+    </dependencies>
+    <build>
+        <directory>../target/rolling/${langbraid.version}/${module}</directory>
+        <testSourceDirectory>../../${module}/src/test/java</testSourceDirectory>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>add-test-source</goal></goals>
+                        <configuration><sources><source>${only}</source></sources></configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <testIncludes>
+                        <testInclude>**/Stored*.java</testInclude>
+                        <testInclude>**/Spec.java</testInclude>
+                        <testInclude>**/Orders.java</testInclude>
+                        <testInclude>**/Http.java</testInclude>
+                    </testIncludes>
+                    <testExcludes>
+                        <!-- These only work with this version. -->
+                        <testExclude>**/StoredRunsFromV010Test.java</testExclude>
+                        <testExclude>**/server/StoredRunsFromV011Test.java</testExclude>
+                        <testExclude>**/postgres/StoredRunsFromV011Test.java</testExclude>
+                    </testExcludes>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.7.0</version>
+                <configuration>
+                    <workingDirectory>${project.basedir}/../../${module}</workingDirectory>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

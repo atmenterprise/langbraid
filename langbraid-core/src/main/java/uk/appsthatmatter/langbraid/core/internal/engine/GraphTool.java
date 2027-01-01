@@ -33,7 +33,7 @@ public record GraphTool<S extends Record>(GraphDefinition<S> graph, ToolSpec spe
         RunScope run = caller.run();
         String child = run.childRunOf(caller.callId());
         RunResult<S> result;
-        if (child != null && !run.journal().store().read(new RunId(child)).isEmpty()) {
+        if (child != null && run.journal().store().exists(new RunId(child))) {
             // An earlier segment started the graph, which may have paused or crashed since.
             result = GraphRun.resumeNested(graph, new RunId(child),
                     run.takeChildDecisions(child), run.allowsChangedAgent(), caller);
@@ -55,6 +55,11 @@ public record GraphTool<S extends Record>(GraphDefinition<S> graph, ToolSpec spe
     @Override
     public void checkDecisions(RunStore store, RunId run, List<Decision> decisions) {
         GraphRun.checkNestedDecisions(graph, store, run, decisions);
+    }
+
+    @Override
+    public void checkContent(RunStore store, RunId run) {
+        GraphRun.checkNestedContent(graph, store, run);
     }
 
     private ToolOutput stopped(String reason) {

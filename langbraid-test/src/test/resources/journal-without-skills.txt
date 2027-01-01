@@ -1,0 +1,12 @@
+run_started {"agentName":"worker","fingerprint":"sha256:5d89f95e9a54756b89838f0d4834e1cbafda361959d9bfe15d1d66b8a5ec6b74","parentRunId":null,"parentCallId":null,"instructions":"Help","tools":[{"name":"refund","description":"Does refund","inputSchemaJson":"{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"additionalProperties\":false}","effect":"SIDE_EFFECT"}],"outputSchemaJson":null,"maxOutputTokens":16000,"input":{"role":"USER","parts":[{"type":"text","text":"Go","providerData":null}]}}
+model_call_started {"callId":"RUN/1","causedBy":[],"provider":"test","model":"scripted","messageCount":1}
+model_attempt_started {"callId":"RUN/1","changedRequest":null}
+model_call_finished {"callId":"RUN/1","response":{"message":{"role":"ASSISTANT","parts":[{"type":"tool_call","id":"1","name":"refund","argumentsJson":"{\"id\":\"7\"}","providerData":null}]},"stopReason":"TOOL_CALLS","usage":{"inputTokens":10,"outputTokens":5},"model":"scripted"},"cost":null}
+tool_requested {"callId":"RUN/2","modelCallId":"RUN/1","call":{"type":"tool_call","id":"1","name":"refund","argumentsJson":"{\"id\":\"7\"}","providerData":null},"effect":"SIDE_EFFECT"}
+tool_started {"callId":"RUN/2","argumentsJson":"{\"id\":\"7\"}","idempotencyKey":"RUN/2"}
+tool_finished {"callId":"RUN/2","output":{"content":"refund ok","error":false,"sources":[]}}
+message_added {"message":{"role":"TOOL","parts":[{"type":"tool_result","callId":"1","toolName":"refund","content":"refund ok","error":false}]}}
+model_call_started {"callId":"RUN/3","causedBy":["RUN/2"],"provider":"test","model":"scripted","messageCount":3}
+model_attempt_started {"callId":"RUN/3","changedRequest":null}
+model_call_finished {"callId":"RUN/3","response":{"message":{"role":"ASSISTANT","parts":[{"type":"text","text":"Done","providerData":null}]},"stopReason":"COMPLETE","usage":{"inputTokens":10,"outputTokens":5},"model":"scripted"},"cost":null}
+run_finished {"status":"COMPLETED","outputJson":"\"Done\"","error":null,"limit":null,"usage":{"inputTokens":20,"outputTokens":10},"cost":null}

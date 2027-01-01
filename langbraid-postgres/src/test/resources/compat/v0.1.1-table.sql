@@ -1,0 +1,1 @@
+create table if not exists langbraid_compat.journal ( run_id text not null, sequence bigint not null, at timestamptz not null, format_version integer not null, type text not null, data text not null, primary key (run_id, sequence))

@@ -35,7 +35,7 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements N
 
     /** An agent is only as safe to repeat as its least safe tool. */
     static ToolEffect effectOf(AgentDefinition<?> agent) {
-        boolean readOnly = agent.toolProviders().isEmpty() && agent.tools().stream()
+        boolean readOnly = agent.toolProviders().isEmpty() && agent.allTools().stream()
                 .allMatch(tool -> tool.spec().effect() == ToolEffect.READ_ONLY);
         return readOnly ? ToolEffect.READ_ONLY : ToolEffect.SIDE_EFFECT;
     }
@@ -48,7 +48,7 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements N
         RunScope run = caller.run();
         String child = run.childRunOf(caller.callId());
         RunResult<T> result;
-        if (child != null && !run.journal().store().read(new RunId(child)).isEmpty()) {
+        if (child != null && run.journal().store().exists(new RunId(child))) {
             // An earlier segment started the agent, which may have paused or crashed since.
             result = AgentRun.resumeNested(agent, new RunId(child),
                     run.takeChildDecisions(child), run.allowsChangedAgent(), caller);
@@ -72,6 +72,11 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements N
     @Override
     public void checkDecisions(RunStore store, RunId run, List<Decision> decisions) {
         AgentRun.checkNestedDecisions(agent, store, run, decisions);
+    }
+
+    @Override
+    public void checkContent(RunStore store, RunId run) {
+        AgentRun.checkNestedContent(agent, store, run);
     }
 
     private ToolOutput stopped(String reason) {

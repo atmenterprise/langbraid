@@ -50,6 +50,10 @@ final class Http {
         return send(request(path).GET());
     }
 
+    Response delete(String path) {
+        return send(request(path).DELETE());
+    }
+
     Response post(String path, String body, String... headers) {
         HttpRequest.Builder request = request(path)
                 .header("Content-Type", "application/json")

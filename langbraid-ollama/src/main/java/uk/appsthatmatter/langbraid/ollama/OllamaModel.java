@@ -26,6 +26,10 @@ import uk.appsthatmatter.langbraid.ollama.internal.OllamaSettings;
  *
  * <p>It reports support for tools and structured output. Structured output uses Ollama's
  * {@code format} field, which makes the model's answer follow the JSON Schema.
+ *
+ * <p>Every request asks Ollama to load the model with {@link Builder#contextSize}, so that is
+ * the context window {@link #info()} reports, unless {@link Builder#contextWindow} is smaller.
+ * Ollama can't count tokens before a call, and doesn't say how many it read from its cache.
  */
 public final class OllamaModel implements ChatModel {
 
@@ -34,10 +38,12 @@ public final class OllamaModel implements ChatModel {
 
     private final OllamaClient client;
     private final String model;
+    private final long contextWindow;
 
-    private OllamaModel(OllamaClient client, String model) {
+    private OllamaModel(OllamaClient client, String model, long contextWindow) {
         this.client = client;
         this.model = model;
+        this.contextWindow = contextWindow;
     }
 
     public static Builder builder(String model) {
@@ -47,7 +53,8 @@ public final class OllamaModel implements ChatModel {
     @Override
     public ModelInfo info() {
         return new ModelInfo(PROVIDER, model,
-                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT));
+                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT),
+                contextWindow);
     }
 
     @Override
@@ -65,6 +72,7 @@ public final class OllamaModel implements ChatModel {
         private URI baseUrl = URI.create("http://localhost:11434");
         private HttpClient http;
         private int contextSize = DEFAULT_CONTEXT_SIZE;
+        private Long contextWindow;
         private Boolean thinking;
         private Double temperature;
         private Integer seed;
@@ -86,10 +94,25 @@ public final class OllamaModel implements ChatModel {
 
         /**
          * The context window in tokens. The default is 8,192. Ollama's own default is small
-         * enough to cut off an agent's conversation without warning.
+         * enough to cut off an agent's conversation without warning. It is sent with every
+         * request, as {@code num_ctx}.
          */
         public Builder contextSize(int value) {
             contextSize = value;
+            return this;
+        }
+
+        /**
+         * The most tokens the model itself supports, if you know it. Ollama loads no more than
+         * this, however large {@code contextSize} is, so the model reports the smaller of the
+         * two as its context window. It isn't sent to Ollama. Unset by default, which reports
+         * {@code contextSize}.
+         */
+        public Builder contextWindow(long tokens) {
+            if (tokens < 1) {
+                throw new IllegalArgumentException("contextWindow must be positive");
+            }
+            contextWindow = tokens;
             return this;
         }
 
@@ -120,7 +143,8 @@ public final class OllamaModel implements ChatModel {
             OllamaSettings settings =
                     new OllamaSettings(model, contextSize, thinking, temperature, seed);
             return new OllamaModel(new OllamaClient(
-                    http == null ? HttpClient.newHttpClient() : http, baseUrl, settings), model);
+                    http == null ? HttpClient.newHttpClient() : http, baseUrl, settings), model,
+                    contextWindow == null ? contextSize : Math.min(contextSize, contextWindow));
         }
     }
 }

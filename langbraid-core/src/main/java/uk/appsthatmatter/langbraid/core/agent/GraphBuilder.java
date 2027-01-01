@@ -36,6 +36,7 @@ public final class GraphBuilder<S extends Record> {
     private final Set<String> approvalRequired = new LinkedHashSet<>();
     private String start;
     private int maxSteps;
+    private int maxParallelBranches;
     private Limits limits = Limits.defaults();
     private RunObserver observer = RunObserver.NONE;
     private RunStore store;
@@ -127,6 +128,20 @@ public final class GraphBuilder<S extends Record> {
         return this;
     }
 
+    /**
+     * The most branches of parallel nodes that one run may run at once. Others wait for their
+     * turn, which counts towards the run's {@code maxDuration}. A branch that is waiting for
+     * branches of its own doesn't count. There is no limit by default, and changing it doesn't
+     * stop earlier runs from resuming.
+     */
+    public GraphBuilder<S> maxParallelBranches(int value) {
+        if (value < 1) {
+            throw new IllegalArgumentException("maxParallelBranches must be positive");
+        }
+        maxParallelBranches = value;
+        return this;
+    }
+
     /** Limits for the whole run, including the agents it runs. */
     public GraphBuilder<S> limits(Limits value) {
         limits = Objects.requireNonNull(value, "limits");
@@ -160,6 +175,7 @@ public final class GraphBuilder<S extends Record> {
                 exits,
                 approvalRequired,
                 maxSteps,
+                maxParallelBranches,
                 limits,
                 observer,
                 store == null ? new InMemoryRunStore() : store));

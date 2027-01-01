@@ -4,13 +4,16 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>uk.appsthatmatter.langbraid</groupId>
-    <artifactId>langbraid-compat-0.1.0</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-    <name>LangBraid 0.1.0 compatibility</name>
-    <description>Compiles the examples of the 0.1.0 release, and runs its test suite, against the
-        current libraries. run-v0.1.0.sh takes them from the 0.1.0 tag; nothing here is
+    <artifactId>langbraid-compat</artifactId>
+    <version>0.1.2-SNAPSHOT</version>
+    <name>LangBraid ${release} compatibility: ${module}</name>
+    <description>Compiles the code of one module of an earlier release, either its examples or its
+        tests, against the current libraries, and runs the tests. run-release.sh takes the code
+        from the release's tag and builds this project once for each module; nothing here is
         published.</description>
     <properties>
+        <release>0.1.1</release>
+        <module>langbraid-test</module>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
@@ -19,7 +22,7 @@
             <dependency>
                 <groupId>uk.appsthatmatter.langbraid</groupId>
                 <artifactId>langbraid</artifactId>
-                <version>0.1.0-SNAPSHOT</version>
+                <version>0.1.2-SNAPSHOT</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -35,29 +38,49 @@
         <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-huggingface</artifactId></dependency>
         <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-postgres</artifactId></dependency>
         <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-otel</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-otel-setup</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-mcp</artifactId></dependency>
+        <dependency><groupId>uk.appsthatmatter.langbraid</groupId><artifactId>langbraid-server</artifactId></dependency>
         <dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId></dependency>
         <dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-exporter-otlp</artifactId></dependency>
         <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>
         <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
         <dependency><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>com.tngtech.archunit</groupId><artifactId>archunit</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-params</artifactId><scope>test</scope></dependency>
         <dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-sdk-testing</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>org.testcontainers</groupId><artifactId>testcontainers-postgresql</artifactId><scope>test</scope></dependency>
     </dependencies>
     <build>
-        <sourceDirectory>target/v0.1.0/examples/src/main/java</sourceDirectory>
-        <testSourceDirectory>target/v0.1.0/langbraid-test/src/test/java</testSourceDirectory>
+        <directory>target/v${release}/${module}/target</directory>
+        <sourceDirectory>target/v${release}/${module}/src/main/java</sourceDirectory>
+        <testSourceDirectory>target/v${release}/${module}/src/test/java</testSourceDirectory>
+        <testResources>
+            <testResource><directory>target/v${release}/${module}/src/test/resources</directory></testResource>
+        </testResources>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <testExcludes>
+                        <!-- It creates journal events, which are not public API and have new
+                             fields. Stored journals are checked as data, in the usual build. -->
+                        <testExclude>**/core/internal/journal/JournalCodecTest.java</testExclude>
+                    </testExcludes>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.7.0</version>
                 <configuration>
-                    <excludes>
-                        <!-- 0.1.0 refused to make an agent that needs approval a tool. Since
-                             v0.2.0 it can be one, and its run pauses its caller's. -->
-                        <exclude>ApprovalTest#checksApprovalSettings</exclude>
-                    </excludes>
+                    <!-- The tests read the schemas, recordings and programs of their own release. -->
+                    <workingDirectory>${project.basedir}/target/v${release}/${module}</workingDirectory>
+                    <!-- Tests of behaviour that was changed on purpose, with the reasons. -->
+                    <excludesFile>${project.basedir}/changed-since-v${release}.txt</excludesFile>
                 </configuration>
             </plugin>
         </plugins>

@@ -133,7 +133,7 @@ class ClaudeModelTest {
                     parts.stream().map(ResponseText::of).toList());
             assertInstanceOf(Part.Opaque.class, parts.get(1));
             assertEquals(List.of(), response.message().toolCalls());
-            assertEquals(new Usage(25, 27), response.usage());
+            assertEquals(new Usage(25, 27, 3, 0), response.usage());
 
             model.chat(request(Message.user("Hi"), response.message(), Message.user("More")),
                     delta -> { });
@@ -149,7 +149,7 @@ class ClaudeModelTest {
             ChatResponse response =
                     model(server, "claude-opus-5-5").chat(request(Message.user("Hi")), d -> { });
             assertEquals(StopReason.REFUSED, response.stopReason());
-            assertEquals(new Usage(17, 20), response.usage());
+            assertEquals(new Usage(17, 20, 5, 2), response.usage());
         }
     }
 

@@ -32,6 +32,11 @@ public final class Models {
         };
     }
 
+    /** The model from the command line, or the scripted one, which needs no provider, if none is. */
+    public static ChatModel fromArgsOr(String[] args, ChatModel scripted) {
+        return args.length == 0 ? scripted : fromArgs(args);
+    }
+
     public static ClaudeModel claude(String model) {
         return ClaudeModel.builder(model).build();
     }

@@ -4,6 +4,7 @@
 package uk.appsthatmatter.langbraid.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static uk.appsthatmatter.langbraid.test.ScriptedReply.text;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
+import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
@@ -62,12 +64,16 @@ class StoredRunsFromV010Test {
 
         RunResult.AwaitingDecision<String> waiting = paused(filer.resume(run));
         PendingDecision pending = waiting.pending().getFirst();
-        RunResult<String> done = filer.resume(run, List.of(pending.approve("ana")));
+        RunResult<String> done = filer.resume(run, List.of(pending.approve("ana")),
+                RunOptions.defaults().withUser("ana").withTenant("acme"));
 
         assertEquals("Filed", assertInstanceOf(RunResult.Completed.class, done).output());
         assertEquals(List.of("7"), saved);
         JsonNode save = null;
-        for (JsonNode operation : Spec.record(filer, run).path("operations")) {
+        JsonNode record = Spec.record(filer, run);
+        assertFalse(record.path("run").has("user"), "0.1.0 didn't know who the run was for");
+        assertFalse(record.path("run").has("tenant"));
+        for (JsonNode operation : record.path("operations")) {
             if (operation.path("tool").asText().equals("save")) {
                 save = operation;
             }

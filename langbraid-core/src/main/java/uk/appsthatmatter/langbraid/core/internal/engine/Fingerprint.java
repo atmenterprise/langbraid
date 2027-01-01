@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.skill.Skill;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Identifies an agent's instructions, tools and output, to detect changes between runs. */
@@ -19,6 +20,31 @@ final class Fingerprint {
 
     static String of(String instructions, List<ToolSpec> tools, String outputSchemaJson) {
         return of(Arrays.asList(instructions, tools, outputSchemaJson));
+    }
+
+    /**
+     * Identifies an agent. Without skills the result is the same as before there were any.
+     *
+     * @param skills the agent's skills, whose content it can learn during a run
+     */
+    static String of(String instructions, List<ToolSpec> tools, String outputSchemaJson,
+            List<Skill> skills) {
+        return skills.isEmpty()
+                ? of(instructions, tools, outputSchemaJson)
+                : of(Arrays.asList(instructions, tools, outputSchemaJson,
+                        skills.stream().map(Skill::contentHash).toList()));
+    }
+
+    /**
+     * Identifies an agent with a tool selector.
+     *
+     * @param tools the tools that are always offered
+     * @param selectable the others, because a run can use any of them
+     */
+    static String of(String instructions, List<ToolSpec> tools, String outputSchemaJson,
+            List<Skill> skills, List<ToolSpec> selectable) {
+        return of(Arrays.asList(instructions, tools, outputSchemaJson,
+                skills.stream().map(Skill::contentHash).toList(), selectable));
     }
 
     /** Identifies anything that can be written as JSON. */

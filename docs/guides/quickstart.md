@@ -20,7 +20,7 @@ Import the BOM, then add the core and one provider module without versions:
         <dependency>
             <groupId>uk.appsthatmatter.langbraid</groupId>
             <artifactId>langbraid-bom</artifactId>
-            <version>0.1.0</version>
+            <version>0.1.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -39,7 +39,7 @@ Import the BOM, then add the core and one provider module without versions:
 </dependencies>
 ```
 
-Until 0.1.0 is on Maven Central, run `mvn install -DskipTests` in a clone of this repository and use `0.1.0-SNAPSHOT`.
+To try the version in development, run `mvn install -DskipTests` in a clone of this repository and use `0.1.2-SNAPSHOT`.
 
 ## 2. Write the agent
 
@@ -100,4 +100,5 @@ Replace `ollama` with `claude`, `openai`, `gemini` or `huggingface`, optionally 
 
 - [Providers](providers.md): settings and features of each model provider
 - [Streaming](streaming.md): every event, and cancelling a run
+- [Conversations](conversations.md): remember what was said before
 - The [README](../../README.md#approval-pause-and-resume): typed answers, approvals and resuming after a crash

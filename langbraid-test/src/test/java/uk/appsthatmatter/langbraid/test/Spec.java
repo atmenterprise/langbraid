@@ -12,6 +12,7 @@ import com.networknt.schema.SpecificationVersion;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.List;
 import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -20,19 +21,22 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
 final class Spec {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final List<String> RELEASES = List.of("v0.1.0", "v0.1.1");
 
     private Spec() {}
 
     /**
-     * Returns the parsed JSON if it matches {@code spec/<name>.schema.json}, and the schema
-     * that LangBraid 0.1.0 published, if it had one, so that readers written for 0.1.0 can
+     * Returns the parsed JSON if it matches {@code spec/<name>.schema.json}, and the schemas that
+     * earlier releases published, if they had one, so that readers written for those releases can
      * still read it.
      */
     static JsonNode check(String name, String json) {
         JsonNode value = validate(Path.of("..", "spec", name + ".schema.json"), json);
-        Path old = Path.of("..", "spec", "compat", "v0.1.0", name + ".schema.json");
-        if (old.toFile().exists()) {
-            validate(old, json);
+        for (String release : RELEASES) {
+            Path old = Path.of("..", "spec", "compat", release, name + ".schema.json");
+            if (old.toFile().exists()) {
+                validate(old, json);
+            }
         }
         return value;
     }

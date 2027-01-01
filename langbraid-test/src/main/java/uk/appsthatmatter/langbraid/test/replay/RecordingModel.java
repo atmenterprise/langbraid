@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
@@ -30,6 +31,7 @@ public final class RecordingModel implements ChatModel {
 
     private final ChatModel model;
     private final List<ModelJson.Call> calls = new ArrayList<>();
+    private final List<ModelJson.Count> counts = new ArrayList<>();
 
     public RecordingModel(ChatModel model) {
         this.model = model;
@@ -58,13 +60,27 @@ public final class RecordingModel implements ChatModel {
         }
     }
 
+    @Override
+    public OptionalLong countTokens(ChatRequest request) throws ModelException {
+        OptionalLong count = model.countTokens(request);
+        if (count.isPresent()) {
+            add(new ModelJson.Count(request, count.getAsLong()));
+        }
+        return count;
+    }
+
     /** Writes every call so far to the file. */
     public synchronized void save(Path file) throws IOException {
         Files.createDirectories(file.toAbsolutePath().getParent());
-        ModelJson.MAPPER.writeValue(file.toFile(), new ModelJson.Recording(model.info(), calls));
+        ModelJson.MAPPER.writeValue(
+                file.toFile(), new ModelJson.Recording(model.info(), calls, counts));
     }
 
     private synchronized void add(ModelJson.Call call) {
         calls.add(call);
+    }
+
+    private synchronized void add(ModelJson.Count count) {
+        counts.add(count);
     }
 }

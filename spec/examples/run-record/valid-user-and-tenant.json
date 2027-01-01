@@ -1,0 +1,85 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "run-7",
+    "user": "ana",
+    "tenant": "acme",
+    "agent": {
+      "name": "researcher",
+      "fingerprint": "sha256:7c21"
+    },
+    "status": "completed",
+    "startedAt": "2026-12-14T10:00:00Z",
+    "endedAt": "2026-12-14T10:00:04Z",
+    "output": {
+      "state": "recorded",
+      "value": "Order 7 was delivered."
+    },
+    "usage": {
+      "inputTokens": 12,
+      "outputTokens": 3
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": "Answer briefly."
+    },
+    "tools": [],
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Where is my order?"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Order 7 was delivered."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "run-7/1",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-14T10:00:00Z",
+      "endedAt": "2026-12-14T10:00:04Z",
+      "provider": "example",
+      "model": "example-model",
+      "request": {
+        "messageCount": 1,
+        "maxOutputTokens": 4096
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-14T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-14T10:00:04Z"
+        }
+      ],
+      "responseMessage": 1,
+      "stopReason": "complete",
+      "usage": {
+        "inputTokens": 12,
+        "outputTokens": 3
+      }
+    }
+  ]
+}

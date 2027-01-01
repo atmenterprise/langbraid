@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
@@ -30,7 +31,7 @@ final class ResponseReader {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final String model;
-    private final int messageCount;
+    private final int callNumber;
     private final StringBuilder text = new StringBuilder();
     private final StringBuilder reasoning = new StringBuilder();
     /** Tool calls by their index in the response, as their arguments arrive in pieces. */
@@ -45,10 +46,27 @@ final class ResponseReader {
         final StringBuilder arguments = new StringBuilder();
     }
 
-    /** @param messageCount the number of messages in the request, used to name tool calls */
-    ResponseReader(String model, int messageCount) {
+    /**
+     * The number of messages in the request, or the next one that no tool call in it was named
+     * with. A conversation gets shorter when a summary replaces the older part of it.
+     */
+    static int callNumber(ChatRequest request) {
+        int number = request.messages().size();
+        while (isUsed(request, "call_" + number + "_")) {
+            number++;
+        }
+        return number;
+    }
+
+    private static boolean isUsed(ChatRequest request, String prefix) {
+        return request.messages().stream().flatMap(message -> message.toolCalls().stream())
+                .anyMatch(call -> call.id().startsWith(prefix));
+    }
+
+    /** @param callNumber what {@link #callNumber} returns, used to name tool calls */
+    ResponseReader(String model, int callNumber) {
         this.model = model;
-        this.messageCount = messageCount;
+        this.callNumber = callNumber;
     }
 
     ChatResponse read(InputStream body, Consumer<ChatDelta> onDelta)
@@ -95,8 +113,7 @@ final class ResponseReader {
         }
         JsonNode counts = chunk.path("usage");
         if (counts.isObject()) {
-            usage = new Usage(counts.path("prompt_tokens").asLong(),
-                    counts.path("completion_tokens").asLong());
+            usage = usage(counts);
         }
         for (JsonNode choice : chunk.path("choices")) {
             JsonNode delta = choice.path("delta");
@@ -125,6 +142,14 @@ final class ResponseReader {
         }
     }
 
+    /** Prompt tokens include the cached ones, which not every provider reports. */
+    private static Usage usage(JsonNode counts) {
+        long input = counts.path("prompt_tokens").asLong();
+        long cached = counts.path("prompt_tokens_details").path("cached_tokens").asLong();
+        return new Usage(input, counts.path("completion_tokens").asLong(),
+                Math.min(cached, input), 0);
+    }
+
     private ChatResponse response() throws ModelException {
         if (finishReason == null) {
             throw new ModelException("Hugging Face's response ended early", true, null);
@@ -150,7 +175,7 @@ final class ResponseReader {
      * conversation and the same every time, so that recorded requests can be replayed.
      */
     private String callId(Call call, int index) {
-        return call.id.isEmpty() ? "call_" + messageCount + "_" + index : call.id;
+        return call.id.isEmpty() ? "call_" + callNumber + "_" + index : call.id;
     }
 
     /** Some providers say "stop" even when the model asks for tools. */

@@ -43,6 +43,34 @@ class RunRecordCausesTest(unittest.TestCase):
             self.causes("reached-limit"),
         )
 
+    def test_a_reached_context_limit(self) -> None:
+        causes = self.causes("context-limit")
+        self.assertEqual(1, len(causes), causes)
+        self.assertRegex(causes[0], r"The run reached its context limit: used \d+ of 250\.")
+
+    def test_a_summarised_conversation(self) -> None:
+        self.assertEqual(
+            [
+                "The conversation came close to its context budget, so older messages were"
+                " replaced by a summary: 'Order 7 was shipped.'."
+            ],
+            self.causes("summarised-conversation"),
+        )
+
+    def test_a_loaded_skill(self) -> None:
+        self.assertEqual([], self.causes("loaded-skill"))
+        self.assertEqual(
+            [
+                "The model only accepts tools at the start of a conversation, so the run went on"
+                " without its earlier reasoning when tools were added."
+            ],
+            self.causes("loaded-skill-in-a-new-segment"),
+        )
+
+    def test_chosen_tools(self) -> None:
+        self.assertEqual([], self.causes("found-tools"))
+        self.assertEqual([], self.causes("chosen-tools"))
+
     def test_a_failed_tool(self) -> None:
         self.assertEqual(
             ["Tool send failed: 'send failed: mail server refused the connection'."],

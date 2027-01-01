@@ -2,3 +2,7 @@
 target/
 /examples/mcp-tools/go/bin/
 __pycache__/
+
+# Private: kept on disk, never published.
+/docs/design/
+/docs/presentation/

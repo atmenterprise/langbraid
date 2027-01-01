@@ -9,7 +9,9 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from langbraid import AsyncClient, Client, Conflict, LangbraidError, NotFound
+from langbraid import (
+    AsyncClient, Client, Conflict, ConversationBusy, LangbraidError, NotFound,
+)
 
 STREAMS = pathlib.Path(__file__).resolve().parents[3] / "spec" / "streams"
 RUN = "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
@@ -22,6 +24,7 @@ REST = (
 class FakeServer(BaseHTTPRequestHandler):
     seen = []
     keys = []
+    bodies = []
     fail_starts = 0
 
     def log_message(self, *args):
@@ -46,6 +49,16 @@ class FakeServer(BaseHTTPRequestHandler):
                 self.wfile.write(REST.encode())
             self.wfile.flush()
             self.close_connection = True
+        elif self.path == "/v1/conversations/chat-1":
+            self._json(200, {"id": "chat-1", "turns": []})
+        else:
+            self._json(404, {"error": "not_found", "message": "Not found"})
+
+    def do_DELETE(self):
+        FakeServer.seen.append((self.path, None, self.headers.get("Authorization")))
+        if self.path == "/v1/conversations/chat-1":
+            self.send_response(204)
+            self.end_headers()
         else:
             self._json(404, {"error": "not_found", "message": "Not found"})
 
@@ -54,6 +67,11 @@ class FakeServer(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length) or b"{}")
         if self.path == "/v1/runs":
             FakeServer.keys.append(self.headers.get("Idempotency-Key"))
+            FakeServer.bodies.append(body)
+            if body.get("conversation") == "busy":
+                self._json(409, {"error": "conversation_busy", "message": "not finished",
+                                 "runId": RUN, "status": "awaiting_decision", "paused": True})
+                return
             if FakeServer.fail_starts > 0:
                 FakeServer.fail_starts -= 1
                 self.close_connection = True
@@ -89,6 +107,7 @@ class ClientTest(unittest.TestCase):
     def setUp(self):
         FakeServer.seen.clear()
         FakeServer.keys.clear()
+        FakeServer.bodies.clear()
 
     def test_reconnects_after_the_last_complete_event(self):
         stream = Client(self.url, token="t").events(RUN)
@@ -113,6 +132,39 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(RUN, run["id"])
         self.assertEqual(2, len(FakeServer.keys))
         self.assertEqual(FakeServer.keys[0], FakeServer.keys[1])
+
+    def test_sends_a_conversation_only_when_asked(self):
+        client = Client(self.url)
+
+        client.start("support", "Hello")
+        client.start("support", "Hello", conversation="chat-1")
+
+        self.assertEqual([{"target": "support", "input": "Hello"},
+                          {"target": "support", "input": "Hello", "conversation": "chat-1"}],
+                         FakeServer.bodies)
+
+    def test_reads_and_deletes_conversations(self):
+        client = Client(self.url, token="t")
+
+        self.assertEqual([], client.conversation("chat-1")["turns"])
+        self.assertIsNone(client.delete_conversation("chat-1"))
+        with self.assertRaises(NotFound):
+            client.conversation("a/b")
+        with self.assertRaises(NotFound):
+            client.delete_conversation("other")
+
+        self.assertEqual(["/v1/conversations/chat-1", "/v1/conversations/chat-1",
+                          "/v1/conversations/a%2Fb", "/v1/conversations/other"],
+                         [path for path, _, _ in FakeServer.seen])
+
+    def test_says_which_run_holds_a_conversation_up(self):
+        with self.assertRaises(Conflict) as raised:
+            Client(self.url).start("support", "Hello", conversation="busy")
+        self.assertIsInstance(raised.exception, ConversationBusy)
+        self.assertEqual(RUN, raised.exception.run_id)
+        self.assertEqual("awaiting_decision", raised.exception.run_status)
+        self.assertTrue(raised.exception.paused)
+        self.assertEqual(409, raised.exception.status)
 
     def test_turns_errors_into_exceptions(self):
         client = Client(self.url)

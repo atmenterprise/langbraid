@@ -3,6 +3,8 @@
 
 package uk.appsthatmatter.langbraid.server.internal;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 /** A request the server refuses, with the HTTP status and error code to answer with. */
 public final class ApiException extends RuntimeException {
 
@@ -10,11 +12,18 @@ public final class ApiException extends RuntimeException {
 
     private final int status;
     private final String code;
+    private final ObjectNode details;
 
     public ApiException(int status, String code, String message) {
+        this(status, code, message, ServerJson.object());
+    }
+
+    /** @param details more fields of the answer */
+    public ApiException(int status, String code, String message, ObjectNode details) {
         super(message);
         this.status = status;
         this.code = code;
+        this.details = details;
     }
 
     public static ApiException notFound() {
@@ -39,5 +48,9 @@ public final class ApiException extends RuntimeException {
 
     public String code() {
         return code;
+    }
+
+    public ObjectNode details() {
+        return details;
     }
 }

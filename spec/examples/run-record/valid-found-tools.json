@@ -1,0 +1,300 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "run-found-tools",
+    "agent": {
+      "name": "orders",
+      "fingerprint": "sha256:c50b3bfa2c93737a224285faee2771148606327c316cce1e70a23d7245bab5aa"
+    },
+    "status": "completed",
+    "startedAt": "2026-12-28T10:00:00Z",
+    "toolSelections": [
+      {
+        "at": "2026-12-28T10:00:00Z",
+        "foundBy": "run-found-tools/2",
+        "tools": [
+          "lookup"
+        ]
+      }
+    ],
+    "endedAt": "2026-12-28T10:00:00Z",
+    "output": {
+      "state": "recorded",
+      "value": "Order 7 is packed."
+    },
+    "usage": {
+      "inputTokens": 30,
+      "outputTokens": 15
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": ""
+    },
+    "tools": [
+      {
+        "name": "search_tools",
+        "description": "Finds tools that you have but that are not listed, and skills. Search before you say that you can't do something. Give a few words for what the tool should do and with what. Tools that are found can be called from your next message on.",
+        "effect": "read_only",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Where is order 7?"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "1",
+            "name": "search_tools",
+            "arguments": {
+              "state": "recorded",
+              "value": {
+                "query": "look up order"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "type": "tool_result",
+            "toolCallId": "1",
+            "isError": false,
+            "content": {
+              "state": "recorded",
+              "value": "Tools, available from your next message on: lookup"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "2",
+            "name": "lookup",
+            "arguments": {
+              "state": "recorded",
+              "value": {
+                "id": "7"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "type": "tool_result",
+            "toolCallId": "2",
+            "isError": false,
+            "content": {
+              "state": "recorded",
+              "value": "Order 7 is packed"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Order 7 is packed."
+            }
+          }
+        ]
+      }
+    ],
+    "toolAdditions": [
+      {
+        "afterMessage": 3,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look up an order",
+            "effect": "read_only",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "run-found-tools/1",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "provider": "test",
+      "model": "scripted",
+      "request": {
+        "messageCount": 1,
+        "maxOutputTokens": 16000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-28T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-28T10:00:00Z"
+        }
+      ],
+      "endedAt": "2026-12-28T10:00:00Z",
+      "responseMessage": 1,
+      "stopReason": "tool_calls",
+      "usage": {
+        "inputTokens": 10,
+        "outputTokens": 5
+      }
+    },
+    {
+      "id": "run-found-tools/2",
+      "type": "tool_call",
+      "causedBy": [
+        "run-found-tools/1"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "toolCallId": "1",
+      "tool": "search_tools",
+      "effect": "read_only",
+      "arguments": {
+        "state": "recorded",
+        "value": {
+          "query": "look up order"
+        }
+      },
+      "idempotencyKey": "run-found-tools/2",
+      "endedAt": "2026-12-28T10:00:00Z",
+      "result": {
+        "state": "recorded",
+        "value": "Tools, available from your next message on: lookup"
+      }
+    },
+    {
+      "id": "run-found-tools/3",
+      "type": "model_call",
+      "causedBy": [
+        "run-found-tools/2"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "provider": "test",
+      "model": "scripted",
+      "request": {
+        "messageCount": 3,
+        "maxOutputTokens": 16000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-28T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-28T10:00:00Z"
+        }
+      ],
+      "endedAt": "2026-12-28T10:00:00Z",
+      "responseMessage": 3,
+      "stopReason": "tool_calls",
+      "usage": {
+        "inputTokens": 10,
+        "outputTokens": 5
+      }
+    },
+    {
+      "id": "run-found-tools/4",
+      "type": "tool_call",
+      "causedBy": [
+        "run-found-tools/3"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "toolCallId": "2",
+      "tool": "lookup",
+      "effect": "read_only",
+      "arguments": {
+        "state": "recorded",
+        "value": {
+          "id": "7"
+        }
+      },
+      "idempotencyKey": "run-found-tools/4",
+      "endedAt": "2026-12-28T10:00:00Z",
+      "result": {
+        "state": "recorded",
+        "value": "Order 7 is packed"
+      }
+    },
+    {
+      "id": "run-found-tools/5",
+      "type": "model_call",
+      "causedBy": [
+        "run-found-tools/4"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-28T10:00:00Z",
+      "provider": "test",
+      "model": "scripted",
+      "request": {
+        "messageCount": 5,
+        "maxOutputTokens": 16000
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-28T10:00:00Z",
+          "outcome": "succeeded",
+          "endedAt": "2026-12-28T10:00:00Z"
+        }
+      ],
+      "endedAt": "2026-12-28T10:00:00Z",
+      "responseMessage": 5,
+      "stopReason": "complete",
+      "usage": {
+        "inputTokens": 10,
+        "outputTokens": 5
+      }
+    }
+  ]
+}

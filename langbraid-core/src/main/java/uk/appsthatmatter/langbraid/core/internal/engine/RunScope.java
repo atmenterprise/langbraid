@@ -3,15 +3,18 @@
 
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -21,6 +24,7 @@ final class RunScope implements RunContext {
 
     private final RunId id;
     private final String agentName;
+    private final Identity identity;
     private final CallScope caller;
     private final RunControl control;
     private final RunJournal journal;
@@ -32,10 +36,14 @@ final class RunScope implements RunContext {
     private Map<String, String> childRuns = Map.of();
     private final Map<String, List<Decision>> childDecisions = new ConcurrentHashMap<>();
     private boolean allowChangedAgent;
+    private SavedResults results;
+    private LoadedSkills skills = new LoadedSkills(null);
+    private final ChosenTools chosenTools = new ChosenTools();
 
     private RunScope(
             RunId id,
             String agentName,
+            Identity identity,
             CallScope caller,
             RunControl control,
             RunJournal journal,
@@ -44,6 +52,7 @@ final class RunScope implements RunContext {
             int callsSoFar) {
         this.id = id;
         this.agentName = agentName;
+        this.identity = identity;
         this.caller = caller;
         this.control = control;
         this.journal = journal;
@@ -53,10 +62,10 @@ final class RunScope implements RunContext {
     }
 
     static RunScope root(
-            RunId id, String agentName, RunControl control, RunStore store, EventSink sink,
-            RunObserver observer) {
-        return new RunScope(id, agentName, null, control, new RunJournal(store, id, 0), sink,
-                observer, 0);
+            RunId id, String agentName, Identity identity, RunControl control, RunStore store,
+            EventSink sink, RunObserver observer) {
+        return new RunScope(id, agentName, identity, null, control,
+                new RunJournal(store, id, 0), sink, observer, 0);
     }
 
     /** Continues a run from where its journal ends. */
@@ -64,7 +73,7 @@ final class RunScope implements RunContext {
             RunHistory history, String agentName, RunControl control, RunStore store,
             EventSink sink, RunObserver observer) {
         return resumed(history.id(), history.size(), history.lastCallNumber(), agentName,
-                control, store, sink, observer);
+                Identity.of(history.started()), control, store, sink, observer);
     }
 
     /**
@@ -72,38 +81,39 @@ final class RunScope implements RunContext {
      *
      * @param size how many entries the journal has
      * @param lastCallNumber the highest call number the journal uses
+     * @param identity who the run works for, from its journal
      */
     static RunScope resumed(
-            RunId id, long size, int lastCallNumber, String agentName, RunControl control,
-            RunStore store, EventSink sink, RunObserver observer) {
-        return new RunScope(id, agentName, null, control, new RunJournal(store, id, size), sink,
-                observer, lastCallNumber);
+            RunId id, long size, int lastCallNumber, String agentName, Identity identity,
+            RunControl control, RunStore store, EventSink sink, RunObserver observer) {
+        return new RunScope(id, agentName, identity, null, control,
+                new RunJournal(store, id, size), sink, observer, lastCallNumber);
     }
 
     /** Continues a run that a call of this one started, from where its journal ends. */
     static RunScope nestedResumed(
             RunHistory history, String agentName, RunControl control, CallScope caller) {
         return nestedResumed(history.id(), history.size(), history.lastCallNumber(), agentName,
-                control, caller);
+                Identity.of(history.started()), control, caller);
     }
 
     /** Continues a run that a call of this one started, from where its journal ends. */
     static RunScope nestedResumed(RunId id, long size, int lastCallNumber, String name,
-            RunControl control, CallScope caller) {
+            Identity identity, RunControl control, CallScope caller) {
         RunScope parent = caller.run();
-        return new RunScope(id, name, caller, control,
+        return new RunScope(id, name, identity, caller, control,
                 new RunJournal(parent.journal.store(), id, size), parent.events.sink(),
                 parent.observer, lastCallNumber);
     }
 
     /**
-     * A run started by a tool call. It shares the calling run's store, event stream and
-     * observer.
+     * A run started by a tool call. It shares the calling run's user, tenant, store, event
+     * stream and observer.
      */
     static RunScope nested(String agentName, RunControl control, CallScope caller) {
         RunScope parent = caller.run();
         RunId id = RunId.random();
-        return new RunScope(id, agentName, caller, control,
+        return new RunScope(id, agentName, parent.identity, caller, control,
                 new RunJournal(parent.journal.store(), id, 0), parent.events.sink(),
                 parent.observer, 0);
     }
@@ -121,6 +131,16 @@ final class RunScope implements RunContext {
     @Override
     public Cancellation cancellation() {
         return control.cancellation();
+    }
+
+    @Override
+    public String user() {
+        return identity.user();
+    }
+
+    @Override
+    public String tenant() {
+        return identity.tenant();
     }
 
     /** The tool call that started this run, or null. */
@@ -150,6 +170,40 @@ final class RunScope implements RunContext {
 
     void observe(RunObservation value) {
         observation = value;
+    }
+
+    /** The large tool results that an agent's run can read. A graph's run has none. */
+    SavedResults results() {
+        return results;
+    }
+
+    void keepResults(SavedResults value) {
+        results = value;
+    }
+
+    /** The skills that an agent's run has loaded. A graph's run has none. */
+    LoadedSkills skills() {
+        return skills;
+    }
+
+    void keepSkills(LoadedSkills value) {
+        skills = value;
+    }
+
+    /** The tools that an agent's run chose. A graph's run has none. */
+    ChosenTools chosenTools() {
+        return chosenTools;
+    }
+
+    /** What opens a segment: its first event, then its trace if it has one. More can be added. */
+    List<JournalEvent> opening(JournalEvent first) {
+        List<JournalEvent> events = new ArrayList<>();
+        events.add(first);
+        TraceRef trace = observation.trace();
+        if (trace != null) {
+            events.add(new JournalEvent.TraceRecorded(trace.traceId(), trace.spanId()));
+        }
+        return events;
     }
 
     /** Remembers a tool call's observation while it runs, so that a nested run can find it. */
@@ -197,6 +251,11 @@ final class RunScope implements RunContext {
 
     CallScope newCall() {
         return call(id + "/" + calls.incrementAndGet());
+    }
+
+    /** The highest call number used so far. */
+    int lastCallNumber() {
+        return calls.get();
     }
 
     /** A call that the journal already has. */

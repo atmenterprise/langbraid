@@ -72,15 +72,21 @@ class Client:
         return self._json("GET", "/v1/targets")
 
     def start(self, target: str, input: Any, idempotency_key: Optional[str] = None,
-              retries: int = 3) -> dict:
+              retries: int = 3, conversation: Optional[str] = None) -> dict:
         """Starts a run and returns it.
 
         A new idempotency key is made if none is given, and connection failures are retried
         with it, so a run is started once even if an answer is lost. Pass your own key to retry
         across processes.
+
+        :param conversation: makes the run the next turn of this conversation, or its first. You
+            choose the ID, such as ``str(uuid.uuid4())``. Only agents take part in conversations.
+        :raises ConversationBusy: if the conversation's latest turn hasn't finished
         """
         key = idempotency_key or str(uuid.uuid4())
         body = {"target": target, "input": input}
+        if conversation is not None:
+            body["conversation"] = conversation
         for attempt in range(retries + 1):
             try:
                 return self._json("POST", "/v1/runs", body, {"Idempotency-Key": key})
@@ -110,8 +116,22 @@ class Client:
         return self._json("POST", f"/v1/runs/{_quote(run_id)}/resume")
 
     def cancel(self, run_id: str) -> dict:
-        """Asks a running run to stop."""
+        """Asks a running run to stop, or gives up a conversation's turn that is paused or
+        interrupted."""
         return self._json("POST", f"/v1/runs/{_quote(run_id)}/cancel")
+
+    # Conversations
+
+    def conversation(self, conversation_id: str) -> dict:
+        """The conversation: its ``turns`` are runs, oldest first, each with its ``input``."""
+        return self._json("GET", f"/v1/conversations/{_quote(conversation_id)}")
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        """Deletes a conversation and its runs. If the server fails halfway, call it again.
+
+        :raises ConversationBusy: if the conversation's latest turn hasn't finished
+        """
+        self._text("DELETE", f"/v1/conversations/{_quote(conversation_id)}")
 
     # Decisions
 
@@ -130,7 +150,8 @@ class Client:
         return self.decide(run_id, [_decision(call_id, "approve", reason)])
 
     def reject(self, run_id: str, call_id: str, reason: Optional[str] = None) -> dict:
-        """Stops the call from running. The reason is sent to the model."""
+        """Stops the call from running. The reason is sent to the model: "Rejected" if you
+        give none."""
         return self.decide(run_id, [_decision(call_id, "reject", reason)])
 
     def replace_arguments(self, run_id: str, call_id: str, arguments: Any,
@@ -193,7 +214,8 @@ class Client:
             body = e.read().decode("utf-8", "replace")
             try:
                 error = json.loads(body)
-                raise error_for(e.code, error.get("error", ""), error.get("message", "")) from None
+                raise error_for(e.code, error.get("error", ""), error.get("message", ""),
+                                error) from None
             except ValueError:
                 raise LangbraidError(e.code, "http", body) from None
 

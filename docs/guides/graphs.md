@@ -98,7 +98,7 @@ Decisions about an agent's tool calls work as they do for the agent alone.
 | An agent | Its run continues, under the usual rules for its tools |
 | A parallel node | Its branches continue in the same way |
 
-Each step's start is saved before it runs. As with tools, LangBraid can't make an external effect happen exactly once, but it never silently repeats a `SIDE_EFFECT` step.
+Each step's start is saved before it runs. As with tools, LangBraid can't make an external effect happen exactly once, but it never silently repeats a `SIDE_EFFECT` step. A `SIDE_EFFECT` step that can't tell whether it took effect can throw `OutcomeUnknownException`. The run then waits with `OUTCOME_UNKNOWN` in the same way, without a crash.
 
 The graph's fingerprint covers its nodes, edges, routes' targets, approvals and state type. Resuming after any of them changed fails with `ChangedAgentException` unless you pass `RunOptions.defaults().allowingChangedAgent()`. Route functions themselves can't be compared, so change the graph's name if you change what a route does.
 

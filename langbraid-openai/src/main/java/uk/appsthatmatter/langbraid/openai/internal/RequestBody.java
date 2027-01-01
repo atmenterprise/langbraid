@@ -10,10 +10,13 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.openai.core.ObjectMappers;
 import com.openai.models.responses.ResponseCreateParams;
+import com.openai.models.responses.inputtokens.InputTokenCountParams;
+import java.util.List;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
@@ -26,9 +29,15 @@ final class RequestBody {
 
     private static final ObjectMapper JSON = ObjectMappers.jsonMapper();
 
+    private static final List<String> NOT_COUNTED =
+            List.of("store", "max_output_tokens", "temperature", "include");
+
     private RequestBody() {}
 
-    /** @throws IllegalArgumentException if the request contains JSON that cannot be read */
+    /**
+     * @throws IllegalArgumentException if the request contains JSON that cannot be read, or tools
+     *     added during the conversation that the settings don't allow
+     */
     static ResponseCreateParams params(Settings settings, ChatRequest request) {
         try {
             return ResponseCreateParams.builder()
@@ -39,7 +48,28 @@ final class RequestBody {
         }
     }
 
+    /**
+     * What {@link #params} would send, without the fields that token counting doesn't have.
+     *
+     * @throws IllegalArgumentException as {@link #params} does
+     */
+    static InputTokenCountParams countParams(Settings settings, ChatRequest request) {
+        ObjectNode body = json(settings, request);
+        body.remove(NOT_COUNTED);
+        try {
+            return InputTokenCountParams.builder()
+                    .body(JSON.treeToValue(body, InputTokenCountParams.Body.class))
+                    .build();
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException(e.getOriginalMessage(), e);
+        }
+    }
+
     static ObjectNode json(Settings settings, ChatRequest request) {
+        if (!request.toolAdditions().isEmpty() && !settings.toolAdditions()) {
+            throw new IllegalArgumentException(
+                    "tools added during a conversation are not supported");
+        }
         ObjectNode body = JSON.createObjectNode()
                 .put("model", settings.model())
                 .put("store", false)
@@ -67,19 +97,31 @@ final class RequestBody {
                     .set("schema", read(request.outputSchemaJson()));
         }
         if (!request.tools().isEmpty()) {
-            ArrayNode tools = body.putArray("tools");
-            for (ToolSpec tool : request.tools()) {
-                tools.addObject()
-                        .put("type", "function")
-                        .put("name", tool.name())
-                        .put("description", tool.description())
-                        .put("strict", false)
-                        .set("parameters", read(tool.inputSchemaJson()));
-            }
+            add(body.putArray("tools"), request.tools());
         }
         ArrayNode input = body.putArray("input");
-        request.messages().forEach(message -> add(input, message));
+        int added = 0;
+        for (int i = 0; i < request.messages().size(); i++) {
+            add(input, request.messages().get(i));
+            while (added < request.toolAdditions().size()
+                    && request.toolAdditions().get(added).afterMessage() == i + 1) {
+                ToolAddition addition = request.toolAdditions().get(added++);
+                add(input.addObject().put("type", "additional_tools").put("role", "developer")
+                        .putArray("tools"), addition.tools());
+            }
+        }
         return body;
+    }
+
+    private static void add(ArrayNode array, List<ToolSpec> tools) {
+        for (ToolSpec tool : tools) {
+            array.addObject()
+                    .put("type", "function")
+                    .put("name", tool.name())
+                    .put("description", tool.description())
+                    .put("strict", false)
+                    .set("parameters", read(tool.inputSchemaJson()));
+        }
     }
 
     private static void add(ArrayNode input, Message message) {

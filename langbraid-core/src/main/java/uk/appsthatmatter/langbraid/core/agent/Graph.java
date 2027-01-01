@@ -8,14 +8,18 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
+import uk.appsthatmatter.langbraid.core.internal.engine.ContentStores;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphDrawing;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphTool;
+import uk.appsthatmatter.langbraid.core.internal.engine.Identity;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
@@ -74,6 +78,19 @@ public final class Graph<S extends Record> {
         return definition.name();
     }
 
+    /** Where the graph's runs are kept, for example to delete them. */
+    public RunStore store() {
+        return definition.store();
+    }
+
+    /**
+     * The content stores of this graph and of the agents it can call, for example to delete what
+     * their runs saved. Agents that the application wrapped in a tool of its own are not found.
+     */
+    public List<ContentStore> contentStores() {
+        return ContentStores.of(definition);
+    }
+
     /**
      * Runs the graph and returns its final state.
      *
@@ -103,10 +120,20 @@ public final class Graph<S extends Record> {
         return run(input, RunOptions.defaults().withEvents(onEvent));
     }
 
-    /** Runs the graph with extra settings. */
+    /**
+     * Runs the graph with extra settings.
+     *
+     * @throws IllegalArgumentException if the options have a conversation, because a graph has
+     *     a state instead of messages to continue from
+     */
     public RunResult<S> run(S input, RunOptions options) {
         Objects.requireNonNull(input, "input");
-        return GraphRun.start(definition, input, options.runId(), options.onEvent(),
+        if (options.conversation() != null) {
+            throw new IllegalArgumentException("Graph " + name()
+                    + " can't take part in a conversation. Only agents can.");
+        }
+        return GraphRun.start(definition, input, options.runId(),
+                new Identity(options.user(), options.tenant()), options.onEvent(),
                 options.cancellation());
     }
 
@@ -123,7 +150,7 @@ public final class Graph<S extends Record> {
     /**
      * Continues a run that is waiting for decisions, or that stopped because its process ended.
      * Steps that finished are not repeated: the graph follows the states and routes recorded
-     * for them.
+     * for them. The run keeps the user and tenant it started with.
      *
      * <p>A step that was running when the process ended runs again only if it is read-only or
      * idempotent, with the same idempotency key. Otherwise the run waits for a person to decide.

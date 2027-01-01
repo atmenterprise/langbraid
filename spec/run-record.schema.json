@@ -38,6 +38,22 @@
         "parentOperationId": {
           "type": "string"
         },
+        "user": {
+          "type": "string",
+          "description": "Who the run works for. It stays the same when someone else resumes the run, and the runs it called have the same user. Absent if the application didn't say."
+        },
+        "tenant": {
+          "type": "string",
+          "description": "The customer or organisation the run works for. It is kept like the user."
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "The conversation that the run is a turn of. Absent if it isn't in one."
+        },
+        "previousRunId": {
+          "type": "string",
+          "description": "The completed turn that this one continues from. Its messages, and those of the turns before it, were sent before this run's own. Absent for the first turn, and if no earlier turn completed."
+        },
         "agent": {
           "type": "object",
           "required": [
@@ -129,6 +145,112 @@
         "cost": {
           "$ref": "#/$defs/cost",
           "description": "What the run's model calls cost, including those of the agents and graphs it called."
+        },
+        "context": {
+          "$ref": "#/$defs/context",
+          "description": "What the next model call would have sent, if the run reached its context limit."
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "contentHash"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "contentHash": {
+                "type": "string",
+                "description": "Identifies what the skill said, and its tools and resources, when it was loaded."
+              },
+              "loadedBy": {
+                "type": "string",
+                "description": "The id of the tool call that loaded it. Absent if an earlier turn of the conversation did."
+              }
+            }
+          },
+          "description": "The skills that the run or an earlier turn loaded. A skill is listed again if its content had changed. Absent if there are none."
+        },
+        "toolSelections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "tools"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "foundBy": {
+                "type": "string",
+                "description": "The id of the tool call with which the model searched for them. Absent if the agent's tool selector chose them."
+              },
+              "tools": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                },
+                "description": "The names of the tools."
+              }
+            }
+          },
+          "description": "The tools that were chosen during the run, if the agent offers only some of its tools at first, oldest first. They were sent from the next model call on. Absent if none were chosen."
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "startedAt",
+              "reason",
+              "firstMessage",
+              "messageCount"
+            ],
+            "properties": {
+              "startedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it started: context if the conversation came close to its budget, agent_changed if the run resumed with a changed agent, or tools_added if tools were added and the model only accepts them at the start of a conversation. New reasons may be added."
+              },
+              "firstMessage": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Index in the conversation of the segment's first message."
+              },
+              "messageCount": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many messages it started with. They repeat what was kept from before, without reasoning."
+              },
+              "earlierMessageCount": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many messages of earlier turns are still sent before the segment's own. Absent if there are none, or if the segment's messages include them."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/tool"
+                },
+                "description": "Every tool that the segment's calls were sent from its start, if any were added to those of the agent. Otherwise they were sent the conversation's tools."
+              },
+              "summary": {
+                "$ref": "#/$defs/captured",
+                "description": "What replaced the older part of the conversation. The segment's first message starts with it."
+              }
+            }
+          },
+          "description": "Present if the model was sent a new conversation during the run, oldest first. From then on, calls sent only the messages from firstMessage on."
         }
       },
       "allOf": [
@@ -252,11 +374,22 @@
       "properties": {
         "inputTokens": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Every input token, including those read from or written to a cache."
         },
         "outputTokens": {
           "type": "integer",
           "minimum": 0
+        },
+        "cacheReadInputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The part of inputTokens read from a cache. Left out if none was reported."
+        },
+        "cacheWriteInputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The part of inputTokens written to a cache. Left out if none was reported."
         }
       }
     },
@@ -463,6 +596,10 @@
               "model": {
                 "type": "string"
               },
+              "purpose": {
+                "type": "string",
+                "description": "summary if the call summarised the conversation instead of continuing it. Its attempts have the changedRequest that was sent, and no other call sent its responseMessage as it is. Absent for other calls."
+              },
               "status": {
                 "enum": [
                   "running",
@@ -481,7 +618,17 @@
                   "messageCount": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation. An attempt with a changedRequest sent that instead."
+                    "description": "The call sent the instructions, the tools and this many messages from the start of the conversation. If the run continues from an earlier turn, those of the earlier turns came first. If there is a firstMessage, the messages before that were left out. An attempt with a changedRequest sent that instead."
+                  },
+                  "firstMessage": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The call left out the messages before this index, because a new segment had started. Absent if it sent all from the start."
+                  },
+                  "earlierMessageCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many messages of earlier turns were sent before the run's own. Reasoning and tool calls in them can have been left out. Absent if there were none."
                   },
                   "maxOutputTokens": {
                     "type": "integer",
@@ -493,6 +640,10 @@
                   "outputSchema": {
                     "type": "object",
                     "description": "The JSON Schema the answer had to follow."
+                  },
+                  "context": {
+                    "$ref": "#/$defs/context",
+                    "description": "Absent if the agent has no context policy."
                   }
                 }
               },
@@ -526,7 +677,7 @@
                     },
                     "changedRequest": {
                       "$ref": "#/$defs/conversation",
-                      "description": "What was sent, if the application changed the request for this attempt."
+                      "description": "What was sent, if the application changed the request for this attempt, or if the call summarised the conversation."
                     },
                     "provider": {
                       "type": "string",
@@ -609,6 +760,16 @@
                   "outputPerMillionTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "cacheReadPerMillionTokens": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Left out if input read from a cache cost the same as other input."
+                  },
+                  "cacheWritePerMillionTokens": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Left out if input written to a cache cost the same as other input."
                   }
                 },
                 "description": "What the response cost, and the price of the model that answered."
@@ -744,6 +905,28 @@
                   "outcome_unknown"
                 ],
                 "description": "Why a person's decision was asked for: the application requires approval, or the run stopped while this ran, so nobody knows whether its effect happened."
+              },
+              "resultContent": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "size",
+                  "sha256"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "In bytes of UTF-8."
+                  },
+                  "sha256": {
+                    "type": "string"
+                  }
+                },
+                "description": "Where the application's content store has the whole result, if it is large. The result then has only its start, as the model got it. Absent if the result is redacted."
               }
             },
             "allOf": [
@@ -982,7 +1165,7 @@
     },
     "conversation": {
       "type": "object",
-      "description": "Instructions, tools and messages. In a run, the first two are fixed and messages are only ever appended.",
+      "description": "Instructions, tools and messages. Only the run's own, without those of earlier turns. In a run, the first two are fixed, and messages and toolAdditions are only ever appended.",
       "required": [
         "instructions",
         "tools",
@@ -995,32 +1178,37 @@
         "tools": {
           "type": "array",
           "items": {
+            "$ref": "#/$defs/tool"
+          }
+        },
+        "toolAdditions": {
+          "type": "array",
+          "items": {
             "type": "object",
             "required": [
-              "name",
-              "description",
-              "effect",
-              "inputSchema"
+              "afterMessage",
+              "tools"
             ],
             "properties": {
-              "name": {
-                "type": "string"
+              "afterMessage": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The tools were available after this many messages from the start."
               },
-              "description": {
-                "type": "string"
-              },
-              "effect": {
-                "enum": [
-                  "read_only",
-                  "idempotent",
-                  "side_effect"
-                ]
-              },
-              "inputSchema": {
-                "type": "object"
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/tool"
+                }
               }
             }
-          }
+          },
+          "description": "Tools added during the conversation, in order. In a run, a call was sent those after its firstMessage and up to its messageCount, because a later segment has earlier ones from its start. Left out if there were none."
+        },
+        "earlierMessageCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Only in a changedRequest that leaves out the messages of earlier turns: how many were sent before these."
         },
         "messages": {
           "type": "array",
@@ -1046,6 +1234,33 @@
               }
             }
           }
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "effect",
+        "inputSchema"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "effect": {
+          "enum": [
+            "read_only",
+            "idempotent",
+            "side_effect"
+          ]
+        },
+        "inputSchema": {
+          "type": "object"
         }
       }
     },
@@ -1082,6 +1297,87 @@
         },
         "model": {
           "type": "string"
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "description": "What one model call sends, in tokens, and what was shortened so that it fits.",
+      "required": [
+        "tokens",
+        "counted",
+        "sections"
+      ],
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "All input tokens, which is the sum of the sections."
+        },
+        "counted": {
+          "type": "boolean",
+          "description": "Whether the provider counted the tokens before the call. Otherwise they are an estimate. How they are divided between the sections is always an estimate."
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most input tokens that the agent allowed. Absent if there was no limit."
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "tokens"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "instructions, tools, output_schema, earlier_turns, input, messages or tool_results. New names may be added."
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "The parts of the request that have any tokens, in the order they are sent, except that the run's messages and tool results are added up."
+        },
+        "shortened": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "toolCallId",
+              "tool",
+              "size",
+              "sentSize"
+            ],
+            "properties": {
+              "toolCallId": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The size of the whole result in bytes of UTF-8."
+              },
+              "sentSize": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The size of what the model got, including what told it that this is not all."
+              },
+              "contentId": {
+                "type": "string",
+                "description": "The id with which the model can read the rest. Absent if it can't, or if the tool's results are redacted."
+              }
+            }
+          },
+          "description": "Tool results that joined the conversation with this call and are not complete. Absent if there are none."
         }
       }
     }
