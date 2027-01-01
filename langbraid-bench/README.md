@@ -41,3 +41,4 @@ The benchmarks use only the public API of 0.1.1, so the same source can measure 
 ## Recorded results
 
 - [Baseline for 0.1.1](results/baseline-0.1.1.md)
+- [0.1.2 compared with 0.1.1](results/0.1.2.md)
