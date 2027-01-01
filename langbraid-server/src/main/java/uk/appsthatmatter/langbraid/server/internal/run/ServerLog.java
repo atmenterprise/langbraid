@@ -53,6 +53,8 @@ public final class ServerLog {
     private static final String EVENT = "server_event";
     private static final String KEY = "server_idempotency_key";
     private static final String DELETED = "server_run_deleted";
+    /** In a key's entry since 0.1.2, instead of {@code requestHash}. */
+    private static final String KEY_REQUEST_HASH = "keyRequestHash";
 
     /**
      * A run the server accepted.
@@ -122,6 +124,10 @@ public final class ServerLog {
         // A retry sends the input again, and deleting the run must leave nothing of it.
         ObjectNode data = encode(run);
         data.remove("input");
+        // 0.1.1 would start a run that has no input here with an empty one. It refuses a key if the
+        // request's hash isn't the one it expects, so it must not find it.
+        data.remove("requestHash");
+        data.put(KEY_REQUEST_HASH, run.requestHash());
         RunId keyLog = new RunId(run.keyLog());
         while (true) {
             try {
@@ -364,7 +370,8 @@ public final class ServerLog {
         return new Accepted(new RunInfo(new RunId(data.path("runId").asText()),
                 data.path("target").asText(), data.path("owner").asText(),
                 data.path("tenant").asText(null)),
-                data.path("input").asText(), data.path("requestHash").asText(),
+                data.path("input").asText(),
+                data.path(data.has(KEY_REQUEST_HASH) ? KEY_REQUEST_HASH : "requestHash").asText(),
                 data.path("conversation").asText(null), keyLog);
     }
 

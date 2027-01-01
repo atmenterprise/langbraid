@@ -1,0 +1,453 @@
+{
+  "awaiting-decision" : {
+    "571049bf-d992-4ea7-98c2-0e2dd770165b" : [ {
+      "at" : "2027-01-01T14:43:03.495582Z",
+      "formatVersion" : 1,
+      "type" : "graph_started",
+      "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:be62cda454f60b3a95627276012ee61fca0aa57e8f0c622d785d4602aaeae6ad\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.511686Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.516281Z",
+      "formatVersion" : 1,
+      "type" : "step_started",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.527169Z",
+      "formatVersion" : 1,
+      "type" : "agent_called",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"childRunId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.607026Z",
+      "formatVersion" : 1,
+      "type" : "step_finished",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.615638Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/2\",\"path\":\"1:check\",\"node\":\"check\",\"causedBy\":[\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.616623Z",
+      "formatVersion" : 1,
+      "type" : "step_started",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.617953Z",
+      "formatVersion" : 1,
+      "type" : "step_finished",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\"]}\",\"next\":\"send\",\"branchEnds\":null,\"routeTargets\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.618617Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/3\",\"path\":\"2:send\",\"node\":\"send\",\"causedBy\":[\"571049bf-d992-4ea7-98c2-0e2dd770165b/2\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\"]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.618854Z",
+      "formatVersion" : 1,
+      "type" : "decision_requested",
+      "dataJson" : "{\"callId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/3\",\"reason\":\"APPROVAL_REQUIRED\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.622944Z",
+      "formatVersion" : 1,
+      "type" : "run_paused",
+      "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+    } ],
+    "dbc9a249-402a-4398-80ac-6c27192b7e03" : [ {
+      "at" : "2027-01-01T14:43:03.533491Z",
+      "formatVersion" : 1,
+      "type" : "run_started",
+      "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"parentCallId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+    }, {
+      "at" : "2027-01-01T14:43:03.567419Z",
+      "formatVersion" : 1,
+      "type" : "model_call_started",
+      "dataJson" : "{\"callId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+    }, {
+      "at" : "2027-01-01T14:43:03.573595Z",
+      "formatVersion" : 1,
+      "type" : "model_attempt_started",
+      "dataJson" : "{\"callId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03/1\",\"changedRequest\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.581397Z",
+      "formatVersion" : 1,
+      "type" : "model_call_finished",
+      "dataJson" : "{\"callId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two pots of tea\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.590642Z",
+      "formatVersion" : 1,
+      "type" : "run_finished",
+      "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two pots of tea\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+    } ],
+    "langbraid-server/key/0886466c4ecaecba85bb34f9fe61f9e84700dd32294ef60a04c0bc8576f94986" : [ {
+      "at" : "2027-01-01T14:43:03.433477Z",
+      "formatVersion" : 1,
+      "type" : "server_idempotency_key",
+      "dataJson" : "{\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    } ],
+    "langbraid-server/run/571049bf-d992-4ea7-98c2-0e2dd770165b" : [ {
+      "at" : "2027-01-01T14:43:03.435872Z",
+      "formatVersion" : 1,
+      "type" : "server_run_accepted",
+      "dataJson" : "{\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.509959Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.502780Z\",\"type\":\"run_started\",\"agent\":\"orders\",\"resumed\":false,\"id\":\"1\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.519744Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":1,\"at\":\"2027-01-01T14:43:03.519185Z\",\"operationId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"type\":\"step_started\",\"node\":\"draft\",\"id\":\"2\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.565819Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.565274Z\",\"parentId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"type\":\"run_started\",\"agent\":\"drafter\",\"resumed\":false,\"id\":\"3\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.589597Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.589247Z\",\"operationId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03/1\",\"type\":\"text\",\"text\":\"Two pots of tea\",\"id\":\"4\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.590304Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.589247Z\",\"operationId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03/1\",\"parentId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"type\":\"message_completed\",\"messageIndex\":1,\"id\":\"5\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.604660Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"dbc9a249-402a-4398-80ac-6c27192b7e03\",\"sequence\":5,\"at\":\"2027-01-01T14:43:03.604198Z\",\"parentId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"type\":\"run_finished\",\"status\":\"completed\",\"id\":\"6\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.613430Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":2,\"at\":\"2027-01-01T14:43:03.613080Z\",\"operationId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/1\",\"type\":\"step_finished\",\"node\":\"draft\",\"next\":\"check\",\"id\":\"7\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.617037Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":3,\"at\":\"2027-01-01T14:43:03.616844Z\",\"operationId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/2\",\"type\":\"step_started\",\"node\":\"check\",\"id\":\"8\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.618332Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.618070Z\",\"operationId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/2\",\"type\":\"step_finished\",\"node\":\"check\",\"next\":\"send\",\"id\":\"9\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.620972Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":5,\"at\":\"2027-01-01T14:43:03.620657Z\",\"operationId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b/3\",\"type\":\"decision_requested\",\"tool\":\"send\",\"reason\":\"approval_required\",\"id\":\"10\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.624205Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"571049bf-d992-4ea7-98c2-0e2dd770165b\",\"sequence\":6,\"at\":\"2027-01-01T14:43:03.623998Z\",\"type\":\"run_finished\",\"status\":\"awaiting_decision\",\"id\":\"11\"}"
+    } ]
+  },
+  "completed" : {
+    "15e16277-ae42-4ff3-ac47-8cbf51302839" : [ {
+      "at" : "2027-01-01T14:43:03.736116Z",
+      "formatVersion" : 1,
+      "type" : "graph_started",
+      "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:be62cda454f60b3a95627276012ee61fca0aa57e8f0c622d785d4602aaeae6ad\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.736860Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.737038Z",
+      "formatVersion" : 1,
+      "type" : "step_started",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.737720Z",
+      "formatVersion" : 1,
+      "type" : "agent_called",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"childRunId\":\"c923b6f9-1523-4f74-9726-1519b988192d\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.740629Z",
+      "formatVersion" : 1,
+      "type" : "step_finished",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.741179Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/2\",\"path\":\"1:check\",\"node\":\"check\",\"causedBy\":[\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.741310Z",
+      "formatVersion" : 1,
+      "type" : "step_started",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.742075Z",
+      "formatVersion" : 1,
+      "type" : "step_finished",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\"]}\",\"next\":\"send\",\"branchEnds\":null,\"routeTargets\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.742530Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"path\":\"2:send\",\"node\":\"send\",\"causedBy\":[\"15e16277-ae42-4ff3-ac47-8cbf51302839/2\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\"]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.742624Z",
+      "formatVersion" : 1,
+      "type" : "decision_requested",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"reason\":\"APPROVAL_REQUIRED\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.742979Z",
+      "formatVersion" : 1,
+      "type" : "run_paused",
+      "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.787029Z",
+      "formatVersion" : 1,
+      "type" : "run_resumed",
+      "dataJson" : "{\"fingerprint\":\"sha256:be62cda454f60b3a95627276012ee61fca0aa57e8f0c622d785d4602aaeae6ad\",\"changedTo\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.790438Z",
+      "formatVersion" : 1,
+      "type" : "decision_made",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"outcome\":\"APPROVED\",\"decidedBy\":\"alice\",\"reason\":null,\"argumentsJson\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.793690Z",
+      "formatVersion" : 1,
+      "type" : "step_started",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\"]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.794849Z",
+      "formatVersion" : 1,
+      "type" : "step_finished",
+      "dataJson" : "{\"callId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\",\\\"sent\\\"]}\",\"next\":\"END\",\"branchEnds\":null,\"routeTargets\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.795550Z",
+      "formatVersion" : 1,
+      "type" : "run_finished",
+      "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[\\\"checked\\\",\\\"sent\\\"]}\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+    } ],
+    "c923b6f9-1523-4f74-9726-1519b988192d" : [ {
+      "at" : "2027-01-01T14:43:03.737950Z",
+      "formatVersion" : 1,
+      "type" : "run_started",
+      "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"parentCallId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+    }, {
+      "at" : "2027-01-01T14:43:03.738456Z",
+      "formatVersion" : 1,
+      "type" : "model_call_started",
+      "dataJson" : "{\"callId\":\"c923b6f9-1523-4f74-9726-1519b988192d/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+    }, {
+      "at" : "2027-01-01T14:43:03.738590Z",
+      "formatVersion" : 1,
+      "type" : "model_attempt_started",
+      "dataJson" : "{\"callId\":\"c923b6f9-1523-4f74-9726-1519b988192d/1\",\"changedRequest\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.739249Z",
+      "formatVersion" : 1,
+      "type" : "model_call_finished",
+      "dataJson" : "{\"callId\":\"c923b6f9-1523-4f74-9726-1519b988192d/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two pots of tea\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.740117Z",
+      "formatVersion" : 1,
+      "type" : "run_finished",
+      "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two pots of tea\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+    } ],
+    "langbraid-server/key/0886466c4ecaecba85bb34f9fe61f9e84700dd32294ef60a04c0bc8576f94986" : [ {
+      "at" : "2027-01-01T14:43:03.735142Z",
+      "formatVersion" : 1,
+      "type" : "server_idempotency_key",
+      "dataJson" : "{\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    } ],
+    "langbraid-server/run/15e16277-ae42-4ff3-ac47-8cbf51302839" : [ {
+      "at" : "2027-01-01T14:43:03.735295Z",
+      "formatVersion" : 1,
+      "type" : "server_run_accepted",
+      "dataJson" : "{\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.736496Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.736286Z\",\"type\":\"run_started\",\"agent\":\"orders\",\"resumed\":false,\"id\":\"1\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.737428Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":1,\"at\":\"2027-01-01T14:43:03.737240Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"type\":\"step_started\",\"node\":\"draft\",\"id\":\"2\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.738301Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"c923b6f9-1523-4f74-9726-1519b988192d\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.738146Z\",\"parentId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"type\":\"run_started\",\"agent\":\"drafter\",\"resumed\":false,\"id\":\"3\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.739582Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"c923b6f9-1523-4f74-9726-1519b988192d\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.739431Z\",\"operationId\":\"c923b6f9-1523-4f74-9726-1519b988192d/1\",\"type\":\"text\",\"text\":\"Two pots of tea\",\"id\":\"4\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.739933Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"c923b6f9-1523-4f74-9726-1519b988192d\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.739431Z\",\"operationId\":\"c923b6f9-1523-4f74-9726-1519b988192d/1\",\"parentId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"type\":\"message_completed\",\"messageIndex\":1,\"id\":\"5\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.740370Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"c923b6f9-1523-4f74-9726-1519b988192d\",\"sequence\":5,\"at\":\"2027-01-01T14:43:03.740232Z\",\"parentId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"type\":\"run_finished\",\"status\":\"completed\",\"id\":\"6\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.740929Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":2,\"at\":\"2027-01-01T14:43:03.740757Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/1\",\"type\":\"step_finished\",\"node\":\"draft\",\"next\":\"check\",\"id\":\"7\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.741725Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":3,\"at\":\"2027-01-01T14:43:03.741517Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/2\",\"type\":\"step_started\",\"node\":\"check\",\"id\":\"8\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.742327Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.742168Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/2\",\"type\":\"step_finished\",\"node\":\"check\",\"next\":\"send\",\"id\":\"9\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.742838Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":5,\"at\":\"2027-01-01T14:43:03.742687Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"type\":\"decision_requested\",\"tool\":\"send\",\"reason\":\"approval_required\",\"id\":\"10\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.743196Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":6,\"at\":\"2027-01-01T14:43:03.743064Z\",\"type\":\"run_finished\",\"status\":\"awaiting_decision\",\"id\":\"11\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.789836Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.789518Z\",\"type\":\"run_started\",\"agent\":\"orders\",\"resumed\":true,\"id\":\"12\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.794360Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":1,\"at\":\"2027-01-01T14:43:03.794194Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"type\":\"step_started\",\"node\":\"send\",\"id\":\"13\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.795194Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":2,\"at\":\"2027-01-01T14:43:03.794996Z\",\"operationId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839/3\",\"type\":\"step_finished\",\"node\":\"send\",\"next\":\"END\",\"id\":\"14\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.795929Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"15e16277-ae42-4ff3-ac47-8cbf51302839\",\"sequence\":3,\"at\":\"2027-01-01T14:43:03.795805Z\",\"type\":\"run_finished\",\"status\":\"completed\",\"id\":\"15\"}"
+    } ]
+  },
+  "interrupted" : {
+    "127b4f09-8a70-498c-abe4-1fad848318f8" : [ {
+      "at" : "2027-01-01T14:43:03.847772Z",
+      "formatVersion" : 1,
+      "type" : "graph_started",
+      "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:be62cda454f60b3a95627276012ee61fca0aa57e8f0c622d785d4602aaeae6ad\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.848147Z",
+      "formatVersion" : 1,
+      "type" : "step_requested",
+      "dataJson" : "{\"callId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.848206Z",
+      "formatVersion" : 1,
+      "type" : "step_started",
+      "dataJson" : "{\"callId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.848924Z",
+      "formatVersion" : 1,
+      "type" : "agent_called",
+      "dataJson" : "{\"callId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"childRunId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.852257Z",
+      "formatVersion" : 1,
+      "type" : "step_finished",
+      "dataJson" : "{\"callId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"Two pots of tea\\\",\\\"notes\\\":[]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+    } ],
+    "4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1" : [ {
+      "at" : "2027-01-01T14:43:03.849220Z",
+      "formatVersion" : 1,
+      "type" : "run_started",
+      "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"127b4f09-8a70-498c-abe4-1fad848318f8\",\"parentCallId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+    }, {
+      "at" : "2027-01-01T14:43:03.849702Z",
+      "formatVersion" : 1,
+      "type" : "model_call_started",
+      "dataJson" : "{\"callId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+    }, {
+      "at" : "2027-01-01T14:43:03.849821Z",
+      "formatVersion" : 1,
+      "type" : "model_attempt_started",
+      "dataJson" : "{\"callId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1/1\",\"changedRequest\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.850472Z",
+      "formatVersion" : 1,
+      "type" : "model_call_finished",
+      "dataJson" : "{\"callId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two pots of tea\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+    }, {
+      "at" : "2027-01-01T14:43:03.851529Z",
+      "formatVersion" : 1,
+      "type" : "run_finished",
+      "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two pots of tea\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+    } ],
+    "langbraid-server/key/0886466c4ecaecba85bb34f9fe61f9e84700dd32294ef60a04c0bc8576f94986" : [ {
+      "at" : "2027-01-01T14:43:03.846760Z",
+      "formatVersion" : 1,
+      "type" : "server_idempotency_key",
+      "dataJson" : "{\"runId\":\"127b4f09-8a70-498c-abe4-1fad848318f8\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    } ],
+    "langbraid-server/run/127b4f09-8a70-498c-abe4-1fad848318f8" : [ {
+      "at" : "2027-01-01T14:43:03.846910Z",
+      "formatVersion" : 1,
+      "type" : "server_run_accepted",
+      "dataJson" : "{\"runId\":\"127b4f09-8a70-498c-abe4-1fad848318f8\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.847993Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"127b4f09-8a70-498c-abe4-1fad848318f8\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.847861Z\",\"type\":\"run_started\",\"agent\":\"orders\",\"resumed\":false,\"id\":\"1\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.848378Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"127b4f09-8a70-498c-abe4-1fad848318f8\",\"sequence\":1,\"at\":\"2027-01-01T14:43:03.848302Z\",\"operationId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"type\":\"step_started\",\"node\":\"draft\",\"id\":\"2\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.849548Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1\",\"sequence\":0,\"at\":\"2027-01-01T14:43:03.849393Z\",\"parentId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"type\":\"run_started\",\"agent\":\"drafter\",\"resumed\":false,\"id\":\"3\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.850797Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.850662Z\",\"operationId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1/1\",\"type\":\"text\",\"text\":\"Two pots of tea\",\"id\":\"4\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.851105Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1\",\"sequence\":4,\"at\":\"2027-01-01T14:43:03.850662Z\",\"operationId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1/1\",\"parentId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"type\":\"message_completed\",\"messageIndex\":1,\"id\":\"5\"}"
+    }, {
+      "at" : "2027-01-01T14:43:03.851860Z",
+      "formatVersion" : 1,
+      "type" : "server_event",
+      "dataJson" : "{\"version\":\"0.1-draft\",\"runId\":\"4df285ac-4c9e-4867-a7c6-1bbc63c0a3b1\",\"sequence\":5,\"at\":\"2027-01-01T14:43:03.851739Z\",\"parentId\":\"127b4f09-8a70-498c-abe4-1fad848318f8/1\",\"type\":\"run_finished\",\"status\":\"completed\",\"id\":\"6\"}"
+    } ]
+  },
+  "only-the-key" : {
+    "langbraid-server/key/0886466c4ecaecba85bb34f9fe61f9e84700dd32294ef60a04c0bc8576f94986" : [ {
+      "at" : "2027-01-01T14:43:03.883667Z",
+      "formatVersion" : 1,
+      "type" : "server_idempotency_key",
+      "dataJson" : "{\"runId\":\"c1bb02c7-1f63-4160-8d6b-28c157ea8dd2\",\"target\":\"orders\",\"owner\":\"alice\",\"input\":\"{\\\"item\\\":\\\"tea\\\",\\\"draft\\\":\\\"\\\",\\\"notes\\\":[]}\",\"requestHash\":\"f2518b899d50c6d79916642d70f8f0782e135f5d99e0475f07b533648b09e7c8\"}"
+    } ]
+  }
+}

@@ -1,0 +1,3156 @@
+{
+  "completed" : {
+    "journals" : {
+      "completed" : [ {
+        "at" : "2027-01-01T14:42:54.222112Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"reader\",\"fingerprint\":\"sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Look things up.\",\"tools\":[{\"name\":\"lookup\",\"description\":\"Looks an item up\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Find item 1\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:54.362133Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"completed/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:54.446986Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"completed/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:54.457941Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"completed/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:54.528898Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"completed/2\",\"modelCallId\":\"completed/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:54.577810Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"completed/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"idempotencyKey\":\"completed/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:54.582908Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"completed/2\",\"output\":{\"content\":\"item 1\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:54.591082Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"c1\",\"toolName\":\"lookup\",\"content\":\"item 1\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:54.594631Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"completed/3\",\"causedBy\":[\"completed/2\"],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:54.595183Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"completed/3\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:54.597711Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"completed/3\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Found it\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:54.598179Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Found it\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":20,\"outputTokens\":10},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "completed",
+        "agent" : {
+          "name" : "reader",
+          "fingerprint" : "sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee"
+        },
+        "status" : "completed",
+        "startedAt" : "2027-01-01T14:42:54.222112Z",
+        "endedAt" : "2027-01-01T14:42:54.598179Z",
+        "output" : {
+          "state" : "recorded",
+          "value" : "Found it"
+        },
+        "usage" : {
+          "inputTokens" : 20,
+          "outputTokens" : 10
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Look things up."
+        },
+        "tools" : [ {
+          "name" : "lookup",
+          "description" : "Looks an item up",
+          "effect" : "read_only",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Find item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "lookup",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "1"
+              }
+            }
+          } ]
+        }, {
+          "role" : "tool",
+          "parts" : [ {
+            "type" : "tool_result",
+            "toolCallId" : "c1",
+            "isError" : false,
+            "content" : {
+              "state" : "recorded",
+              "value" : "item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Found it"
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "completed/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:54.362133Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:54.446986Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:54.457941Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:54.457941Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "completed/2",
+        "type" : "tool_call",
+        "causedBy" : [ "completed/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:54.528898Z",
+        "toolCallId" : "c1",
+        "tool" : "lookup",
+        "effect" : "read_only",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "1"
+          }
+        },
+        "idempotencyKey" : "completed/2",
+        "endedAt" : "2027-01-01T14:42:54.582908Z",
+        "result" : {
+          "state" : "recorded",
+          "value" : "item 1"
+        }
+      }, {
+        "id" : "completed/3",
+        "type" : "model_call",
+        "causedBy" : [ "completed/2" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:54.594631Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 3,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:54.595183Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:54.597711Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:54.597711Z",
+        "responseMessage" : 3,
+        "stopReason" : "complete",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      } ]
+    }
+  },
+  "completed-with-cost" : {
+    "journals" : {
+      "completed-with-cost" : [ {
+        "at" : "2027-01-01T14:42:54.893730Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"reader\",\"fingerprint\":\"sha256:3fbe890aecc31f653484f13f31149d4d7ebf6a5b403ea5f2ccc2caab3680c2cd\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Look things up.\",\"tools\":[{\"name\":\"lookup\",\"description\":\"Looks an item up\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"summary\\\":{\\\"type\\\":\\\"string\\\",\\\"description\\\":\\\"What was found\\\"}},\\\"required\\\":[\\\"summary\\\"],\\\"additionalProperties\\\":false}\",\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Find item 1\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:54.894203Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"down\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:54.894492Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:54.910133Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_failed",
+        "dataJson" : "{\"callId\":\"completed-with-cost/1\",\"error\":\"scripted failure\"}"
+      }, {
+        "at" : "2027-01-01T14:42:54.911296Z",
+        "formatVersion" : 1,
+        "type" : "model_fallback",
+        "dataJson" : "{\"callId\":\"completed-with-cost/1\",\"fromProvider\":\"test\",\"fromModel\":\"down\",\"toProvider\":\"test\",\"toModel\":\"scripted\",\"reason\":\"scripted failure\"}"
+      }, {
+        "at" : "2027-01-01T14:42:54.923986Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:54.925406Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"completed-with-cost/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"reasoning\",\"text\":\"I should look\",\"providerData\":{\"provider\":\"test\",\"json\":\"{\\\"s\\\":1}\"}},{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":{\"provider\":\"test\",\"model\":\"scripted\",\"currency\":\"USD\",\"inputPerMillionTokens\":3,\"outputPerMillionTokens\":15,\"amount\":0.000105}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.067278Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"completed-with-cost/2\",\"modelCallId\":\"completed-with-cost/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.073883Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"idempotencyKey\":\"completed-with-cost/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.074183Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"completed-with-cost/2\",\"output\":{\"content\":\"item 1\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.075392Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"c1\",\"toolName\":\"lookup\",\"content\":\"item 1\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.077076Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/3\",\"causedBy\":[\"completed-with-cost/2\"],\"provider\":\"test\",\"model\":\"down\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:55.077767Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/3\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.077959Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_failed",
+        "dataJson" : "{\"callId\":\"completed-with-cost/3\",\"error\":\"scripted failure\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.078045Z",
+        "formatVersion" : 1,
+        "type" : "model_fallback",
+        "dataJson" : "{\"callId\":\"completed-with-cost/3\",\"fromProvider\":\"test\",\"fromModel\":\"down\",\"toProvider\":\"test\",\"toModel\":\"scripted\",\"reason\":\"scripted failure\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.078161Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"completed-with-cost/3\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.078378Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"completed-with-cost/3\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"{\\\"summary\\\":\\\"It\\\"}\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":{\"provider\":\"test\",\"model\":\"scripted\",\"currency\":\"USD\",\"inputPerMillionTokens\":3,\"outputPerMillionTokens\":15,\"amount\":0.000105}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.080908Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"{\\\"summary\\\":\\\"It\\\"}\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":20,\"outputTokens\":10},\"cost\":{\"currency\":\"USD\",\"amount\":0.00021}}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "completed-with-cost",
+        "agent" : {
+          "name" : "reader",
+          "fingerprint" : "sha256:3fbe890aecc31f653484f13f31149d4d7ebf6a5b403ea5f2ccc2caab3680c2cd"
+        },
+        "status" : "completed",
+        "startedAt" : "2027-01-01T14:42:54.893730Z",
+        "endedAt" : "2027-01-01T14:42:55.080908Z",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "summary" : "It"
+          }
+        },
+        "usage" : {
+          "inputTokens" : 20,
+          "outputTokens" : 10
+        },
+        "cost" : {
+          "currency" : "USD",
+          "amount" : 2.1E-4
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Look things up."
+        },
+        "tools" : [ {
+          "name" : "lookup",
+          "description" : "Looks an item up",
+          "effect" : "read_only",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Find item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "reasoning",
+            "text" : {
+              "state" : "recorded",
+              "value" : "I should look"
+            }
+          }, {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "lookup",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "1"
+              }
+            }
+          } ]
+        }, {
+          "role" : "tool",
+          "parts" : [ {
+            "type" : "tool_result",
+            "toolCallId" : "c1",
+            "isError" : false,
+            "content" : {
+              "state" : "recorded",
+              "value" : "item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "{\"summary\":\"It\"}"
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "completed-with-cost/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:54.894203Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000,
+          "outputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "summary" : {
+                "type" : "string",
+                "description" : "What was found"
+              }
+            },
+            "required" : [ "summary" ],
+            "additionalProperties" : false
+          }
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:54.894492Z",
+          "outcome" : "failed",
+          "endedAt" : "2027-01-01T14:42:54.910133Z",
+          "error" : {
+            "state" : "recorded",
+            "value" : "scripted failure"
+          }
+        }, {
+          "startedAt" : "2027-01-01T14:42:54.923986Z",
+          "outcome" : "succeeded",
+          "provider" : "test",
+          "model" : "scripted",
+          "endedAt" : "2027-01-01T14:42:54.925406Z"
+        } ],
+        "fallbacks" : [ {
+          "at" : "2027-01-01T14:42:54.911296Z",
+          "from" : {
+            "provider" : "test",
+            "model" : "down"
+          },
+          "to" : {
+            "provider" : "test",
+            "model" : "scripted"
+          },
+          "reason" : {
+            "state" : "recorded",
+            "value" : "scripted failure"
+          }
+        } ],
+        "cost" : {
+          "currency" : "USD",
+          "amount" : 1.05E-4,
+          "inputPerMillionTokens" : 3,
+          "outputPerMillionTokens" : 15
+        },
+        "endedAt" : "2027-01-01T14:42:54.925406Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "completed-with-cost/2",
+        "type" : "tool_call",
+        "causedBy" : [ "completed-with-cost/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.067278Z",
+        "toolCallId" : "c1",
+        "tool" : "lookup",
+        "effect" : "read_only",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "1"
+          }
+        },
+        "idempotencyKey" : "completed-with-cost/2",
+        "endedAt" : "2027-01-01T14:42:55.074183Z",
+        "result" : {
+          "state" : "recorded",
+          "value" : "item 1"
+        }
+      }, {
+        "id" : "completed-with-cost/3",
+        "type" : "model_call",
+        "causedBy" : [ "completed-with-cost/2" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.077076Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 3,
+          "maxOutputTokens" : 16000,
+          "outputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "summary" : {
+                "type" : "string",
+                "description" : "What was found"
+              }
+            },
+            "required" : [ "summary" ],
+            "additionalProperties" : false
+          }
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.077767Z",
+          "outcome" : "failed",
+          "endedAt" : "2027-01-01T14:42:55.077959Z",
+          "error" : {
+            "state" : "recorded",
+            "value" : "scripted failure"
+          }
+        }, {
+          "startedAt" : "2027-01-01T14:42:55.078161Z",
+          "outcome" : "succeeded",
+          "provider" : "test",
+          "model" : "scripted",
+          "endedAt" : "2027-01-01T14:42:55.078378Z"
+        } ],
+        "fallbacks" : [ {
+          "at" : "2027-01-01T14:42:55.078045Z",
+          "from" : {
+            "provider" : "test",
+            "model" : "down"
+          },
+          "to" : {
+            "provider" : "test",
+            "model" : "scripted"
+          },
+          "reason" : {
+            "state" : "recorded",
+            "value" : "scripted failure"
+          }
+        } ],
+        "cost" : {
+          "currency" : "USD",
+          "amount" : 1.05E-4,
+          "inputPerMillionTokens" : 3,
+          "outputPerMillionTokens" : 15
+        },
+        "endedAt" : "2027-01-01T14:42:55.078378Z",
+        "responseMessage" : 3,
+        "stopReason" : "complete",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      } ]
+    }
+  },
+  "stopped-at-a-limit" : {
+    "journals" : {
+      "stopped-at-a-limit" : [ {
+        "at" : "2027-01-01T14:42:55.129390Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"reader\",\"fingerprint\":\"sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Look things up.\",\"tools\":[{\"name\":\"lookup\",\"description\":\"Looks an item up\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Find item 1\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.130339Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.130524Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.130664Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.130933Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/2\",\"modelCallId\":\"stopped-at-a-limit/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.131785Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"idempotencyKey\":\"stopped-at-a-limit/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.132027Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/2\",\"output\":{\"content\":\"item 1\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.133107Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"c1\",\"toolName\":\"lookup\",\"content\":\"item 1\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.133311Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"stopped-at-a-limit/3\",\"causedBy\":[\"stopped-at-a-limit/2\"],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:55.133991Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"LIMIT_REACHED\",\"outputJson\":null,\"error\":null,\"limit\":{\"name\":\"MODEL_CALLS\",\"allowed\":1,\"used\":1},\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "stopped-at-a-limit",
+        "agent" : {
+          "name" : "reader",
+          "fingerprint" : "sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee"
+        },
+        "status" : "limit_reached",
+        "startedAt" : "2027-01-01T14:42:55.129390Z",
+        "endedAt" : "2027-01-01T14:42:55.133991Z",
+        "limit" : {
+          "name" : "model_calls",
+          "allowed" : 1,
+          "used" : 1
+        },
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Look things up."
+        },
+        "tools" : [ {
+          "name" : "lookup",
+          "description" : "Looks an item up",
+          "effect" : "read_only",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Find item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "lookup",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "1"
+              }
+            }
+          } ]
+        }, {
+          "role" : "tool",
+          "parts" : [ {
+            "type" : "tool_result",
+            "toolCallId" : "c1",
+            "isError" : false,
+            "content" : {
+              "state" : "recorded",
+              "value" : "item 1"
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "stopped-at-a-limit/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.130339Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.130524Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.130664Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.130664Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "stopped-at-a-limit/2",
+        "type" : "tool_call",
+        "causedBy" : [ "stopped-at-a-limit/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.130933Z",
+        "toolCallId" : "c1",
+        "tool" : "lookup",
+        "effect" : "read_only",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "1"
+          }
+        },
+        "idempotencyKey" : "stopped-at-a-limit/2",
+        "endedAt" : "2027-01-01T14:42:55.132027Z",
+        "result" : {
+          "state" : "recorded",
+          "value" : "item 1"
+        }
+      }, {
+        "id" : "stopped-at-a-limit/3",
+        "type" : "model_call",
+        "causedBy" : [ "stopped-at-a-limit/2" ],
+        "status" : "cancelled",
+        "startedAt" : "2027-01-01T14:42:55.133311Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 3,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ ],
+        "endedAt" : "2027-01-01T14:42:55.133991Z"
+      } ]
+    }
+  },
+  "paused" : {
+    "journals" : {
+      "paused" : [ {
+        "at" : "2027-01-01T14:42:55.147754Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"filer\",\"fingerprint\":\"sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"File what you are given.\",\"tools\":[{\"name\":\"save\",\"description\":\"Saves an item\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"File item 7\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.148369Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"paused/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.149214Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"paused/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.149441Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"paused/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.149713Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"paused/2\",\"modelCallId\":\"paused/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.150264Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"paused/2\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.153777Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "paused",
+        "agent" : {
+          "name" : "filer",
+          "fingerprint" : "sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67"
+        },
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.147754Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "File what you are given."
+        },
+        "tools" : [ {
+          "name" : "save",
+          "description" : "Saves an item",
+          "effect" : "side_effect",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "File item 7"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "save",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "7"
+              }
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "paused/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.148369Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.149214Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.149441Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.149441Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "paused/2",
+        "type" : "tool_call",
+        "causedBy" : [ "paused/1" ],
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.149713Z",
+        "toolCallId" : "c1",
+        "tool" : "save",
+        "effect" : "side_effect",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "7"
+          }
+        },
+        "decisionReason" : "approval_required"
+      } ]
+    }
+  },
+  "resumed-then-stopped-in-model-call" : {
+    "journals" : {
+      "resumed-then-stopped-in-model-call" : [ {
+        "at" : "2027-01-01T14:42:55.168355Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"filer\",\"fingerprint\":\"sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"File what you are given.\",\"tools\":[{\"name\":\"save\",\"description\":\"Saves an item\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"File item 7\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.168796Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.169238Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.169405Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.169745Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/2\",\"modelCallId\":\"resumed-then-stopped-in-model-call/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.173037Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/2\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.173214Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.188677Z",
+        "formatVersion" : 1,
+        "type" : "run_resumed",
+        "dataJson" : "{\"fingerprint\":\"sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67\",\"changedTo\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.195398Z",
+        "formatVersion" : 1,
+        "type" : "decision_made",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/2\",\"outcome\":\"APPROVED\",\"decidedBy\":\"ana\",\"reason\":null,\"argumentsJson\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.199435Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"idempotencyKey\":\"resumed-then-stopped-in-model-call/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.199855Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/2\",\"output\":{\"content\":\"saved 7\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.200161Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"c1\",\"toolName\":\"save\",\"content\":\"saved 7\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.200313Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/3\",\"causedBy\":[\"resumed-then-stopped-in-model-call/2\"],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:55.200461Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"resumed-then-stopped-in-model-call/3\",\"changedRequest\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "resumed-then-stopped-in-model-call",
+        "agent" : {
+          "name" : "filer",
+          "fingerprint" : "sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67"
+        },
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.168355Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "File what you are given."
+        },
+        "tools" : [ {
+          "name" : "save",
+          "description" : "Saves an item",
+          "effect" : "side_effect",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "File item 7"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "save",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "7"
+              }
+            }
+          } ]
+        }, {
+          "role" : "tool",
+          "parts" : [ {
+            "type" : "tool_result",
+            "toolCallId" : "c1",
+            "isError" : false,
+            "content" : {
+              "state" : "recorded",
+              "value" : "saved 7"
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "resumed-then-stopped-in-model-call/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.168796Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.169238Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.169405Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.169405Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "resumed-then-stopped-in-model-call/2",
+        "type" : "tool_call",
+        "causedBy" : [ "resumed-then-stopped-in-model-call/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.169745Z",
+        "toolCallId" : "c1",
+        "tool" : "save",
+        "effect" : "side_effect",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "7"
+          }
+        },
+        "decisionReason" : "approval_required",
+        "decision" : {
+          "outcome" : "approved",
+          "decidedBy" : "ana",
+          "decidedAt" : "2027-01-01T14:42:55.195398Z"
+        },
+        "idempotencyKey" : "resumed-then-stopped-in-model-call/2",
+        "endedAt" : "2027-01-01T14:42:55.199855Z",
+        "result" : {
+          "state" : "recorded",
+          "value" : "saved 7"
+        }
+      }, {
+        "id" : "resumed-then-stopped-in-model-call/3",
+        "type" : "model_call",
+        "causedBy" : [ "resumed-then-stopped-in-model-call/2" ],
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.200313Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 3,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.200461Z",
+          "outcome" : "running"
+        } ]
+      } ]
+    }
+  },
+  "stopped-in-tool" : {
+    "journals" : {
+      "stopped-in-tool" : [ {
+        "at" : "2027-01-01T14:42:55.239803Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"writer\",\"fingerprint\":\"sha256:aeb847a46e7a00f188bec31901c35b9e7a2ea23027be690d7a7287cc0d04ffb6\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Write notes.\",\"tools\":[{\"name\":\"save_note\",\"description\":\"Saves an item\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Note item 3\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.240013Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"stopped-in-tool/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.240143Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"stopped-in-tool/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.240245Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"stopped-in-tool/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save_note\",\"argumentsJson\":\"{\\\"id\\\":\\\"3\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.240497Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"stopped-in-tool/2\",\"modelCallId\":\"stopped-in-tool/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save_note\",\"argumentsJson\":\"{\\\"id\\\":\\\"3\\\"}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.240859Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"stopped-in-tool/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"3\\\"}\",\"idempotencyKey\":\"stopped-in-tool/2\"}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "stopped-in-tool",
+        "agent" : {
+          "name" : "writer",
+          "fingerprint" : "sha256:aeb847a46e7a00f188bec31901c35b9e7a2ea23027be690d7a7287cc0d04ffb6"
+        },
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.239803Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Write notes."
+        },
+        "tools" : [ {
+          "name" : "save_note",
+          "description" : "Saves an item",
+          "effect" : "side_effect",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Note item 3"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "save_note",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "3"
+              }
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "stopped-in-tool/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.240013Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.240143Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.240245Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.240245Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "stopped-in-tool/2",
+        "type" : "tool_call",
+        "causedBy" : [ "stopped-in-tool/1" ],
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.240497Z",
+        "toolCallId" : "c1",
+        "tool" : "save_note",
+        "effect" : "side_effect",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "3"
+          }
+        },
+        "idempotencyKey" : "stopped-in-tool/2"
+      } ]
+    }
+  },
+  "stopped-in-model-call" : {
+    "journals" : {
+      "stopped-in-model-call" : [ {
+        "at" : "2027-01-01T14:42:55.247735Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"reader\",\"fingerprint\":\"sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Look things up.\",\"tools\":[{\"name\":\"lookup\",\"description\":\"Looks an item up\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Find item 1\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.247935Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.248072Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.248204Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.248437Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/2\",\"modelCallId\":\"stopped-in-model-call/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.249193Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"idempotencyKey\":\"stopped-in-model-call/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.249363Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/2\",\"output\":{\"content\":\"item 1\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.252387Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"c1\",\"toolName\":\"lookup\",\"content\":\"item 1\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.252579Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/3\",\"causedBy\":[\"stopped-in-model-call/2\"],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:55.252726Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"stopped-in-model-call/3\",\"changedRequest\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "stopped-in-model-call",
+        "agent" : {
+          "name" : "reader",
+          "fingerprint" : "sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee"
+        },
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.247735Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Look things up."
+        },
+        "tools" : [ {
+          "name" : "lookup",
+          "description" : "Looks an item up",
+          "effect" : "read_only",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Find item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "c1",
+            "name" : "lookup",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "id" : "1"
+              }
+            }
+          } ]
+        }, {
+          "role" : "tool",
+          "parts" : [ {
+            "type" : "tool_result",
+            "toolCallId" : "c1",
+            "isError" : false,
+            "content" : {
+              "state" : "recorded",
+              "value" : "item 1"
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "stopped-in-model-call/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.247935Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.248072Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.248204Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.248204Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "stopped-in-model-call/2",
+        "type" : "tool_call",
+        "causedBy" : [ "stopped-in-model-call/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.248437Z",
+        "toolCallId" : "c1",
+        "tool" : "lookup",
+        "effect" : "read_only",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "id" : "1"
+          }
+        },
+        "idempotencyKey" : "stopped-in-model-call/2",
+        "endedAt" : "2027-01-01T14:42:55.249363Z",
+        "result" : {
+          "state" : "recorded",
+          "value" : "item 1"
+        }
+      }, {
+        "id" : "stopped-in-model-call/3",
+        "type" : "model_call",
+        "causedBy" : [ "stopped-in-model-call/2" ],
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.252579Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 3,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.252726Z",
+          "outcome" : "running"
+        } ]
+      } ]
+    }
+  },
+  "nested" : {
+    "journals" : {
+      "nested" : [ {
+        "at" : "2027-01-01T14:42:55.261052Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"manager\",\"fingerprint\":\"sha256:a20dff0ec51d6e3334022329d14c9371c83cd23fcc8317a4174f4528aed1f24b\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Delegate.\",\"tools\":[{\"name\":\"reader\",\"description\":\"Helps\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"input\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"input\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Find item 1\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.261309Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"nested/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.261428Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"nested/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.261556Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"nested/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"m1\",\"name\":\"reader\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.261778Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"nested/2\",\"modelCallId\":\"nested/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"m1\",\"name\":\"reader\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.262151Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"nested/2\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"idempotencyKey\":\"nested/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.265266Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"nested/2\",\"childRunId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.270751Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"nested/2\",\"output\":{\"content\":\"Found it\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.272501Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"m1\",\"toolName\":\"reader\",\"content\":\"Found it\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.272763Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"nested/3\",\"causedBy\":[\"nested/2\"],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:55.272903Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"nested/3\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.273050Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"nested/3\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Done\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.273232Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Done\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":40,\"outputTokens\":20},\"cost\":null}"
+      } ],
+      "82f41c1e-c087-4e25-ad6f-355dc24d652f" : [ {
+        "at" : "2027-01-01T14:42:55.267252Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"reader\",\"fingerprint\":\"sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee\",\"parentRunId\":\"nested\",\"parentCallId\":\"nested/2\",\"instructions\":\"Look things up.\",\"tools\":[{\"name\":\"lookup\",\"description\":\"Looks an item up\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Do it\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.267549Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.267663Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.267763Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.267982Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/2\",\"modelCallId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"lookup\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.268392Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/2\",\"argumentsJson\":\"{\\\"id\\\":\\\"1\\\"}\",\"idempotencyKey\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.268620Z",
+        "formatVersion" : 1,
+        "type" : "tool_finished",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/2\",\"output\":{\"content\":\"item 1\",\"error\":false,\"sources\":[]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.268881Z",
+        "formatVersion" : 1,
+        "type" : "message_added",
+        "dataJson" : "{\"message\":{\"role\":\"TOOL\",\"parts\":[{\"type\":\"tool_result\",\"callId\":\"c1\",\"toolName\":\"lookup\",\"content\":\"item 1\",\"error\":false}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.269006Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/3\",\"causedBy\":[\"82f41c1e-c087-4e25-ad6f-355dc24d652f/2\"],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":3}"
+      }, {
+        "at" : "2027-01-01T14:42:55.269151Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/3\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.269305Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"82f41c1e-c087-4e25-ad6f-355dc24d652f/3\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Found it\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.269598Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Found it\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":20,\"outputTokens\":10},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "nested",
+        "agent" : {
+          "name" : "manager",
+          "fingerprint" : "sha256:a20dff0ec51d6e3334022329d14c9371c83cd23fcc8317a4174f4528aed1f24b"
+        },
+        "status" : "completed",
+        "startedAt" : "2027-01-01T14:42:55.261052Z",
+        "endedAt" : "2027-01-01T14:42:55.273232Z",
+        "output" : {
+          "state" : "recorded",
+          "value" : "Done"
+        },
+        "usage" : {
+          "inputTokens" : 40,
+          "outputTokens" : 20
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Delegate."
+        },
+        "tools" : [ {
+          "name" : "reader",
+          "description" : "Helps",
+          "effect" : "read_only",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "input" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "input" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Find item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "m1",
+            "name" : "reader",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "input" : "Do it"
+              }
+            }
+          } ]
+        }, {
+          "role" : "tool",
+          "parts" : [ {
+            "type" : "tool_result",
+            "toolCallId" : "m1",
+            "isError" : false,
+            "content" : {
+              "state" : "recorded",
+              "value" : "Found it"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Done"
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "nested/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.261309Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.261428Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.261556Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.261556Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "nested/2",
+        "type" : "tool_call",
+        "causedBy" : [ "nested/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.261778Z",
+        "toolCallId" : "m1",
+        "tool" : "reader",
+        "effect" : "read_only",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "input" : "Do it"
+          }
+        },
+        "idempotencyKey" : "nested/2",
+        "childRunId" : "82f41c1e-c087-4e25-ad6f-355dc24d652f",
+        "endedAt" : "2027-01-01T14:42:55.270751Z",
+        "result" : {
+          "state" : "recorded",
+          "value" : "Found it"
+        }
+      }, {
+        "id" : "nested/3",
+        "type" : "model_call",
+        "causedBy" : [ "nested/2" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.272763Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 3,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.272903Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.273050Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.273050Z",
+        "responseMessage" : 3,
+        "stopReason" : "complete",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      } ]
+    }
+  },
+  "nested-paused" : {
+    "journals" : {
+      "nested-paused" : [ {
+        "at" : "2027-01-01T14:42:55.279233Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"manager\",\"fingerprint\":\"sha256:a80b98f6b42665dafc4e98b1df349bb427cfa8f204199490f35a6a6ea1e65c0c\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Delegate.\",\"tools\":[{\"name\":\"filer\",\"description\":\"Helps\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"input\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"input\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"File item 7\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.279420Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"nested-paused/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.279521Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"nested-paused/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.279602Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"nested-paused/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"m1\",\"name\":\"filer\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.279803Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"nested-paused/2\",\"modelCallId\":\"nested-paused/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"m1\",\"name\":\"filer\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.280130Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"nested-paused/2\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"idempotencyKey\":\"nested-paused/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.280388Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"nested-paused/2\",\"childRunId\":\"3da967dd-2309-4fba-bed7-17f0c3318412\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.282383Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":20,\"outputTokens\":10},\"cost\":null}"
+      } ],
+      "3da967dd-2309-4fba-bed7-17f0c3318412" : [ {
+        "at" : "2027-01-01T14:42:55.280828Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"filer\",\"fingerprint\":\"sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67\",\"parentRunId\":\"nested-paused\",\"parentCallId\":\"nested-paused/2\",\"instructions\":\"File what you are given.\",\"tools\":[{\"name\":\"save\",\"description\":\"Saves an item\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Do it\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.281036Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"3da967dd-2309-4fba-bed7-17f0c3318412/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.281162Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"3da967dd-2309-4fba-bed7-17f0c3318412/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.281279Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"3da967dd-2309-4fba-bed7-17f0c3318412/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.281466Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"3da967dd-2309-4fba-bed7-17f0c3318412/2\",\"modelCallId\":\"3da967dd-2309-4fba-bed7-17f0c3318412/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.281687Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"3da967dd-2309-4fba-bed7-17f0c3318412/2\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.281762Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "nested-paused",
+        "agent" : {
+          "name" : "manager",
+          "fingerprint" : "sha256:a80b98f6b42665dafc4e98b1df349bb427cfa8f204199490f35a6a6ea1e65c0c"
+        },
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.279233Z",
+        "usage" : {
+          "inputTokens" : 20,
+          "outputTokens" : 10
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Delegate."
+        },
+        "tools" : [ {
+          "name" : "filer",
+          "description" : "Helps",
+          "effect" : "side_effect",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "input" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "input" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "File item 7"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "m1",
+            "name" : "filer",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "input" : "Do it"
+              }
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "nested-paused/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.279420Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.279521Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.279602Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.279602Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "nested-paused/2",
+        "type" : "tool_call",
+        "causedBy" : [ "nested-paused/1" ],
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.279803Z",
+        "toolCallId" : "m1",
+        "tool" : "filer",
+        "effect" : "side_effect",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "input" : "Do it"
+          }
+        },
+        "idempotencyKey" : "nested-paused/2",
+        "childRunId" : "3da967dd-2309-4fba-bed7-17f0c3318412"
+      } ]
+    }
+  },
+  "nested-stopped-in-model-call" : {
+    "journals" : {
+      "nested-stopped-in-model-call" : [ {
+        "at" : "2027-01-01T14:42:55.286120Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"manager\",\"fingerprint\":\"sha256:a20dff0ec51d6e3334022329d14c9371c83cd23fcc8317a4174f4528aed1f24b\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Delegate.\",\"tools\":[{\"name\":\"reader\",\"description\":\"Helps\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"input\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"input\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Find item 1\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.286378Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"nested-stopped-in-model-call/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.286523Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"nested-stopped-in-model-call/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.286656Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"nested-stopped-in-model-call/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"m1\",\"name\":\"reader\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.286890Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"nested-stopped-in-model-call/2\",\"modelCallId\":\"nested-stopped-in-model-call/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"m1\",\"name\":\"reader\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"providerData\":null},\"effect\":\"READ_ONLY\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.287273Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"nested-stopped-in-model-call/2\",\"argumentsJson\":\"{\\\"input\\\":\\\"Do it\\\"}\",\"idempotencyKey\":\"nested-stopped-in-model-call/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.287703Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"nested-stopped-in-model-call/2\",\"childRunId\":\"034c403f-5831-427d-b345-be3469f4da43\"}"
+      } ],
+      "034c403f-5831-427d-b345-be3469f4da43" : [ {
+        "at" : "2027-01-01T14:42:55.288179Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"reader\",\"fingerprint\":\"sha256:a9eed9de0b07e886d432c59c9118bc29aee0a8dd741db5edf13addaf53dea4ee\",\"parentRunId\":\"nested-stopped-in-model-call\",\"parentCallId\":\"nested-stopped-in-model-call/2\",\"instructions\":\"Look things up.\",\"tools\":[{\"name\":\"lookup\",\"description\":\"Looks an item up\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"READ_ONLY\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Do it\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.288361Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"034c403f-5831-427d-b345-be3469f4da43/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.288471Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"034c403f-5831-427d-b345-be3469f4da43/1\",\"changedRequest\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "nested-stopped-in-model-call",
+        "agent" : {
+          "name" : "manager",
+          "fingerprint" : "sha256:a20dff0ec51d6e3334022329d14c9371c83cd23fcc8317a4174f4528aed1f24b"
+        },
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.286120Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Delegate."
+        },
+        "tools" : [ {
+          "name" : "reader",
+          "description" : "Helps",
+          "effect" : "read_only",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "input" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "input" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Find item 1"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "m1",
+            "name" : "reader",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "input" : "Do it"
+              }
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "nested-stopped-in-model-call/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.286378Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.286523Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.286656Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.286656Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "nested-stopped-in-model-call/2",
+        "type" : "tool_call",
+        "causedBy" : [ "nested-stopped-in-model-call/1" ],
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.286890Z",
+        "toolCallId" : "m1",
+        "tool" : "reader",
+        "effect" : "read_only",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "input" : "Do it"
+          }
+        },
+        "idempotencyKey" : "nested-stopped-in-model-call/2",
+        "childRunId" : "034c403f-5831-427d-b345-be3469f4da43"
+      } ]
+    }
+  },
+  "graph" : {
+    "journals" : {
+      "graph" : [ {
+        "at" : "2027-01-01T14:42:55.324732Z",
+        "formatVersion" : 1,
+        "type" : "graph_started",
+        "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:dba1d60d08f2bb037e6bfbf469b50780f1103a53a88ea375f0fe9234b620e6a7\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.326667Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.329026Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.331510Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"graph/1\",\"childRunId\":\"a908a193-96a0-4492-a7e0-46c8e49ed8e4\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.335828Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.342816Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph/2\",\"path\":\"1:check\",\"node\":\"check\",\"causedBy\":[\"graph/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.343781Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.344800Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\",\"next\":\"send\",\"branchEnds\":null,\"routeTargets\":[\"send\",\"END\"]}"
+      }, {
+        "at" : "2027-01-01T14:42:55.345119Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph/3\",\"path\":\"2:send\",\"node\":\"send\",\"causedBy\":[\"graph/2\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.345178Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.345441Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\",\\\"sent\\\"]}\",\"next\":\"END\",\"branchEnds\":null,\"routeTargets\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.346842Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\",\\\"sent\\\"]}\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ],
+      "a908a193-96a0-4492-a7e0-46c8e49ed8e4" : [ {
+        "at" : "2027-01-01T14:42:55.331801Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"graph\",\"parentCallId\":\"graph/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.331980Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"a908a193-96a0-4492-a7e0-46c8e49ed8e4/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.332083Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"a908a193-96a0-4492-a7e0-46c8e49ed8e4/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.332185Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"a908a193-96a0-4492-a7e0-46c8e49ed8e4/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.332334Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "graph",
+        "agent" : {
+          "name" : "orders",
+          "fingerprint" : "sha256:dba1d60d08f2bb037e6bfbf469b50780f1103a53a88ea375f0fe9234b620e6a7"
+        },
+        "graph" : {
+          "name" : "orders"
+        },
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "status" : "completed",
+        "startedAt" : "2027-01-01T14:42:55.324732Z",
+        "endedAt" : "2027-01-01T14:42:55.346842Z",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked", "sent" ]
+          }
+        },
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : ""
+        },
+        "tools" : [ ],
+        "messages" : [ ]
+      },
+      "operations" : [ {
+        "id" : "graph/1",
+        "type" : "step",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.326667Z",
+        "node" : "draft",
+        "path" : "0:draft",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "childRunId" : "a908a193-96a0-4492-a7e0-46c8e49ed8e4",
+        "endedAt" : "2027-01-01T14:42:55.335828Z",
+        "next" : "check",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two" ]
+          }
+        }
+      }, {
+        "id" : "graph/2",
+        "type" : "step",
+        "causedBy" : [ "graph/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.342816Z",
+        "node" : "check",
+        "path" : "1:check",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two" ]
+          }
+        },
+        "endedAt" : "2027-01-01T14:42:55.344800Z",
+        "next" : "send",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked" ]
+          }
+        },
+        "route" : {
+          "targets" : [ "send", "END" ]
+        }
+      }, {
+        "id" : "graph/3",
+        "type" : "step",
+        "causedBy" : [ "graph/2" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.345119Z",
+        "node" : "send",
+        "path" : "2:send",
+        "effect" : "side_effect",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked" ]
+          }
+        },
+        "endedAt" : "2027-01-01T14:42:55.345441Z",
+        "next" : "END",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked", "sent" ]
+          }
+        }
+      } ]
+    }
+  },
+  "graph-paused" : {
+    "journals" : {
+      "graph-paused" : [ {
+        "at" : "2027-01-01T14:42:55.362022Z",
+        "formatVersion" : 1,
+        "type" : "graph_started",
+        "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:a91d384602b610c623eac8f41e2a269225e86e5bb18a7650b9110a691d3419f4\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.362207Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.362296Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-paused/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.362596Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"graph-paused/1\",\"childRunId\":\"cb75adbc-2eb9-4423-b240-79ea071a1437\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.363983Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph-paused/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.364153Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused/2\",\"path\":\"1:check\",\"node\":\"check\",\"causedBy\":[\"graph-paused/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.364217Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-paused/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.364474Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph-paused/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\",\"next\":\"send\",\"branchEnds\":null,\"routeTargets\":[\"send\",\"END\"]}"
+      }, {
+        "at" : "2027-01-01T14:42:55.364600Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused/3\",\"path\":\"2:send\",\"node\":\"send\",\"causedBy\":[\"graph-paused/2\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.364677Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"graph-paused/3\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.364828Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ],
+      "cb75adbc-2eb9-4423-b240-79ea071a1437" : [ {
+        "at" : "2027-01-01T14:42:55.362862Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"graph-paused\",\"parentCallId\":\"graph-paused/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.363361Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"cb75adbc-2eb9-4423-b240-79ea071a1437/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.363470Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"cb75adbc-2eb9-4423-b240-79ea071a1437/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.363572Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"cb75adbc-2eb9-4423-b240-79ea071a1437/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.363709Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "graph-paused",
+        "agent" : {
+          "name" : "orders",
+          "fingerprint" : "sha256:a91d384602b610c623eac8f41e2a269225e86e5bb18a7650b9110a691d3419f4"
+        },
+        "graph" : {
+          "name" : "orders"
+        },
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.362022Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : ""
+        },
+        "tools" : [ ],
+        "messages" : [ ]
+      },
+      "operations" : [ {
+        "id" : "graph-paused/1",
+        "type" : "step",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.362207Z",
+        "node" : "draft",
+        "path" : "0:draft",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "childRunId" : "cb75adbc-2eb9-4423-b240-79ea071a1437",
+        "endedAt" : "2027-01-01T14:42:55.363983Z",
+        "next" : "check",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two" ]
+          }
+        }
+      }, {
+        "id" : "graph-paused/2",
+        "type" : "step",
+        "causedBy" : [ "graph-paused/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.364153Z",
+        "node" : "check",
+        "path" : "1:check",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two" ]
+          }
+        },
+        "endedAt" : "2027-01-01T14:42:55.364474Z",
+        "next" : "send",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked" ]
+          }
+        },
+        "route" : {
+          "targets" : [ "send", "END" ]
+        }
+      }, {
+        "id" : "graph-paused/3",
+        "type" : "step",
+        "causedBy" : [ "graph-paused/2" ],
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.364600Z",
+        "node" : "send",
+        "path" : "2:send",
+        "effect" : "side_effect",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked" ]
+          }
+        },
+        "decisionReason" : "approval_required"
+      } ]
+    }
+  },
+  "graph-paused-in-agent" : {
+    "journals" : {
+      "graph-paused-in-agent" : [ {
+        "at" : "2027-01-01T14:42:55.368823Z",
+        "formatVersion" : 1,
+        "type" : "graph_started",
+        "dataJson" : "{\"graphName\":\"filing\",\"fingerprint\":\"sha256:b7d3002b99a2a3364d25bd17455dd5e9cb489d9d175d4930b7ae2c138d1ee135\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"7\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.368957Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused-in-agent/1\",\"path\":\"0:file\",\"node\":\"file\",\"causedBy\":[],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"7\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.369022Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-paused-in-agent/1\",\"stateJson\":\"{\\\"item\\\":\\\"7\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.369411Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"graph-paused-in-agent/1\",\"childRunId\":\"ac518e97-71ad-491e-b38a-4310d509d155\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.370621Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ],
+      "ac518e97-71ad-491e-b38a-4310d509d155" : [ {
+        "at" : "2027-01-01T14:42:55.369769Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"filer\",\"fingerprint\":\"sha256:acb6759d1d0b94ce3a9f1d49c4235bf627b11e4064a49e36aff1e410f95ebe67\",\"parentRunId\":\"graph-paused-in-agent\",\"parentCallId\":\"graph-paused-in-agent/1\",\"instructions\":\"File what you are given.\",\"tools\":[{\"name\":\"save\",\"description\":\"Saves an item\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"id\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"id\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"File item 7\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.369884Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"ac518e97-71ad-491e-b38a-4310d509d155/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.369981Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"ac518e97-71ad-491e-b38a-4310d509d155/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.370050Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"ac518e97-71ad-491e-b38a-4310d509d155/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.370210Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"ac518e97-71ad-491e-b38a-4310d509d155/2\",\"modelCallId\":\"ac518e97-71ad-491e-b38a-4310d509d155/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"c1\",\"name\":\"save\",\"argumentsJson\":\"{\\\"id\\\":\\\"7\\\"}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.370446Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"ac518e97-71ad-491e-b38a-4310d509d155/2\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.370507Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "graph-paused-in-agent",
+        "agent" : {
+          "name" : "filing",
+          "fingerprint" : "sha256:b7d3002b99a2a3364d25bd17455dd5e9cb489d9d175d4930b7ae2c138d1ee135"
+        },
+        "graph" : {
+          "name" : "filing"
+        },
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "7",
+            "notes" : [ ]
+          }
+        },
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.368823Z",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : ""
+        },
+        "tools" : [ ],
+        "messages" : [ ]
+      },
+      "operations" : [ {
+        "id" : "graph-paused-in-agent/1",
+        "type" : "step",
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.368957Z",
+        "node" : "file",
+        "path" : "0:file",
+        "effect" : "side_effect",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "7",
+            "notes" : [ ]
+          }
+        },
+        "childRunId" : "ac518e97-71ad-491e-b38a-4310d509d155"
+      } ]
+    }
+  },
+  "graph-stopped-in-step" : {
+    "journals" : {
+      "graph-stopped-in-step" : [ {
+        "at" : "2027-01-01T14:42:55.373100Z",
+        "formatVersion" : 1,
+        "type" : "graph_started",
+        "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:dba1d60d08f2bb037e6bfbf469b50780f1103a53a88ea375f0fe9234b620e6a7\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.373237Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.373300Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.373629Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/1\",\"childRunId\":\"558c07ec-f282-4ace-82cb-9e35d097665d\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374226Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374337Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/2\",\"path\":\"1:check\",\"node\":\"check\",\"causedBy\":[\"graph-stopped-in-step/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374385Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374512Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\",\"next\":\"send\",\"branchEnds\":null,\"routeTargets\":[\"send\",\"END\"]}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374581Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/3\",\"path\":\"2:send\",\"node\":\"send\",\"causedBy\":[\"graph-stopped-in-step/2\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374612Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-stopped-in-step/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\"}"
+      } ],
+      "558c07ec-f282-4ace-82cb-9e35d097665d" : [ {
+        "at" : "2027-01-01T14:42:55.373804Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"graph-stopped-in-step\",\"parentCallId\":\"graph-stopped-in-step/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.373903Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"558c07ec-f282-4ace-82cb-9e35d097665d/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.373965Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"558c07ec-f282-4ace-82cb-9e35d097665d/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374037Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"558c07ec-f282-4ace-82cb-9e35d097665d/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.374133Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "graph-stopped-in-step",
+        "agent" : {
+          "name" : "orders",
+          "fingerprint" : "sha256:dba1d60d08f2bb037e6bfbf469b50780f1103a53a88ea375f0fe9234b620e6a7"
+        },
+        "graph" : {
+          "name" : "orders"
+        },
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.373100Z",
+        "usage" : {
+          "inputTokens" : 0,
+          "outputTokens" : 0
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : ""
+        },
+        "tools" : [ ],
+        "messages" : [ ]
+      },
+      "operations" : [ {
+        "id" : "graph-stopped-in-step/1",
+        "type" : "step",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.373237Z",
+        "node" : "draft",
+        "path" : "0:draft",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "childRunId" : "558c07ec-f282-4ace-82cb-9e35d097665d",
+        "endedAt" : "2027-01-01T14:42:55.374226Z",
+        "next" : "check",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two" ]
+          }
+        }
+      }, {
+        "id" : "graph-stopped-in-step/2",
+        "type" : "step",
+        "causedBy" : [ "graph-stopped-in-step/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.374337Z",
+        "node" : "check",
+        "path" : "1:check",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two" ]
+          }
+        },
+        "endedAt" : "2027-01-01T14:42:55.374512Z",
+        "next" : "send",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked" ]
+          }
+        },
+        "route" : {
+          "targets" : [ "send", "END" ]
+        }
+      }, {
+        "id" : "graph-stopped-in-step/3",
+        "type" : "step",
+        "causedBy" : [ "graph-stopped-in-step/2" ],
+        "status" : "running",
+        "startedAt" : "2027-01-01T14:42:55.374581Z",
+        "node" : "send",
+        "path" : "2:send",
+        "effect" : "side_effect",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "Two", "checked" ]
+          }
+        }
+      } ]
+    }
+  },
+  "graph-paused-in-branch" : {
+    "journals" : {
+      "graph-paused-in-branch" : [ {
+        "at" : "2027-01-01T14:42:55.379275Z",
+        "formatVersion" : 1,
+        "type" : "graph_started",
+        "dataJson" : "{\"graphName\":\"branches\",\"fingerprint\":\"sha256:1ba95b1fdc8c62b5c11f141b22134b6c7b408274b786351caaf04c0c8dceafde\",\"parentRunId\":null,\"parentCallId\":null,\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.379357Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/1\",\"path\":\"0:prepare\",\"node\":\"prepare\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.379391Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.380006Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/2\",\"path\":\"0:prepare/publish/0:publish\",\"node\":\"publish\",\"causedBy\":[\"graph-paused-in-branch/1\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.380048Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/2\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.380236Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/3\",\"path\":\"0:prepare/index/0:index\",\"node\":\"index\",\"causedBy\":[\"graph-paused-in-branch/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.380270Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.380401Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"graph-paused-in-branch/3\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"indexed\\\"]}\",\"next\":\"END\",\"branchEnds\":null,\"routeTargets\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.381109Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":0,\"outputTokens\":0},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "graph-paused-in-branch",
+        "agent" : {
+          "name" : "branches",
+          "fingerprint" : "sha256:1ba95b1fdc8c62b5c11f141b22134b6c7b408274b786351caaf04c0c8dceafde"
+        },
+        "graph" : {
+          "name" : "branches"
+        },
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.379275Z",
+        "usage" : {
+          "inputTokens" : 0,
+          "outputTokens" : 0
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : ""
+        },
+        "tools" : [ ],
+        "messages" : [ ]
+      },
+      "operations" : [ {
+        "id" : "graph-paused-in-branch/1",
+        "type" : "step",
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.379357Z",
+        "node" : "prepare",
+        "path" : "0:prepare",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        }
+      }, {
+        "id" : "graph-paused-in-branch/2",
+        "type" : "step",
+        "causedBy" : [ "graph-paused-in-branch/1" ],
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.380006Z",
+        "node" : "publish",
+        "path" : "0:prepare/publish/0:publish",
+        "effect" : "side_effect",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "decisionReason" : "approval_required"
+      }, {
+        "id" : "graph-paused-in-branch/3",
+        "type" : "step",
+        "causedBy" : [ "graph-paused-in-branch/1" ],
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.380236Z",
+        "node" : "index",
+        "path" : "0:prepare/index/0:index",
+        "effect" : "read_only",
+        "input" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "endedAt" : "2027-01-01T14:42:55.380401Z",
+        "next" : "END",
+        "output" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ "indexed" ]
+          }
+        }
+      } ]
+    }
+  },
+  "graph-as-tool-paused" : {
+    "journals" : {
+      "graph-as-tool-paused" : [ {
+        "at" : "2027-01-01T14:42:55.384801Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"clerk\",\"fingerprint\":\"sha256:1e29c1f2372cd327505a1ddc0ce4db04fac9821529c5630bade5eaeff13b4d4c\",\"parentRunId\":null,\"parentCallId\":null,\"instructions\":\"Order things.\",\"tools\":[{\"name\":\"orders\",\"description\":\"Orders an item\",\"inputSchemaJson\":\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"item\\\":{\\\"type\\\":\\\"string\\\"},\\\"notes\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"string\\\"}}},\\\"required\\\":[\\\"item\\\",\\\"notes\\\"],\\\"additionalProperties\\\":false}\",\"effect\":\"SIDE_EFFECT\"}],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Order tea\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.384960Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"graph-as-tool-paused/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.385053Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"graph-as-tool-paused/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.385161Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"graph-as-tool-paused/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"g1\",\"name\":\"orders\",\"argumentsJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\",\"providerData\":null}]},\"stopReason\":\"TOOL_CALLS\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.385317Z",
+        "formatVersion" : 1,
+        "type" : "tool_requested",
+        "dataJson" : "{\"callId\":\"graph-as-tool-paused/2\",\"modelCallId\":\"graph-as-tool-paused/1\",\"call\":{\"type\":\"tool_call\",\"id\":\"g1\",\"name\":\"orders\",\"argumentsJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\",\"providerData\":null},\"effect\":\"SIDE_EFFECT\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.385689Z",
+        "formatVersion" : 1,
+        "type" : "tool_started",
+        "dataJson" : "{\"callId\":\"graph-as-tool-paused/2\",\"argumentsJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\",\"idempotencyKey\":\"graph-as-tool-paused/2\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.385977Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"graph-as-tool-paused/2\",\"childRunId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.388851Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":20,\"outputTokens\":10},\"cost\":null}"
+      } ],
+      "7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b" : [ {
+        "at" : "2027-01-01T14:42:55.386751Z",
+        "formatVersion" : 1,
+        "type" : "graph_started",
+        "dataJson" : "{\"graphName\":\"orders\",\"fingerprint\":\"sha256:a91d384602b610c623eac8f41e2a269225e86e5bb18a7650b9110a691d3419f4\",\"parentRunId\":\"graph-as-tool-paused\",\"parentCallId\":\"graph-as-tool-paused/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.386870Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/1\",\"path\":\"0:draft\",\"node\":\"draft\",\"causedBy\":[],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.386919Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387154Z",
+        "formatVersion" : 1,
+        "type" : "agent_called",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/1\",\"childRunId\":\"a9ab6974-a2d4-4374-97b6-cf9fd8ce5840\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387764Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/1\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\",\"next\":\"check\",\"branchEnds\":null,\"routeTargets\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387868Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/2\",\"path\":\"1:check\",\"node\":\"check\",\"causedBy\":[\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/1\"],\"effect\":\"READ_ONLY\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387908Z",
+        "formatVersion" : 1,
+        "type" : "step_started",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.388052Z",
+        "formatVersion" : 1,
+        "type" : "step_finished",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/2\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\",\"next\":\"send\",\"branchEnds\":null,\"routeTargets\":[\"send\",\"END\"]}"
+      }, {
+        "at" : "2027-01-01T14:42:55.388122Z",
+        "formatVersion" : 1,
+        "type" : "step_requested",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/3\",\"path\":\"2:send\",\"node\":\"send\",\"causedBy\":[\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/2\"],\"effect\":\"SIDE_EFFECT\",\"stateJson\":\"{\\\"item\\\":\\\"tea\\\",\\\"notes\\\":[\\\"Two\\\",\\\"checked\\\"]}\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.388158Z",
+        "formatVersion" : 1,
+        "type" : "decision_requested",
+        "dataJson" : "{\"callId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/3\",\"reason\":\"APPROVAL_REQUIRED\"}"
+      }, {
+        "at" : "2027-01-01T14:42:55.388194Z",
+        "formatVersion" : 1,
+        "type" : "run_paused",
+        "dataJson" : "{\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ],
+      "a9ab6974-a2d4-4374-97b6-cf9fd8ce5840" : [ {
+        "at" : "2027-01-01T14:42:55.387282Z",
+        "formatVersion" : 1,
+        "type" : "run_started",
+        "dataJson" : "{\"agentName\":\"drafter\",\"fingerprint\":\"sha256:584474c593ff6c7fb4ab906b0fbf9ffefb18189cf212b0db1bb84dedd582ce2e\",\"parentRunId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b\",\"parentCallId\":\"7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b/1\",\"instructions\":\"\",\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":16000,\"input\":{\"role\":\"USER\",\"parts\":[{\"type\":\"text\",\"text\":\"Draft an order for tea\",\"providerData\":null}]}}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387387Z",
+        "formatVersion" : 1,
+        "type" : "model_call_started",
+        "dataJson" : "{\"callId\":\"a9ab6974-a2d4-4374-97b6-cf9fd8ce5840/1\",\"causedBy\":[],\"provider\":\"test\",\"model\":\"scripted\",\"messageCount\":1}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387458Z",
+        "formatVersion" : 1,
+        "type" : "model_attempt_started",
+        "dataJson" : "{\"callId\":\"a9ab6974-a2d4-4374-97b6-cf9fd8ce5840/1\",\"changedRequest\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387541Z",
+        "formatVersion" : 1,
+        "type" : "model_call_finished",
+        "dataJson" : "{\"callId\":\"a9ab6974-a2d4-4374-97b6-cf9fd8ce5840/1\",\"response\":{\"message\":{\"role\":\"ASSISTANT\",\"parts\":[{\"type\":\"text\",\"text\":\"Two\",\"providerData\":null}]},\"stopReason\":\"COMPLETE\",\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"model\":\"scripted\"},\"cost\":null}"
+      }, {
+        "at" : "2027-01-01T14:42:55.387659Z",
+        "formatVersion" : 1,
+        "type" : "run_finished",
+        "dataJson" : "{\"status\":\"COMPLETED\",\"outputJson\":\"\\\"Two\\\"\",\"error\":null,\"limit\":null,\"usage\":{\"inputTokens\":10,\"outputTokens\":5},\"cost\":null}"
+      } ]
+    },
+    "record" : {
+      "format" : "langbraid.run-record",
+      "version" : "0.1-draft",
+      "run" : {
+        "id" : "graph-as-tool-paused",
+        "agent" : {
+          "name" : "clerk",
+          "fingerprint" : "sha256:1e29c1f2372cd327505a1ddc0ce4db04fac9821529c5630bade5eaeff13b4d4c"
+        },
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.384801Z",
+        "usage" : {
+          "inputTokens" : 20,
+          "outputTokens" : 10
+        }
+      },
+      "conversation" : {
+        "instructions" : {
+          "state" : "recorded",
+          "value" : "Order things."
+        },
+        "tools" : [ {
+          "name" : "orders",
+          "description" : "Orders an item",
+          "effect" : "side_effect",
+          "inputSchema" : {
+            "type" : "object",
+            "properties" : {
+              "item" : {
+                "type" : "string"
+              },
+              "notes" : {
+                "type" : "array",
+                "items" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "required" : [ "item", "notes" ],
+            "additionalProperties" : false
+          }
+        } ],
+        "messages" : [ {
+          "role" : "user",
+          "parts" : [ {
+            "type" : "text",
+            "text" : {
+              "state" : "recorded",
+              "value" : "Order tea"
+            }
+          } ]
+        }, {
+          "role" : "assistant",
+          "parts" : [ {
+            "type" : "tool_call",
+            "toolCallId" : "g1",
+            "name" : "orders",
+            "arguments" : {
+              "state" : "recorded",
+              "value" : {
+                "item" : "tea",
+                "notes" : [ ]
+              }
+            }
+          } ]
+        } ]
+      },
+      "operations" : [ {
+        "id" : "graph-as-tool-paused/1",
+        "type" : "model_call",
+        "status" : "succeeded",
+        "startedAt" : "2027-01-01T14:42:55.384960Z",
+        "provider" : "test",
+        "model" : "scripted",
+        "request" : {
+          "messageCount" : 1,
+          "maxOutputTokens" : 16000
+        },
+        "attempts" : [ {
+          "startedAt" : "2027-01-01T14:42:55.385053Z",
+          "outcome" : "succeeded",
+          "endedAt" : "2027-01-01T14:42:55.385161Z"
+        } ],
+        "endedAt" : "2027-01-01T14:42:55.385161Z",
+        "responseMessage" : 1,
+        "stopReason" : "tool_calls",
+        "usage" : {
+          "inputTokens" : 10,
+          "outputTokens" : 5
+        }
+      }, {
+        "id" : "graph-as-tool-paused/2",
+        "type" : "tool_call",
+        "causedBy" : [ "graph-as-tool-paused/1" ],
+        "status" : "awaiting_decision",
+        "startedAt" : "2027-01-01T14:42:55.385317Z",
+        "toolCallId" : "g1",
+        "tool" : "orders",
+        "effect" : "side_effect",
+        "arguments" : {
+          "state" : "recorded",
+          "value" : {
+            "item" : "tea",
+            "notes" : [ ]
+          }
+        },
+        "idempotencyKey" : "graph-as-tool-paused/2",
+        "childRunId" : "7e51caf2-efaf-4e2f-ae47-c93cb4e77d6b"
+      } ]
+    }
+  }
+}

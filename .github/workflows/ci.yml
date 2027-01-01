@@ -67,7 +67,8 @@ jobs:
       - name: Call the tools from Java
         run: mvn -B -ntp -pl langbraid-mcp -am verify -Dtest='PolyglotToolsTest' -Dsurefire.failIfNoSpecifiedTests=false
 
-  # Code written for 0.1.0, built and tested unchanged against this version.
+  # Code written for earlier releases, built and tested unchanged against this version, and runs
+  # that 0.1.1 and this version write for each other.
   compat:
     runs-on: ubuntu-latest
     steps:
@@ -82,6 +83,12 @@ jobs:
       - run: mvn -B -ntp install -DskipTests
       - name: Build and run the 0.1.0 examples and tests
         run: sh compat/run-v0.1.0.sh
+      - name: Build and run the 0.1.1 examples and tests
+        env:
+          LANGBRAID_PYTHON: required
+        run: sh compat/run-v0.1.1.sh
+      - name: Share a store with 0.1.1
+        run: sh compat/run-rolling.sh
 
   # Each Collector setup in telemetry/, with its backends, read back after a run.
   telemetry:
