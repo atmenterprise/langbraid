@@ -50,6 +50,15 @@
             <artifactId>langbraid-otel</artifactId>
         </dependency>
         <dependency>
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-mcp</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Not only for tests: its scripted model lets examples run without a real one. -->
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-test</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId>
         </dependency>
@@ -66,6 +75,11 @@
             <artifactId>slf4j-simple</artifactId>
             <version>${slf4j.version}</version>
             <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

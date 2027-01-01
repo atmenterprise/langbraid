@@ -54,7 +54,7 @@ Pull requests that break these rules will be asked to change.
 Every change needs tests, and tests must run offline.
 
 - Use `ScriptedModel` from `langbraid-test` for agent behaviour, instead of calling a real model.
-- A new `ChatModel` must pass `ChatModelContract`, and a new `RunStore` must pass `RunStoreContract`, including its crash tests.
+- A new `ChatModel` must pass `ChatModelContract`, a new `RunStore` must pass `RunStoreContract`, including its crash tests, and a new `ContentStore` must pass `ContentStoreContract`.
 - Provider tests replay recorded HTTP traffic. To record again against the real service, set the provider's credentials and run, for example:
 
   ```sh

@@ -10,6 +10,10 @@ Each topic has its own package under `uk.appsthatmatter.langbraid.examples`:
 | `streaming` | `StreamingExample` |
 | `approval` | `ApprovalExample` |
 | `graph` | `GraphExample` |
+| `conversation` | `ConversationExample` |
+| `context` | `ContextExample` |
+| `skills` | `SkillsExample`, with the skills in [skills](skills) |
+| `mcp` | `McpServerExample` |
 | `telemetry` | `TelemetryExample` |
 | `providers` | One example of a native feature for each provider |
 | `support` | `Models`, which picks the model from the command line for every example |
@@ -52,6 +56,47 @@ mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examp
 
 ```sh
 mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.graph.GraphExample -Dexec.args="ollama"
+```
+
+## Without a model provider
+
+The next four examples use a scripted model unless you name a provider, so they run offline and cost nothing. Their tests run them too. With a provider, for example `-Dexec.args="ollama"`, the model decides what to do, so a run can differ from the description.
+
+### A conversation
+
+`ConversationExample` is the code in the [conversations guide](../docs/guides/conversations.md): a follow-up question, a turn that waits for approval and is given up, a user who is refused, and deletion.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.conversation.ConversationExample
+```
+
+### A log that is larger than the context
+
+`ContextExample` reads a 50 KB log with a budget of about 5,300 tokens, as in the [context guide](../docs/guides/context.md). The log is saved in a file, the model reads it in parts, and older parts are replaced by a summary. It prints the run's timeline, then deletes the run and the file.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.context.ContextExample
+```
+
+Of the providers, only `ollama` works here. The others need their model's `contextWindow`, which the command line can't set.
+
+### Skills
+
+`SkillsExample` loads the skill in [skills/refunds](skills/refunds/SKILL.md), reads its policy, and then has its tool, which waits for approval. See the [skills guide](../docs/guides/skills.md). With a provider, it approves the refund without asking you: the tool only returns a text.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.skills.SkillsExample
+```
+
+### An agent served over MCP
+
+`McpServerExample` serves an agent over [MCP](../docs/guides/mcp.md#offering-agents-to-mcp-hosts), and calls it from a second agent that plays the host. The approval passes through the host, which asks its own user first. Here the example answers for the user.
+
+```sh
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.mcp.McpServerExample
+
+# Only serve, on http://127.0.0.1:8081/mcp, for a host of your own:
+mvn -q -pl examples exec:java -Dexec.mainClass=uk.appsthatmatter.langbraid.examples.mcp.McpServerExample -Dexec.args="serve ollama"
 ```
 
 ## One feature of each provider
