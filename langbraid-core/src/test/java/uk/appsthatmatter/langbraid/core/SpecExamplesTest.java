@@ -43,18 +43,24 @@ class SpecExamplesTest {
         assertEquals(shouldBeValid, errors.isEmpty(), () -> example + ": " + errors);
     }
 
-    /** Readers written for LangBraid 0.1.0 can read everything valid now. */
+    /** Readers written for an earlier release can read everything valid now. */
     @ParameterizedTest
     @MethodSource("examples")
-    void aValidExampleIsValidForReadersOfVersion010(Path example) throws IOException {
-        String kind = example.getParent().getFileName().toString();
-        Path old = SPEC.resolve("compat/v0.1.0/" + kind + ".schema.json");
-        if (!example.getFileName().toString().startsWith("valid-") || !Files.exists(old)) {
+    void aValidExampleIsValidForReadersOfEarlierReleases(Path example) throws IOException {
+        if (!example.getFileName().toString().startsWith("valid-")) {
             return;
         }
-        var errors = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
-                .getSchema(JSON.readTree(old.toFile()))
-                .validate(JSON.readTree(example.toFile()));
-        assertTrue(errors.isEmpty(), () -> example + ": " + errors);
+        String kind = example.getParent().getFileName().toString();
+        for (String release : List.of("v0.1.0", "v0.1.1")) {
+            Path old = SPEC.resolve("compat/" + release + "/" + kind + ".schema.json");
+            if (!Files.exists(old)) {
+                // 0.1.0 had no graphs.
+                continue;
+            }
+            var errors = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                    .getSchema(JSON.readTree(old.toFile()))
+                    .validate(JSON.readTree(example.toFile()));
+            assertTrue(errors.isEmpty(), () -> example + " for " + release + ": " + errors);
+        }
     }
 }

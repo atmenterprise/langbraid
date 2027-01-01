@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:langbraid:run-event:0.1-draft",
+  "title": "LangBraid run event",
+  "description": "One streamed event. Consumers must ignore event types they do not know.",
+  "type": "object",
+  "required": [
+    "version",
+    "runId",
+    "sequence",
+    "at",
+    "type"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^0\\.1(-draft)?$"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Increases by one within a run."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "type": {
+      "type": "string"
+    },
+    "operationId": {
+      "type": "string"
+    },
+    "parentId": {
+      "type": "string",
+      "description": "The operation that contains this one. It can belong to the run that called this one."
+    },
+    "id": {
+      "type": "string",
+      "description": "Set by langbraid-server: where the event is in the run's stream, to send back as Last-Event-ID. A kept event has an ID such as \"17\". A text or reasoning delta has one such as \"17.3\", because the server doesn't keep deltas once their message completes."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run_started"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name, or the graph's for a graph's run."
+          },
+          "resumed": {
+            "type": "boolean",
+            "description": "True when a paused or interrupted run continues."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "text_delta"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "reasoning_delta"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "attempt_discarded"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "description": "Discard all text streamed so far for this operation.",
+        "required": [
+          "operationId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message_completed"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "messageIndex"
+        ],
+        "properties": {
+          "messageIndex": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "tool_started"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "parentId",
+          "tool"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "tool_finished"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "parentId",
+          "tool",
+          "status"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "rejected",
+              "cancelled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "decision_requested"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "tool"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "approval_required, or outcome_unknown when a tool was interrupted and nobody knows whether it took effect. New reasons may be added."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "run_finished"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "awaiting_decision",
+              "completed",
+              "limit_reached",
+              "failed",
+              "cancelled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "step_started"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "node"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          }
+        },
+        "description": "A graph step is about to run."
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "step_finished"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "node",
+          "next"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string",
+            "description": "The node the graph goes to next, or END."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "text"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Sent by langbraid-server when a message completes: the message's whole text. It replaces any text_delta events of the same run and operation that the client saw, so a client that reconnects gets the text once."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "reasoning"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "operationId",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Like text, for the message's reasoning."
+          }
+        }
+      }
+    }
+  ]
+}

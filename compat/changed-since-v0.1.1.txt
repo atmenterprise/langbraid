@@ -1,0 +1,6 @@
+# 0.1.1 counted tokens read from or written to a cache only as input. Since 0.1.2 the usage also
+# says how many they were, so it no longer equals one without them. The input is the same.
+ClaudeModelTest#ignoresWorkThatADeclinedModelDidBeforeAFallback
+ClaudeModelTest#reportsARefusal
+# Lists every route of the server. 0.1.2 added those for conversations, and changed no other.
+LangbraidServerTest#theOpenApiDescriptionCoversEveryRoute
