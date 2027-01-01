@@ -31,7 +31,7 @@ import uk.appsthatmatter.langbraid.server.internal.run.Target;
 /**
  * Serves an application's agents and graphs over HTTP, as {@code spec/server.openapi.json}
  * describes. Clients start runs, stream their events, decide on calls that wait for approval,
- * and read run records.
+ * and read run records. Runs of an agent can be turns of a conversation.
  *
  * <pre>{@code
  * LangbraidServer server = LangbraidServer.builder()
@@ -103,7 +103,7 @@ public final class LangbraidServer implements AutoCloseable {
         }
 
         /**
-         * Says who makes each request. Required unless the server is bound to the local
+         * Says who makes each request, and for which tenant. Required unless the server is bound to the local
          * machine. There, without one, a request that names the local machine in its Host
          * header is made by the user {@code "local"}, and any other is refused.
          */

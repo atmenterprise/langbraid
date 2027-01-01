@@ -20,6 +20,7 @@ import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
 import uk.appsthatmatter.langbraid.server.access.Authenticator;
+import uk.appsthatmatter.langbraid.server.access.Caller;
 import uk.appsthatmatter.langbraid.server.access.Request;
 import uk.appsthatmatter.langbraid.server.internal.ApiException;
 import uk.appsthatmatter.langbraid.server.internal.ServerJson;
@@ -34,6 +35,7 @@ public final class HttpApi {
     private static final Logger LOG = LoggerFactory.getLogger(HttpApi.class);
     private static final Pattern RUN = Pattern.compile(
             "^/v1/runs/([^/]+)(/events|/decisions|/resume|/cancel|/record|/timeline|/graph)?$");
+    private static final Pattern CONVERSATION = Pattern.compile("^/v1/conversations/([^/]+)$");
     private static final int MAX_BODY = 1 << 20;
     private static final long KEEP_ALIVE_MILLIS = 15_000;
     private static final String OPENAPI = "/uk/appsthatmatter/langbraid/server/server.openapi.json";
@@ -74,14 +76,14 @@ public final class HttpApi {
         }
         Request request = new Request(method, path, exchange.getRequestHeaders(),
                 exchange.getRemoteAddress());
-        String user = authenticator.authenticate(request);
-        if (user == null || user.isBlank()) {
+        Caller caller = authenticator.identify(request);
+        if (caller == null) {
             exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer");
             throw new ApiException(401, "unauthenticated", "Authenticate first");
         }
         if (path.equals("/v1/targets")) {
             allow(method, "GET");
-            send(exchange, 200, runs.targets(user));
+            send(exchange, 200, runs.targets(caller));
             return;
         }
         if (method.equals("POST")) {
@@ -93,10 +95,21 @@ public final class HttpApi {
             if (key != null && (key.isBlank() || key.length() > 255)) {
                 throw ApiException.badRequest("Idempotency-Key has 1 to 255 characters");
             }
-            Runs.Started started = runs.start(request, user, key, body(exchange));
+            Runs.Started started = runs.start(request, caller, key, body(exchange));
             exchange.getResponseHeaders().set("Location",
                     "/v1/runs/" + started.run().path("id").asText());
             send(exchange, started.created() ? 201 : 200, started.run());
+            return;
+        }
+        Matcher conversation = CONVERSATION.matcher(path);
+        if (conversation.matches()) {
+            if (method.equals("DELETE")) {
+                runs.deleteConversation(caller, conversation.group(1));
+                exchange.sendResponseHeaders(204, -1);
+            } else {
+                allow(method, "GET", "GET or DELETE");
+                send(exchange, 200, runs.conversation(caller, conversation.group(1)));
+            }
             return;
         }
         Matcher matcher = RUN.matcher(path);
@@ -108,43 +121,43 @@ public final class HttpApi {
         switch (action) {
             case "" -> {
                 allow(method, "GET");
-                send(exchange, 200, runs.describe(runs.visible(user, id)));
+                send(exchange, 200, runs.describe(runs.visible(caller, id)));
             }
             case "/events" -> {
                 allow(method, "GET");
-                stream(exchange, runs.visible(user, id));
+                stream(exchange, runs.visible(caller, id));
             }
             case "/decisions" -> {
                 if (method.equals("GET")) {
                     ObjectNode json = ServerJson.object();
-                    json.set("pending", runs.pendingJson(runs.visible(user, id)));
+                    json.set("pending", runs.pendingJson(runs.visible(caller, id)));
                     send(exchange, 200, json);
                 } else {
                     allow(method, "POST");
-                    send(exchange, 202, runs.decide(request, user, id, body(exchange)));
+                    send(exchange, 202, runs.decide(request, caller, id, body(exchange)));
                 }
             }
             case "/resume" -> {
                 allow(method, "POST");
-                send(exchange, 202, runs.resume(request, user, id));
+                send(exchange, 202, runs.resume(request, caller, id));
             }
             case "/cancel" -> {
                 allow(method, "POST");
-                send(exchange, 202, runs.cancel(user, id));
+                send(exchange, 202, runs.cancel(request, caller, id));
             }
             case "/record" -> {
                 allow(method, "GET");
                 sendText(exchange, 200, "application/json",
-                        runs.record(runs.visible(user, id)).toJson());
+                        runs.record(runs.visible(caller, id)).toJson());
             }
             case "/timeline" -> {
                 allow(method, "GET");
                 sendText(exchange, 200, "text/plain; charset=utf-8",
-                        RunTimeline.render(runs.record(runs.visible(user, id))));
+                        RunTimeline.render(runs.record(runs.visible(caller, id))));
             }
             case "/graph" -> {
                 allow(method, "GET");
-                RunRecord record = runs.record(runs.visible(user, id));
+                RunRecord record = runs.record(runs.visible(caller, id));
                 RunGraph graph = RunGraph.of(record);
                 if ("mermaid".equals(query(exchange, "format"))) {
                     sendText(exchange, 200, "text/plain; charset=utf-8", graph.toMermaid());
@@ -218,8 +231,12 @@ public final class HttpApi {
     }
 
     private static void allow(String method, String allowed) {
+        allow(method, allowed, allowed);
+    }
+
+    private static void allow(String method, String allowed, String use) {
         if (!method.equals(allowed)) {
-            throw new ApiException(405, "method_not_allowed", "Use " + allowed);
+            throw new ApiException(405, "method_not_allowed", "Use " + use);
         }
     }
 
@@ -284,6 +301,7 @@ public final class HttpApi {
             ObjectNode body = ServerJson.object()
                     .put("error", error.code())
                     .put("message", error.getMessage());
+            body.setAll(error.details());
             send(exchange, error.status(), body);
         } catch (IOException | RuntimeException e) {
             // The response had begun, or the client went away.

@@ -7,7 +7,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,11 +22,20 @@ import org.slf4j.LoggerFactory;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.conversation.Conversation;
+import uk.appsthatmatter.langbraid.core.conversation.ConversationAccessException;
+import uk.appsthatmatter.langbraid.core.conversation.ConversationBusyException;
+import uk.appsthatmatter.langbraid.core.conversation.ConversationTurn;
+import uk.appsthatmatter.langbraid.core.conversation.Conversations;
+import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
+import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.server.access.Caller;
 import uk.appsthatmatter.langbraid.server.access.Request;
 import uk.appsthatmatter.langbraid.server.access.RunAccess;
 import uk.appsthatmatter.langbraid.server.access.RunContext;
@@ -44,6 +55,8 @@ public final class Runs {
     private static final long START_WAIT_SECONDS = 30;
     private static final int CACHED_RUNS = 10_000;
     private static final int LOCKS = 256;
+
+    private static final String DELETED = "deleted";
 
     /** A run's status, and the record it came from, if the run has one yet. */
     private record State(String status, RunRecord record) {}
@@ -79,10 +92,10 @@ public final class Runs {
         this.log = log;
     }
 
-    public ArrayNode targets(String user) {
+    public ArrayNode targets(Caller caller) {
         ArrayNode list = ServerJson.array();
         targets.values().stream()
-                .filter(target -> access.canStart(user, target.name()))
+                .filter(target -> access.canStart(caller, target.name()))
                 .sorted((a, b) -> a.name().compareTo(b.name()))
                 .forEach(target -> list.addObject()
                         .put("name", target.name())
@@ -98,38 +111,36 @@ public final class Runs {
      *
      * @param key the idempotency key, or null if the client sent none
      */
-    public Started start(Request request, String user, String key, JsonNode body) {
+    public Started start(Request request, Caller caller, String key, JsonNode body) {
         String name = body.path("target").asText(null);
         Target target = name == null ? null : targets.get(name);
-        if (target == null || !access.canStart(user, name)) {
+        if (target == null || !access.canStart(caller, name)) {
             throw ApiException.badRequest("No agent or graph called " + name);
         }
         String input = target.input(body.get("input"));
+        String conversation = conversationIn(body, caller, target);
         ServerLog.Accepted run = new ServerLog.Accepted(
-                new RunInfo(RunId.random(), name, user), input,
-                ServerLog.hash(name + "\n" + input));
+                new RunInfo(RunId.random(), name, caller.user(), caller.tenant()), input,
+                ServerLog.hash(name + "\n" + input
+                        + (conversation == null ? "" : "\n" + conversation)),
+                conversation, key == null ? null : ServerLog.keyLog(caller, key));
+        ServerLog.Claim first = key == null || conversation == null
+                ? null : log.claimed(run.keyLog());
+        if (first == null && conversation != null) {
+            // Refused before anything is written, unless another turn starts at the same time.
+            new Conversations(target.conversations()).read(caller.conversation(conversation))
+                    .ifPresent(found -> checkIdle(conversation, found, target));
+        }
         if (key != null) {
-            ServerLog.Accepted first = log.claim(user, key, run);
-            if (!first.requestHash().equals(run.requestHash())) {
+            if (first == null) {
+                first = log.claim(run);
+            }
+            if (!first.run().requestHash().equals(run.requestHash())) {
                 throw new ApiException(422, "idempotency_key_reused",
                         "The idempotency key was used for a different request");
             }
-            if (first != run) {
-                // A retry. Start the run only if the server stopped before it could.
-                log.accept(first);
-                String id = first.info().id().value();
-                LiveRun restarted = null;
-                synchronized (lock(id)) {
-                    Target firstTarget = targetOf(first);
-                    if (!live.containsKey(id) && firstTarget.record(first.info().id()) == null) {
-                        restarted = launch(request, first, options -> firstTarget.start(
-                                first.inputJson(), options.withRunId(first.info().id())));
-                    }
-                }
-                if (restarted != null) {
-                    await(restarted);
-                }
-                return new Started(false, describe(first));
+            if (first.run() != run) {
+                return startAgain(request, first.run().withInput(input));
             }
         }
         log.accept(run);
@@ -138,8 +149,211 @@ public final class Runs {
             started = launch(request, run,
                     options -> target.start(input, options.withRunId(run.info().id())));
         }
-        await(started);
+        await(started, run);
         return new Started(true, describe(run));
+    }
+
+    /**
+     * Answers a retry with the run that its key started. Starts the run only if the server stopped
+     * before it could, never if it was deleted since.
+     */
+    private Started startAgain(Request request, ServerLog.Accepted run) {
+        String id = run.info().id().value();
+        LiveRun restarted = null;
+        synchronized (lock(id)) {
+            // Read again, because deleting the run takes the lock too.
+            if (log.claimed(run.keyLog()).deleted()) {
+                throw deleted();
+            }
+            log.accept(run);
+            Target target = targetOf(run);
+            State state = state(run, target);
+            if (state.status().equals(DELETED)) {
+                throw deleted();
+            }
+            if (state.status().equals("interrupted") && state.record() == null) {
+                restarted = launch(request, run, options -> target.start(
+                        run.inputJson(), options.withRunId(run.info().id())));
+            }
+        }
+        if (restarted != null) {
+            await(restarted, run);
+        }
+        return new Started(false, describe(run));
+    }
+
+    private static ApiException deleted() {
+        return new ApiException(410, "run_deleted",
+                "The run that the idempotency key started was deleted");
+    }
+
+    /** The ID of the conversation that the run is to join, or null. */
+    private static String conversationIn(JsonNode body, Caller caller, Target target) {
+        JsonNode id = body.path("conversation");
+        if (id.isMissingNode() || id.isNull()) {
+            return null;
+        }
+        if (!id.isTextual()) {
+            throw ApiException.badRequest("conversation is a string");
+        }
+        if (target.conversations() == null) {
+            throw ApiException.badRequest("Graph " + target.name()
+                    + " can't take part in a conversation; only agents can");
+        }
+        try {
+            caller.conversation(id.asText());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(e.getMessage());
+        }
+        return id.asText();
+    }
+
+    /** A caller's conversation with the agents that use one store. */
+    private record Found(RunStore store, Target target, Conversation conversation) {}
+
+    /**
+     * Finds a conversation in the store of each agent. Agents that don't share a store don't share
+     * conversations either, so one ID can have several.
+     *
+     * @throws ApiException 404 if the caller has no such conversation, whether or not others do
+     */
+    private List<Found> conversations(Caller caller, String id) {
+        ConversationId stored;
+        try {
+            stored = caller.conversation(id);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.notFound();
+        }
+        Map<RunStore, Target> stores = new IdentityHashMap<>();
+        targets.values().stream().filter(target -> target.conversations() != null)
+                .forEach(target -> stores.putIfAbsent(target.conversations(), target));
+        List<Found> found = new ArrayList<>();
+        stores.forEach((store, target) -> new Conversations(store).read(stored)
+                .filter(read -> read.belongsTo(caller.user(), caller.tenant()))
+                .ifPresent(read -> found.add(new Found(store, target, read))));
+        if (found.isEmpty()) {
+            throw ApiException.notFound();
+        }
+        return found;
+    }
+
+    /** The caller's conversation: each of its turns as a run, with its input, oldest first. */
+    public ObjectNode conversation(Caller caller, String id) {
+        record Turn(Target target, ConversationTurn turn) {}
+
+        List<Turn> turns = new ArrayList<>();
+        for (Found found : conversations(caller, id)) {
+            found.conversation().turns()
+                    .forEach(turn -> turns.add(new Turn(found.target(), turn)));
+        }
+        turns.sort(Comparator.comparing(turn -> turn.turn().at()));
+        ObjectNode json = ServerJson.object().put("id", id);
+        ArrayNode list = json.putArray("turns");
+        for (Turn turn : turns) {
+            ServerLog.Accepted run = runOf(caller, id, turn.turn());
+            if (!access.canRead(caller, run.info())) {
+                continue;
+            }
+            Target target = targets.getOrDefault(run.info().target(), turn.target());
+            State state = state(run, target);
+            ObjectNode item = describe(run, state);
+            item.put("at", turn.turn().at().toString());
+            RunRecord record = state.record() != null
+                    ? state.record() : target.record(run.info().id());
+            if (record != null) {
+                item.set("input", ServerJson.read(record.toJson())
+                        .at("/conversation/messages/0/parts/0/text"));
+            }
+            list.add(item);
+        }
+        return json;
+    }
+
+    /**
+     * Deletes the caller's conversation: its runs, those that they started, what the server keeps
+     * about them, and last the conversation itself. If that fails halfway, it can be repeated.
+     */
+    public void deleteConversation(Caller caller, String id) {
+        List<Found> conversations = conversations(caller, id);
+        // Check everything first, so that nothing is deleted if something can't be.
+        for (Found found : conversations) {
+            for (ConversationTurn turn : found.conversation().turns()) {
+                if (!access.canDelete(caller, runOf(caller, id, turn).info())) {
+                    throw ApiException.forbidden();
+                }
+            }
+            checkIdle(id, found.conversation(), found.target());
+        }
+        try {
+            log.checkCanDelete();
+            conversations.forEach(found -> found.store().delete(RunId.random()));
+        } catch (UnsupportedOperationException e) {
+            throw new ApiException(501, "deletion_unsupported",
+                    "The application's run store can't delete conversations");
+        }
+        for (Found found : conversations) {
+            try {
+                new Conversations(found.store()).delete(
+                        found.conversation().id(), this::forget);
+            } catch (ConversationBusyException e) {
+                throw busy(id, e.run(), e.isPaused());
+            }
+        }
+    }
+
+    /**
+     * Deletes what the server keeps about a run that is about to be deleted. Otherwise the run
+     * would look as if it had never started, and a resume or a retry would repeat its effects.
+     */
+    private void forget(RunId run) {
+        synchronized (lock(run.value())) {
+            log.delete(run.value());
+            accepted.remove(run.value());
+        }
+    }
+
+    /** @throws ApiException 409 if the conversation's latest turn hasn't finished */
+    private void checkIdle(String id, Conversation conversation, Target target) {
+        ConversationTurn last = conversation.turns().getLast();
+        State state = state(runOf(new Caller(conversation.user(), conversation.tenant()), id, last),
+                target);
+        switch (state.status()) {
+            case "running" -> throw busy(id, last.run(), false);
+            case "awaiting_decision" -> throw busy(id, last.run(), true);
+            case "interrupted" -> {
+                // Without a record, it never started, so it holds nothing up.
+                if (state.record() != null) {
+                    throw busy(id, last.run(), false);
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private ApiException busy(String conversation, RunId run, boolean paused) {
+        LiveRun running = live.get(run.value());
+        String status = paused ? "awaiting_decision"
+                : running != null && running.isRunning() ? "running" : "interrupted";
+        String what = switch (status) {
+            case "awaiting_decision" -> " is waiting for a decision. Decide on it first.";
+            case "running" -> " is still running. Wait for it, or cancel it.";
+            default -> " was interrupted. Resume it first, or cancel it.";
+        };
+        return new ApiException(409, "conversation_busy",
+                "The latest turn of conversation " + conversation + " hasn't finished: run " + run
+                        + what,
+                ServerJson.object()
+                        .put("runId", run.value())
+                        .put("status", status)
+                        .put("paused", paused));
+    }
+
+    /** A turn's run as the server accepted it, or as the turn says if the application started it. */
+    private ServerLog.Accepted runOf(Caller owner, String conversation, ConversationTurn turn) {
+        ServerLog.Accepted run = log.accepted(turn.run().value());
+        return run != null ? run : new ServerLog.Accepted(
+                new RunInfo(turn.run(), turn.agentName(), owner.user(), owner.tenant()),
+                null, null, conversation, null);
     }
 
     /**
@@ -147,16 +361,19 @@ public final class Runs {
      *
      * @throws ApiException 404 if there is no such run or the user may not see it
      */
-    public ServerLog.Accepted visible(String user, String id) {
+    public ServerLog.Accepted visible(Caller caller, String id) {
         ServerLog.Accepted run = accepted.get(id);
         if (run == null) {
-            run = log.accepted(id);
-            if (run == null || !targets.containsKey(run.info().target())) {
-                throw ApiException.notFound();
+            // With the lock, so that a run that is being deleted isn't remembered.
+            synchronized (lock(id)) {
+                run = log.accepted(id);
+                if (run == null || !targets.containsKey(run.info().target())) {
+                    throw ApiException.notFound();
+                }
+                accepted.put(id, run);
             }
-            accepted.put(id, run);
         }
-        if (!access.canRead(user, run.info())) {
+        if (!access.canRead(caller, run.info())) {
             throw ApiException.notFound();
         }
         return run;
@@ -164,13 +381,21 @@ public final class Runs {
 
     /** The run's status, with what it waits for, its output or why it stopped. */
     public ObjectNode describe(ServerLog.Accepted run) {
+        return describe(run, state(run, targetOf(run)));
+    }
+
+    private ObjectNode describe(ServerLog.Accepted run, State state) {
         String id = run.info().id().value();
         ObjectNode json = ServerJson.object()
                 .put("id", id)
                 .put("target", run.info().target());
-        State state = state(run);
+        if (run.conversation() != null) {
+            json.put("conversation", run.conversation());
+        }
         json.put("status", state.status());
-        if (state.status().equals("awaiting_decision")) {
+        // An agent that is no longer served can't say what it waits for.
+        if (state.status().equals("awaiting_decision")
+                && targets.containsKey(run.info().target())) {
             json.set("pending", pendingJson(run));
         }
         if (state.record() != null) {
@@ -204,9 +429,9 @@ public final class Runs {
      * Resumes a paused run with the user's decisions. The user is recorded as having made them,
      * whatever the body says.
      */
-    public ObjectNode decide(Request request, String user, String id, JsonNode body) {
-        ServerLog.Accepted run = visible(user, id);
-        if (!access.canDecide(user, run.info())) {
+    public ObjectNode decide(Request request, Caller caller, String id, JsonNode body) {
+        ServerLog.Accepted run = visible(caller, id);
+        if (!access.canDecide(caller, run.info())) {
             throw ApiException.forbidden();
         }
         JsonNode requests = body.path("decisions");
@@ -229,25 +454,29 @@ public final class Runs {
                     throw ApiException.conflict(
                             "Run " + id + " is not awaiting one decision about " + callId);
                 }
-                decisions.add(decision(user, call, asked));
+                decisions.add(decision(caller.user(), call, asked));
             }
             started = launch(request, run,
                     options -> target.resume(run.info().id(), decisions, options));
         }
-        await(started);
+        await(started, run);
         return describe(run);
     }
 
     /** Continues a run that was running when the server stopped. */
-    public ObjectNode resume(Request request, String user, String id) {
-        ServerLog.Accepted run = visible(user, id);
-        if (!access.canResume(user, run.info())) {
+    public ObjectNode resume(Request request, Caller caller, String id) {
+        ServerLog.Accepted run = visible(caller, id);
+        if (!access.canResume(caller, run.info())) {
             throw ApiException.forbidden();
         }
         Target target = targetOf(run);
         LiveRun started;
         synchronized (lock(id)) {
-            State state = state(run);
+            if (log.accepted(id) == null) {
+                // Deleted meanwhile.
+                throw ApiException.notFound();
+            }
+            State state = state(run, target);
             if (!state.status().equals("interrupted")) {
                 throw ApiException.conflict("Run " + id + " is " + state.status()
                         + "; only an interrupted run can be resumed");
@@ -258,22 +487,45 @@ public final class Runs {
                     : launch(request, run,
                             options -> target.resume(run.info().id(), List.of(), options));
         }
-        await(started);
+        await(started, run);
         return describe(run);
     }
 
-    /** Asks a running run to stop. It ends as cancelled at its next safe point. */
-    public ObjectNode cancel(String user, String id) {
-        ServerLog.Accepted run = visible(user, id);
-        if (!access.canCancel(user, run.info())) {
+    /**
+     * Asks a running run to stop. It ends as cancelled at its next safe point. A turn that is
+     * paused or interrupted also ends as cancelled, so that its conversation can go on without it.
+     */
+    public ObjectNode cancel(Request request, Caller caller, String id) {
+        ServerLog.Accepted run = visible(caller, id);
+        if (!access.canCancel(caller, run.info())) {
             throw ApiException.forbidden();
         }
-        LiveRun running = live.get(id);
-        if (running == null || !running.isRunning()) {
-            throw ApiException.conflict("Run " + id + " is not running");
+        LiveRun givingUp = null;
+        synchronized (lock(id)) {
+            LiveRun running = live.get(id);
+            if (running != null && running.isRunning()) {
+                running.cancellation().cancel();
+            } else if (run.conversation() != null && isHeldUp(run)) {
+                Target target = targetOf(run);
+                givingUp = launch(request, run, options -> {
+                    options.cancellation().cancel();
+                    return target.resume(run.info().id(), List.of(), options);
+                });
+            } else {
+                throw ApiException.conflict("Run " + id + " is not running");
+            }
         }
-        running.cancellation().cancel();
+        if (givingUp != null) {
+            await(givingUp, run);
+        }
         return describe(run);
+    }
+
+    /** Whether the run has started and waits for someone to continue it. */
+    private boolean isHeldUp(ServerLog.Accepted run) {
+        State state = state(run, targetOf(run));
+        return state.record() != null && (state.status().equals("awaiting_decision")
+                || state.status().equals("interrupted"));
     }
 
     /** The run's record. A run that hasn't written anything yet has none. */
@@ -294,14 +546,21 @@ public final class Runs {
         return log;
     }
 
-    private State state(ServerLog.Accepted run) {
+    /** @param target an agent or graph that uses the run's store */
+    private State state(ServerLog.Accepted run, Target target) {
         LiveRun running = live.get(run.info().id().value());
         if (running != null && running.isRunning()) {
             return new State("running", null);
         }
-        RunRecord record = targetOf(run).record(run.info().id());
+        RunRecord record = target.record(run.info().id());
         if (record == null) {
-            return new State("interrupted", null);
+            RunId id = run.info().id();
+            if (target.conversations() != null && target.conversations().exists(id)) {
+                // The server stopped before the turn started, and its conversation went on.
+                return new State("cancelled", null);
+            }
+            // A run that had started must not start again because its journal is gone.
+            return new State(log.hasEvents(id.value()) ? DELETED : "interrupted", null);
         }
         String status = ServerJson.read(record.toJson()).at("/run/status").asText();
         // Not running here, so the process that ran it stopped.
@@ -313,7 +572,7 @@ public final class Runs {
         String id = run.info().id().value();
         Map<String, PendingDecision> pending = new LinkedHashMap<>();
         synchronized (lock(id)) {
-            if (!state(run).status().equals("awaiting_decision")) {
+            if (!state(run, targetOf(run)).status().equals("awaiting_decision")) {
                 return pending;
             }
             RunResult<?> result = targetOf(run).resume(
@@ -356,6 +615,11 @@ public final class Runs {
         RunOptions options = RunOptions.defaults()
                 // The owner, not whoever sent this request. A resumed run keeps its user anyway.
                 .withUser(run.info().owner())
+                .withTenant(run.info().tenant())
+                .withConversation(run.conversation() == null
+                        ? null
+                        : new Caller(run.info().owner(), run.info().tenant())
+                                .conversation(run.conversation()))
                 .withEvents(running::add)
                 .withCancellation(running.cancellation());
         Runnable body = () -> {
@@ -382,10 +646,19 @@ public final class Runs {
     }
 
     /** Waits for a segment to begin, and refuses the request if it couldn't. */
-    private static void await(LiveRun running) {
+    private void await(LiveRun running, ServerLog.Accepted run) {
         Throwable failure = running.awaitBegun(START_WAIT_SECONDS);
         switch (failure) {
             case null -> { }
+            case ConversationBusyException e ->
+                    throw busy(run.conversation(), e.run(), e.isPaused());
+            case ConversationAccessException e -> throw ApiException.notFound();
+            case MissingTurnException e -> throw new ApiException(409, "conversation_incomplete",
+                    "Conversation " + run.conversation() + " can't continue: one of its runs was"
+                            + " deleted. Delete it, or start another.");
+            case ConflictException e when run.conversation() != null -> throw ApiException.conflict(
+                    "Another turn of conversation " + run.conversation()
+                            + " started at the same time");
             case ConflictException e -> throw ApiException.conflict(
                     "Run " + running.info().id() + " changed meanwhile");
             case ChangedAgentException e -> throw ApiException.conflict(
