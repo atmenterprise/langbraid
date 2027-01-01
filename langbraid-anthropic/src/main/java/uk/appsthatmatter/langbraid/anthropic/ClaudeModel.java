@@ -56,7 +56,12 @@ public final class ClaudeModel implements ChatModel {
     @Override
     public ModelInfo info() {
         return new ModelInfo(PROVIDER, settings.model(),
-                Set.of(ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT),
+                settings.toolAdditions()
+                        ? Set.of(ModelInfo.Capability.TOOLS,
+                                ModelInfo.Capability.STRUCTURED_OUTPUT,
+                                ModelInfo.Capability.TOOL_ADDITIONS)
+                        : Set.of(ModelInfo.Capability.TOOLS,
+                                ModelInfo.Capability.STRUCTURED_OUTPUT),
                 contextWindow);
     }
 
@@ -68,11 +73,12 @@ public final class ClaudeModel implements ChatModel {
 
     /**
      * Asks Anthropic to count the tokens, which is free but has its own rate limit. The count is
-     * for this model, even if a fallback model would answer.
+     * for this model, even if a fallback model would answer. Empty if Anthropic won't count a
+     * request with added tools.
      */
     @Override
     public OptionalLong countTokens(ChatRequest request) throws ModelException {
-        return OptionalLong.of(ClaudeCall.countTokens(client, settings, request));
+        return ClaudeCall.countTokens(client, settings, request);
     }
 
     /** Configures a {@link ClaudeModel}. */
@@ -84,6 +90,7 @@ public final class ClaudeModel implements ChatModel {
         private Reasoning reasoning = Reasoning.SUMMARIZED;
         private boolean promptCaching = true;
         private boolean refusalFallback = true;
+        private boolean toolAdditions;
         private Long contextWindow;
 
         private Builder(String model) {
@@ -131,6 +138,29 @@ public final class ClaudeModel implements ChatModel {
         }
 
         /**
+         * Whether the model accepts tools added during a conversation. Off by default: this is a
+         * beta feature of Anthropic's, and LangBraid follows its documentation but has not been
+         * confirmed against the live API. While it is off, an agent that gains tools starts a new
+         * segment: a new conversation with the new tools, without the earlier reasoning and
+         * prompt cache.
+         *
+         * <p>When it is on, added tools are sent in a system message at their place in the
+         * conversation, so the reasoning and cache before them stay valid. If the agent had no
+         * tools before, the first addition still misses the cache once. Requests without added
+         * tools don't change.
+         *
+         * <p>Anthropic documents it for Claude Fable 5, 5.1 and 5.2, Mythos 5, 5.1 and 5.2, Opus
+         * 4.8, 5, 5.5 and 5.6, Sonnet 5.5 and 5.6, and Haiku 5.5, but not on Amazon Bedrock or
+         * through Google's own Claude service. Other models reject requests with added tools. For
+         * Claude Sonnet 5.5, {@link #refusalFallback} doesn't apply to requests with added tools,
+         * because its fallback model doesn't accept them.
+         */
+        public Builder toolAdditions(boolean value) {
+            toolAdditions = value;
+            return this;
+        }
+
+        /**
          * The most tokens a call to this model can hold, input and output together. Unset by
          * default, which means unknown: LangBraid doesn't know the windows of models.
          */
@@ -149,7 +179,8 @@ public final class ClaudeModel implements ChatModel {
             return new ClaudeModel(
                     configured.withOptions(options -> options.maxRetries(0)),
                     new RequestSettings(model, effort.name(), reasoning == Reasoning.SUMMARIZED,
-                            promptCaching, refusalFallback && RequestSettings.hasFallback(model)),
+                            promptCaching, refusalFallback && RequestSettings.hasFallback(model),
+                            toolAdditions),
                     contextWindow);
         }
     }

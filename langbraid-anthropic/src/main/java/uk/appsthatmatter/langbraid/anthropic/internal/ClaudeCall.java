@@ -4,8 +4,10 @@
 package uk.appsthatmatter.langbraid.anthropic.internal;
 
 import com.anthropic.client.AnthropicClient;
+import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.messages.MessageCountTokensParams;
 import com.anthropic.models.messages.MessageCreateParams;
+import java.util.OptionalLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import uk.appsthatmatter.langbraid.core.model.ChatDelta;
@@ -25,13 +27,28 @@ public final class ClaudeCall {
                 ResponseMapper.response(InterruptibleStream.run(client, params, onDelta)));
     }
 
-    /** Counts the input tokens of the request that {@link #run} would send. */
-    public static long countTokens(AnthropicClient client, RequestSettings settings,
+    /**
+     * Counts the input tokens of the request that {@link #run} would send. Empty if Claude won't
+     * count a request with added tools, so that the caller can estimate instead.
+     */
+    public static OptionalLong countTokens(AnthropicClient client, RequestSettings settings,
             ChatRequest request) throws ModelException {
         MessageCountTokensParams params =
                 build(() -> RequestMapper.countParams(settings, request));
-        return send(() -> InterruptibleCall.run(
-                () -> client.messages().countTokens(params).inputTokens()));
+        try {
+            return OptionalLong.of(send(() -> InterruptibleCall.run(
+                    () -> client.messages().countTokens(params).inputTokens())));
+        } catch (ModelException e) {
+            if (!request.toolAdditions().isEmpty() && isRejected(e)) {
+                return OptionalLong.empty();
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isRejected(ModelException e) {
+        return e.getCause() instanceof AnthropicServiceException service
+                && (service.statusCode() == 400 || service.statusCode() == 422);
     }
 
     /** Something that waits for Claude. */

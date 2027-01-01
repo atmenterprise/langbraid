@@ -16,6 +16,7 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
@@ -35,7 +36,7 @@ final class RequestBody {
 
     /**
      * @throws IllegalArgumentException if the request contains JSON that cannot be read, or tools
-     *     added during the conversation
+     *     added during the conversation that the settings don't allow
      */
     static ResponseCreateParams params(Settings settings, ChatRequest request) {
         try {
@@ -65,7 +66,7 @@ final class RequestBody {
     }
 
     static ObjectNode json(Settings settings, ChatRequest request) {
-        if (!request.toolAdditions().isEmpty()) {
+        if (!request.toolAdditions().isEmpty() && !settings.toolAdditions()) {
             throw new IllegalArgumentException(
                     "tools added during a conversation are not supported");
         }
@@ -96,19 +97,31 @@ final class RequestBody {
                     .set("schema", read(request.outputSchemaJson()));
         }
         if (!request.tools().isEmpty()) {
-            ArrayNode tools = body.putArray("tools");
-            for (ToolSpec tool : request.tools()) {
-                tools.addObject()
-                        .put("type", "function")
-                        .put("name", tool.name())
-                        .put("description", tool.description())
-                        .put("strict", false)
-                        .set("parameters", read(tool.inputSchemaJson()));
-            }
+            add(body.putArray("tools"), request.tools());
         }
         ArrayNode input = body.putArray("input");
-        request.messages().forEach(message -> add(input, message));
+        int added = 0;
+        for (int i = 0; i < request.messages().size(); i++) {
+            add(input, request.messages().get(i));
+            while (added < request.toolAdditions().size()
+                    && request.toolAdditions().get(added).afterMessage() == i + 1) {
+                ToolAddition addition = request.toolAdditions().get(added++);
+                add(input.addObject().put("type", "additional_tools").put("role", "developer")
+                        .putArray("tools"), addition.tools());
+            }
+        }
         return body;
+    }
+
+    private static void add(ArrayNode array, List<ToolSpec> tools) {
+        for (ToolSpec tool : tools) {
+            array.addObject()
+                    .put("type", "function")
+                    .put("name", tool.name())
+                    .put("description", tool.description())
+                    .put("strict", false)
+                    .set("parameters", read(tool.inputSchemaJson()));
+        }
     }
 
     private static void add(ArrayNode input, Message message) {
