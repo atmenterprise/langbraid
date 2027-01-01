@@ -387,7 +387,9 @@ class LangbraidServerTest {
                 "POST /v1/runs/{runId}/cancel",
                 "GET /v1/runs/{runId}/record",
                 "GET /v1/runs/{runId}/timeline",
-                "GET /v1/runs/{runId}/graph")), routes);
+                "GET /v1/runs/{runId}/graph",
+                "GET /v1/conversations/{conversationId}",
+                "DELETE /v1/conversations/{conversationId}")), routes);
     }
 
     private LangbraidServer start(Orders orders, RunStore serverStore, RunAccess access) {
