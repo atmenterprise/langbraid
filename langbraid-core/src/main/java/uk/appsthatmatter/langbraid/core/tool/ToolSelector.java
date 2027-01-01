@@ -43,7 +43,7 @@ public interface ToolSelector {
      */
     Collection<String> select(ToolSelection selection) throws Exception;
 
-    /** Lets the model find up to three tools or skills with each search. See {@link #search(int)}. */
+    /** Lets each search find up to three tools or skills. See {@link #search(int)}. */
     static ToolSelector search() {
         return search(3);
     }

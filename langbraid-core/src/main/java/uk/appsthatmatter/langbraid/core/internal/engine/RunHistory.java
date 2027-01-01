@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
@@ -375,6 +376,21 @@ final class RunHistory {
     /** The tools added since, by their position among {@link #messages}. */
     List<ToolAddition> laterTools() {
         return List.copyOf(laterTools);
+    }
+
+    /**
+     * The tools that calls since the latest segment started, or kept by it, certainly had: those
+     * that gave a result, wait for a decision, or started.
+     */
+    Set<String> usedTools() {
+        Set<String> used = new TreeSet<>(EarlierTurns.toolsUsedIn(messages));
+        for (ToolCallState state : turn.values()) {
+            if (state.isAwaiting() || state.decision() != null
+                    || state.startedArgumentsJson() != null || state.childRunId() != null) {
+                used.add(state.call().name());
+            }
+        }
+        return used;
     }
 
     /** The tools chosen since the latest segment started, which may not be added yet. */

@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
 final class SearchIndex {
 
     private static final Pattern BETWEEN_WORDS =
-            Pattern.compile("[^\\p{L}\\p{N}]+|(?<=\\p{Ll})(?=\\p{Lu})");
+            Pattern.compile("[^\\p{L}\\p{N}]+|(?<=\\p{Ll})(?=\\p{Lu})"
+                    + "|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})");
     /** How much more a word in a name says than one in a description. */
     private static final double NAME_WEIGHT = 3;
     /** How much a word with another ending counts, such as the plural. */
@@ -81,9 +82,27 @@ final class SearchIndex {
     }
 
     private static boolean isSimilar(String one, String other) {
+        if (stem(one).equals(stem(other))) {
+            return true;
+        }
         String shorter = one.length() < other.length() ? one : other;
         String longer = shorter.equals(one) ? other : one;
         return shorter.length() >= MIN_SIMILAR_LENGTH
                 && shorter.length() * 2 >= longer.length() && longer.startsWith(shorter);
+    }
+
+    /** Without the usual English endings, such as those of companies or creating. */
+    private static String stem(String word) {
+        String stem = word;
+        if (stem.length() > 4 && stem.endsWith("ies")) {
+            return stem.substring(0, stem.length() - 3) + "y";
+        }
+        if (stem.length() > 5 && stem.endsWith("ing")) {
+            stem = stem.substring(0, stem.length() - 3);
+        } else if (stem.length() > 3 && stem.endsWith("s") && !stem.endsWith("ss")) {
+            stem = stem.substring(0, stem.length() - 1);
+        }
+        return stem.length() > 3 && stem.endsWith("e")
+                ? stem.substring(0, stem.length() - 1) : stem;
     }
 }

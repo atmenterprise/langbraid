@@ -42,6 +42,17 @@ class SearchIndexTest {
     }
 
     @Test
+    void findsWordsWhoseEndingReplacesALetterAndAcronyms() {
+        List<SearchIndex.Entry> tools = List.of(entry("get_company", "Reads one"),
+                entry("create_reply", "Writes one"), entry("listAPIKeys", "Returns credentials"));
+        assertEquals("get_company", SearchIndex.find("companies", tools, 1).getFirst().name());
+        assertEquals("create_reply", SearchIndex.find("creating", tools, 1).getFirst().name());
+        assertEquals("create_reply", SearchIndex.find("replies", tools, 1).getFirst().name());
+        assertEquals("listAPIKeys", SearchIndex.find("api", tools, 1).getFirst().name());
+        assertEquals("listAPIKeys", SearchIndex.find("key", tools, 1).getFirst().name());
+    }
+
+    @Test
     void findsNothingWithoutAMatchingWord() {
         assertEquals(List.of(), find("weather"));
         assertEquals(List.of(), find("  ?! "));

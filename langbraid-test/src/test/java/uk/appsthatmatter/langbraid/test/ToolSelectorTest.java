@@ -328,6 +328,17 @@ class ToolSelectorTest {
         assertEquals(0, requests.size());
     }
 
+    @Test
+    void anInterruptedSelectorLeavesACancelledRun() {
+        RunResult<String> result = builder(ScriptedModel.of(text("Done")))
+                .toolSelector(selection -> {
+                    throw new InterruptedException();
+                }).build().run("Go");
+        assertTrue(Thread.interrupted(), "the thread stays marked");
+        assertInstanceOf(RunResult.Cancelled.class, result);
+        assertEquals("run_finished", store.read(result.run()).getLast().type());
+    }
+
     // Building
 
     @Test
@@ -462,7 +473,49 @@ class ToolSelectorTest {
         Spec.record(changed, run);
     }
 
+    /** What a person approved must happen, although the tool has to be found first now. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anApprovedCallStillRunsIfTheAgentGotASelector(boolean additions) {
+        ScriptedReply[] replies = {call("1", "refund"), text("Done")};
+        RunResult.AwaitingDecision<String> waiting = awaiting(builder(model(additions, replies))
+                .requireApproval("refund").build().run("Go"));
+        Agent<String> changed = builder(model(additions, replies)).requireApproval("refund")
+                .toolSelector(ToolSelector.search(), "lookup").build();
+        completed(changed.resume(waiting.run(), List.of(waiting.pending().getFirst()
+                        .replaceArguments("ann", "{\"id\":\"8\"}")),
+                RunOptions.defaults().allowingChangedAgent()));
+        assertEquals(List.of("refund 8"), done);
+        assertEquals(List.of("lookup", "search_tools", "refund"),
+                names(requests.getLast().tools()));
+    }
+
     // Conversations
+
+    /** What one turn was sent of the turns before it, the next must be sent as well. */
+    @ParameterizedTest
+    @ValueSource(strings = {"refund", "other"})
+    void everyTurnSeesEarlierTurnsTheSame(String usedBefore) {
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        completed(Agent.builder("before").store(store)
+                .tools(tool(usedBefore, ToolEffect.SIDE_EFFECT))
+                .model(ScriptedModel.byTurn(call("1", usedBefore), text("Ready")))
+                .build().run("First", turn));
+        Agent<String> agent = Agent.builder("worker").store(store)
+                .tools(tool("refund", ToolEffect.SIDE_EFFECT), tool("ship", ToolEffect.IDEMPOTENT))
+                .model(recording(with(ScriptedModel.of().info(), (request, onDelta) ->
+                        (request.messages().getLast().text().equals("Second")
+                                ? call("2", "ship") : text("Done")).respond(request, onDelta))))
+                .toolSelector(selection -> List.of("ship")).build();
+        completed(agent.run("Second", turn));
+        completed(agent.run("Third", turn));
+        List<Message> second = requests.get(0).messages();
+        assertEquals(usedBefore.equals("refund") ? 5 : 3, second.size());
+        for (ChatRequest later : requests) {
+            assertEquals(second, later.messages().subList(0, second.size()));
+        }
+        assertEquals(requests.get(1).tools(), requests.getLast().tools());
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})

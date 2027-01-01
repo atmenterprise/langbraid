@@ -184,7 +184,7 @@ public final class AgentRun<T> {
             if (changed && !allowChangedAgent) {
                 throw new ChangedAgentException(id);
             }
-            agentRun.restoreTools(tools, history, earlier);
+            agentRun.restoreTools(tools, history, earlier, changed);
             Checked checked = checkDecisions(history, decisions, tools, agent.store());
             checkContent(agent, agent.store(), history);
             run.results().addCarried(history.carriedResults(), true);
@@ -254,7 +254,7 @@ public final class AgentRun<T> {
             if (changed && !allowChangedAgent) {
                 throw new ChangedAgentException(id);
             }
-            agentRun.restoreTools(tools, history, EarlierTurns.NONE);
+            agentRun.restoreTools(tools, history, EarlierTurns.NONE, changed);
             agentRun.conversation.startWithTools(history.firstTools());
             Checked checked = checkDecisions(history, decisions, tools, store);
             // The run that was resumed has checked them, unless it couldn't find this agent.
@@ -302,7 +302,8 @@ public final class AgentRun<T> {
             }
         };
         Toolbox tools = new Toolbox(agent, context);
-        restoreTools(tools, new LoadedSkills(agent.skills()), history, EarlierTurns.NONE);
+        restoreTools(tools, new LoadedSkills(agent.skills()), history, EarlierTurns.NONE,
+                !fingerprint(agent, tools).equals(history.fingerprint()));
         checkDecisions(history, decisions, tools, store);
     }
 
@@ -372,10 +373,8 @@ public final class AgentRun<T> {
 
     /** Puts the messages of earlier turns before this run's own, with the tools they added. */
     private void continueFrom(EarlierTurns earlier, EarlierTurns.Origin origin, Toolbox tools) {
-        // With a selector, tools that earlier turns added can be the only ones.
-        boolean hasTools = !tools.specs().isEmpty()
-                || earlier.addedTools().stream().anyMatch(name -> tools.find(name) != null);
-        EarlierTurns.Sent sent = earlier.sent(origin, hasTools, agent.prompts());
+        EarlierTurns.Sent sent = earlier.sent(origin, !tools.specs().isEmpty(),
+                name -> tools.find(name) != null, agent.prompts());
         conversation.startAfter(sent.messages(), earlier.summary());
         conversation.startWithTools(origin.firstTools());
         sent.laterTools().forEach(conversation::addTools);
@@ -384,22 +383,29 @@ public final class AgentRun<T> {
                 origin.fingerprint(), agent.model().info(), origin.firstTools())));
     }
 
-    private void restoreTools(Toolbox tools, RunHistory history, EarlierTurns earlier) {
-        restoreTools(tools, run.skills(), history, earlier);
+    private void restoreTools(
+            Toolbox tools, RunHistory history, EarlierTurns earlier, boolean changed) {
+        restoreTools(tools, run.skills(), history, earlier, changed);
     }
 
     /**
      * Makes the tools callable that the run and its earlier turns added, so that calls to them
      * can go on. Tools that were chosen, or whose skill was loaded, just before the run stopped
-     * are not among them: as without a stop, {@link #offerTools} adds them before the next model call.
+     * are not among them: as without a stop, {@link #offerTools} adds them before the next model
+     * call.
      */
     private static void restoreTools(Toolbox tools, LoadedSkills skills, RunHistory history,
-            EarlierTurns earlier) {
+            EarlierTurns earlier, boolean changed) {
         skills.restore(history.skills());
         List<String> names = new ArrayList<>(earlier.addedTools());
+        names.addAll(earlier.usedTools());
         history.firstTools().forEach(tool -> names.add(tool.name()));
         history.laterTools().forEach(
                 later -> later.tools().forEach(tool -> names.add(tool.name())));
+        if (changed || history.changed()) {
+            // The agent can have got a selector since, and must still finish what it began.
+            names.addAll(history.usedTools());
+        }
         tools.restore(names, skills.names());
     }
 
@@ -533,6 +539,7 @@ public final class AgentRun<T> {
             EarlierTurns earlier = newTurn.earlier();
             run.skills().restore(earlier.skills());
             tools.restore(earlier.addedTools(), run.skills().names());
+            tools.restore(earlier.usedTools(), run.skills().names());
             tools.offerToolsOf(run.skills().names());
             continueFrom(earlier, earlier.next(
                     fingerprint, agent.model().info(), tools.added()), tools);
@@ -541,11 +548,15 @@ public final class AgentRun<T> {
         List<Message> messages = new ArrayList<>(conversation.messages());
         messages.add(message);
         JournalEvent.ToolsSelected chosen;
+        InterruptedException interrupted = null;
         try {
             chosen = chooseTools(tools, messages);
         } catch (RunStopped e) {
             // The run is still recorded, and stops before its first model call.
             chosen = null;
+        } catch (InterruptedException e) {
+            chosen = null;
+            interrupted = e;
         }
         if (chosen != null && conversation.earlierSize() == 0) {
             // Nothing was sent yet, so they can be there from the start.
@@ -582,6 +593,9 @@ public final class AgentRun<T> {
         }
         run.events().runStarted(agent.name(), false);
         conversation.add(message);
+        if (interrupted != null) {
+            throw interrupted;
+        }
         return Turn.callModel(List.of());
     }
 
@@ -878,8 +892,9 @@ public final class AgentRun<T> {
 
     /**
      * Gives the model the tools that became available since its last call: those of skills that
-     * it loaded, those that were chosen, and whatever else was given to {@link Toolbox#offer}. This is the only place
-     * that adds tools during a run. It adds each tool once, however often it is offered.
+     * it loaded, those that were chosen, and whatever else was given to {@link Toolbox#offer}.
+     * This is the only place that adds tools during a run. It adds each tool once,
+     * however often it is offered.
      *
      * <p>If every model that may get the request accepts added tools, they go after the latest
      * message, and {@link #callModel} saves them as {@link JournalEvent.ToolsAdded} together

@@ -72,7 +72,7 @@ How tools are added depends on the model. If it accepts added tools, which is [o
 
 Each choice is saved in the journal as soon as it is made, and before the model is called. A run that resumes uses it, and doesn't ask your selector again. Only a choice that wasn't saved yet when the process ended is made again.
 
-The agent's fingerprint covers every tool, including those that were never offered, and which of them are always offered. So if one of 200 tools changes, a run only resumes with `RunOptions.allowingChangedAgent()`. It then keeps the tools that were offered and still exist, in their new form, and the selector is asked again. How a selector chooses, and how many results a search has, is not covered.
+The agent's fingerprint covers every tool, including those that were never offered, and which of them are always offered. So if one of 200 tools changes, a run only resumes with `RunOptions.allowingChangedAgent()`. It then keeps the tools that were added or used and still exist, in their new form, and the selector is asked again. That also holds for a run or conversation that started before the agent had a selector, so a call that a person approved still runs. How a selector chooses, and how many results a search has, is not covered.
 
 LangBraid 0.1.1 can't read a run that chose tools.
 

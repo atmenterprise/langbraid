@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
 import uk.appsthatmatter.langbraid.core.internal.journal.ConversationLog;
@@ -230,9 +232,40 @@ final class EarlierTurns {
 
     /** The names of all tools that were added in the turns, oldest first. */
     List<String> addedTools() {
-        return turns.stream().flatMap(turn -> Stream.concat(turn.firstTools().stream(),
-                        turn.laterTools().stream().flatMap(later -> later.tools().stream())))
-                .map(ToolSpec::name).distinct().toList();
+        return turns.stream().flatMap(EarlierTurns::addedIn).distinct().toList();
+    }
+
+    private static Stream<String> addedIn(Completed turn) {
+        return Stream.concat(turn.firstTools().stream(),
+                        turn.laterTools().stream().flatMap(later -> later.tools().stream()))
+                .map(ToolSpec::name);
+    }
+
+    private static Stream<String> toolsOf(Completed turn) {
+        return Stream.concat(addedIn(turn), toolsUsedIn(turn.messages()).stream());
+    }
+
+    /**
+     * The tools that the turns used. Another agent can have offered them without adding them, and
+     * one with a tool selector goes on offering them.
+     */
+    Set<String> usedTools() {
+        Set<String> used = new TreeSet<>();
+        turns.forEach(turn -> used.addAll(toolsUsedIn(turn.messages())));
+        return used;
+    }
+
+    /** The tools that gave a result. An error can also say that there is no such tool. */
+    static Set<String> toolsUsedIn(List<Message> messages) {
+        Set<String> used = new TreeSet<>();
+        for (Message message : messages) {
+            for (Part part : message.parts()) {
+                if (part instanceof Part.ToolResult result && !result.error()) {
+                    used.add(result.toolName());
+                }
+            }
+        }
+        return used;
     }
 
     /**
@@ -297,15 +330,18 @@ final class EarlierTurns {
      * The rule depends on nothing else, so reasoning that is sent again always follows the same
      * messages as when it was written.
      *
-     * @param hasTools whether the current agent has any tools. If not, the steps between an
+     * @param hasOwnTools whether the current agent always has tools. If not, this is decided for
+     *     each turn, always the same way: by whether it had a tool that can be called now.
+     * @param canCall whether a tool can be called, which tells if there are tools for the steps
+     *     of a turn that used it. If not, the steps between an
      *     earlier input and its answer are left out too, because a provider can reject their
      *     tool calls, and an answer that was submitted by a call becomes text.
      */
-    Sent sent(Origin current, boolean hasTools, Prompts prompts) {
+    Sent sent(Origin current, boolean hasOwnTools, Predicate<String> canCall, Prompts prompts) {
         List<Message> messages = new ArrayList<>();
         List<ToolAddition> laterTools = new ArrayList<>();
         for (Completed turn : turns) {
-            if (hasTools) {
+            if (hasOwnTools || toolsOf(turn).anyMatch(canCall)) {
                 boolean isSame = current.equals(turn.origin());
                 if (isSame) {
                     // Only an answer after all of them can be left out of such a turn.
