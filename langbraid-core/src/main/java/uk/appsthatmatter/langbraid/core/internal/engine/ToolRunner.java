@@ -27,6 +27,7 @@ import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.observe.ToolCallObservation;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.tool.FatalToolException;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
@@ -39,8 +40,10 @@ final class ToolRunner {
     private final RunScope run;
     private final List<String> toolNames;
     private final Map<String, List<PendingDecision>> waiting = new ConcurrentHashMap<>();
-    /** The arguments of side-effect calls that timed out, by call ID. */
+    /** The arguments of side-effect calls that may have taken effect, by call ID. */
     private final Map<String, String> unknownOutcomes = new ConcurrentHashMap<>();
+    /** Why nobody knows whether they did, by call ID. */
+    private final Map<String, Exception> unknownReasons = new ConcurrentHashMap<>();
     /** The calls whose tool this runner has started. */
     private final Set<String> started = ConcurrentHashMap.newKeySet();
 
@@ -59,9 +62,9 @@ final class ToolRunner {
     }
 
     /**
-     * The side-effect calls that timed out, so that nobody knows whether they took effect, by
-     * call ID, with the arguments they started with. Their outputs are null, and a person must
-     * decide what happens to them.
+     * The side-effect calls that timed out or lost their answer, so that nobody knows whether
+     * they took effect, by call ID, with the arguments they started with. Their outputs are
+     * null, and a person must decide what happens to them.
      */
     Map<String, String> unknownOutcomes() {
         return unknownOutcomes;
@@ -136,8 +139,7 @@ final class ToolRunner {
             if (unknownOutcomes.containsKey(callId)) {
                 // Whatever an interceptor made of it, only a person can say what happened.
                 output = null;
-                failure = new ToolTimedOut(
-                        request.call().name(), guard(request).policy().timeout());
+                failure = unknownReasons.get(callId);
                 run.control().checkStopped();
                 return null;
             }
@@ -201,7 +203,7 @@ final class ToolRunner {
         CallScope scope = request.scope();
         if (unknownOutcomes.containsKey(scope.callId())) {
             // An interceptor is trying again, but the first try may have taken effect.
-            throw new ToolTimedOut(request.call().name(), guard.policy().timeout());
+            throw unknownReasons.get(scope.callId());
         }
         ToolOutput cached =
                 request.startedBefore() ? null : guard.cached(call.argumentsJson(), scope);
@@ -237,8 +239,17 @@ final class ToolRunner {
             } else {
                 start.failed();
             }
+            if (e instanceof OutcomeUnknownException unknown
+                    && request.effect() == ToolEffect.SIDE_EFFECT) {
+                outcomeUnknown(scope.callId(), call, unknown);
+            }
             throw e;
         }
+    }
+
+    private void outcomeUnknown(String callId, Part.ToolCall call, Exception reason) {
+        unknownReasons.put(callId, reason);
+        unknownOutcomes.put(callId, call.argumentsJson());
     }
 
     private ToolGuard guard(ToolRequest request) {
@@ -316,10 +327,11 @@ final class ToolRunner {
             }
             cancel(stop);
             run.control().checkStopped();
+            ToolTimedOut timedOut = new ToolTimedOut(request.call().name(), timeout);
             if (request.effect() == ToolEffect.SIDE_EFFECT) {
-                unknownOutcomes.put(callId, call.argumentsJson());
+                outcomeUnknown(callId, call, timedOut);
             }
-            throw new ToolTimedOut(request.call().name(), timeout);
+            throw timedOut;
         } catch (InterruptedException e) {
             task.cancel(true);
             cancel(stop);

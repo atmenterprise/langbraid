@@ -38,6 +38,7 @@ import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
@@ -469,6 +470,10 @@ public final class GraphRun<S extends Record> {
                 case GraphNode.Parallel<S> parallel -> runBranches(path, parallel, step, state);
             };
             return visit;
+        } catch (OutcomeUnknownException e) {
+            // Only from a side-effect step: as if the run had stopped while it was running.
+            failure = e;
+            return waitFor(step, PendingDecision.Reason.OUTCOME_UNKNOWN);
         } catch (RuntimeException | Error | InterruptedException e) {
             failure = e;
             throw e;
@@ -491,6 +496,10 @@ public final class GraphRun<S extends Record> {
         } catch (Exception e) {
             // An interrupted step usually throws, which is not a failure of the step.
             run.control().checkStopped();
+            if (e instanceof OutcomeUnknownException unknown
+                    && node.effect() == ToolEffect.SIDE_EFFECT) {
+                throw unknown;
+            }
             throw stepFailed(call.callId(), node.name(), e);
         }
     }

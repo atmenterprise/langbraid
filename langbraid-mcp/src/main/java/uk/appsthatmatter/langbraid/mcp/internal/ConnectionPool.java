@@ -29,6 +29,7 @@ import java.util.function.Function;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
+import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 
 /**
  * The open connections to servers. Each HTTP connection, and so each MCP session, belongs to one
@@ -105,7 +106,9 @@ public final class ConnectionPool implements AutoCloseable {
      * @param run the run that asks, or null if there is none
      * @param repeatable whether the request can be processed twice without harm
      * @param what names the request in errors
-     * @throws IllegalStateException if the server can't be reached, or the outcome is unknown
+     * @throws IllegalStateException if the server can't be reached
+     * @throws OutcomeUnknownException if it isn't repeatable, and may or may not have been
+     *         processed
      */
     public <T> T use(String server, RunContext run, boolean repeatable, String what,
             Function<McpConnection, T> request) {
@@ -117,7 +120,8 @@ public final class ConnectionPool implements AutoCloseable {
                 Outcome outcome = Outcome.of(e);
                 failed(link, outcome);
                 boolean mayRepeat = outcome.notProcessed()
-                        || repeatable && outcome == Outcome.UNKNOWN;
+                        || repeatable && (outcome == Outcome.UNKNOWN
+                                || outcome == Outcome.BAD_REQUEST);
                 if (again || !mayRepeat || Thread.currentThread().isInterrupted()) {
                     throw described(server, what, repeatable, outcome, e);
                 }
@@ -132,18 +136,30 @@ public final class ConnectionPool implements AutoCloseable {
         String message = shortened(failure);
         boolean unknown = outcome == Outcome.UNKNOWN || outcome == Outcome.TIMED_OUT;
         if (unknown && !repeatable) {
-            return new IllegalStateException("MCP server " + server + " didn't confirm " + what
+            return new OutcomeUnknownException("MCP server " + server + " didn't confirm " + what
                     + ", so it isn't known whether it took effect. Check before trying again. ("
                     + message + ")", failure);
         }
         if (outcome == Outcome.SESSION_LOST) {
-            // The SDK reports HTTP 400 in the same way, and doesn't pass on what the server said.
             return new IllegalStateException("MCP server " + server + " refused " + what
-                    + " with HTTP 400 or 404, also in a new session", failure);
+                    + " with HTTP 404, also in a new session", failure);
+        }
+        if (outcome == Outcome.BAD_REQUEST) {
+            return new IllegalStateException("MCP server " + server + " refused " + what + ": "
+                    + Texts.shorten(innermostMessage(failure), LONGEST_MESSAGE), failure);
         }
         return Objects.equals(message, failure.getMessage())
                 ? failure
                 : new IllegalStateException(message, failure);
+    }
+
+    /** What the client itself said, without the SDK's wrappers and their class names. */
+    private static String innermostMessage(Throwable failure) {
+        Throwable innermost = failure;
+        for (int depth = 0; innermost.getCause() != null && depth < 20; depth++) {
+            innermost = innermost.getCause();
+        }
+        return String.valueOf(innermost.getMessage());
     }
 
     private static String shortened(RuntimeException failure) {
@@ -392,7 +408,7 @@ public final class ConnectionPool implements AutoCloseable {
         switch (outcome) {
             case ANSWERED, NOT_TRIED -> { }
             case SESSION_LOST -> discard(link);
-            case NOT_SENT, TIMED_OUT, UNKNOWN -> suspect(link);
+            case BAD_REQUEST, NOT_SENT, TIMED_OUT, UNKNOWN -> suspect(link);
         }
     }
 

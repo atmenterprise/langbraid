@@ -76,7 +76,7 @@ public final class ModernConnection implements McpConnection {
     private static McpClientTransport http(Address.Http http, McpJsonMapper json) {
         HttpClientMcpTransport.Builder builder = HttpClientMcpTransport.builder(http.uri())
                 .jsonMapper(json)
-                .clientBuilder(RedactingHttpClient.builder(http.authorization()));
+                .clientBuilder(RedactingHttpClient.builder(http.authorization(), false));
         Authorization authorization = http.authorization();
         if (authorization.isPresent()) {
             builder.requestCustomizer(McpHttpRequestCustomizer.fromSync(

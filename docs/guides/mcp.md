@@ -122,9 +122,10 @@ Application code can read them as plain strings, with `mcp.resource("handbook", 
 
 A lost connection or an expired session is opened again when the server is next needed. A connection that was unused for a while is checked first. `mcp.check(server)` checks one now, for example for a health endpoint.
 
-- A call that certainly never reached the tool is sent again.
-- A call whose answer was lost is sent again once if the tool is rated `READ_ONLY` or `IDEMPOTENT`. For any other tool, the model is told that it isn't known whether the call took effect. The run doesn't pause for that.
-- A call that timed out is never sent again.
+- A call that certainly never reached the tool is sent again: the server couldn't be reached, or it answered HTTP 404 because it no longer knew the session.
+- A call whose answer was lost is sent again once if the tool is rated `READ_ONLY` or `IDEMPOTENT`. If it timed out, it isn't.
+- If a call to any other tool lost its answer, timed out, or failed with HTTP 500 or above, the run pauses with `OUTCOME_UNKNOWN`, as after a crash. Approve to call the tool again, or reject if it already took effect. The reason, such as a timeout, isn't part of the pending decision, but an observer sees it.
+- A call that the server refused, for example with HTTP 400 or 429, is an error that the model sees. A side effect isn't sent again. After HTTP 400 the connection is checked before it is used again, since some servers answer that for a session they don't know.
 
 A call to an `IDEMPOTENT` tool has the field `uk.appsthatmatter.langbraid/idempotency-key` in its `_meta`, with the same value when the call is sent again. Give a tool that rating only if the server uses that value, or if the same call has no further effect anyway.
 

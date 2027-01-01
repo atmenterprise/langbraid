@@ -70,7 +70,7 @@ public final class StandardConnection implements McpConnection {
                         .endpoint(base + path
                                 + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery()))
                         .jsonMapper(json)
-                        .clientBuilder(RedactingHttpClient.builder(http.authorization()));
+                        .clientBuilder(RedactingHttpClient.builder(http.authorization(), true));
         Authorization authorization = http.authorization();
         if (authorization.isPresent()) {
             // Asking for a token blocks, which the threads of an HTTP client must not.
