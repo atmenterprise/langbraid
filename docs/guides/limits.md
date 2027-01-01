@@ -77,7 +77,7 @@ Use one limiter for all models that share a provider's limit, and give the limit
 
 - A request that is larger than the whole token limit fails.
 - Counting tokens isn't limited.
-- With a `FallbackModel`, limit each model inside it. Limiting the `FallbackModel` itself is refused.
+- With a `FallbackModel`, limit each model inside it, and set `maxWait` so that a call moves on to the next model instead of waiting for long. Limiting the `FallbackModel` itself is refused.
 
 ## When a provider asks for a wait
 

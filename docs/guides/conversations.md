@@ -17,7 +17,7 @@ Use the same ID to go on, also after a restart or in another process. An ID of y
 
 The code in this guide is from [ConversationExample](../../examples/README.md#a-conversation), which runs without a model provider.
 
-**Use a durable store.** Without `store(...)`, an agent keeps only its latest runs, in memory, so a conversation can lose its earlier turns. Then the next turn fails with `MissingTurnException`. `PostgresRunStore` keeps them until you [delete them](retention.md).
+**Use a durable store.** Without `store(...)`, an agent keeps its runs in memory, until the process ends or there are too many. A turn for a forgotten conversation starts it again from nothing, without an error. `PostgresRunStore` keeps conversations until you [delete them](retention.md).
 
 ## Users and tenants
 
@@ -37,12 +37,14 @@ Every turn sends all earlier ones, so each costs more than the last. A [compacto
 
 ## One turn at a time
 
-A new turn can't start before the last one has finished. It fails with one of these, and nothing is written:
+A new turn can't start before the last one has finished. Starting one then fails with one of these, and nothing is written:
 
 | Exception | Means |
 |---|---|
 | `ConversationBusyException` | The last turn hasn't finished. `run()` is its run, and `isPaused()` says whether it waits for a decision. |
 | `ConflictException` | Another turn started at the same moment. It is also the superclass of `ConversationBusyException`. |
+
+`MissingTurnException` means that the run of an earlier turn is gone, or that the conversation is being deleted.
 
 ### When a turn is stuck
 
@@ -51,10 +53,10 @@ A new turn can't start before the last one has finished. It fails with one of th
 - **Nobody wants its answer any more.** Resume it with a cancellation that was already cancelled. It ends, and the next turn leaves it out:
 
 ```java
-static void giveUp(Agent<String> agent, ConversationBusyException busy) {
+static void giveUp(Agent<String> agent, RunId run) {
     Cancellation cancelled = new Cancellation();
     cancelled.cancel();
-    agent.resume(busy.run(), List.of(), RunOptions.defaults().withCancellation(cancelled));
+    agent.resume(run, List.of(), RunOptions.defaults().withCancellation(cancelled));
 }
 ```
 

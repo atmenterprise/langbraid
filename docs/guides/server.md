@@ -153,7 +153,7 @@ Without a store, the server keeps all this in memory.
 
 `server.retention()` deletes runs that the server started, with their events. Don't delete those with a `Retention` of your own. See [Deleting old data](retention.md#runs-that-a-server-started).
 
-If agents save large results, they are found through the agents. Name any other content store that earlier versions of them used with `contentStore(...)` on the builder.
+If agents save large results, they are found through the agents. Name any other content store with `contentStore(...)` on the builder: those of agents that are no longer served, or that your own tools call.
 
 ## Traces
 

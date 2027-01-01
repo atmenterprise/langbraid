@@ -14,6 +14,7 @@ import uk.appsthatmatter.langbraid.core.conversation.Conversations;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
 import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
+import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
@@ -42,7 +43,7 @@ public final class ConversationExample {
         say(agent, "What is your refund policy?", options);
         say(agent, "And for sale items?", options);
         say(agent, "Please refund order o-7.", options);
-        say(agent, "Forget the refund. When do you open?", options);
+        RunResult<String> last = say(agent, "Forget the refund. When do you open?", options);
 
         try {
             agent.run("What did they ask?", options.withUser("user-18"));
@@ -54,6 +55,9 @@ public final class ConversationExample {
         Conversation conversation = conversations.read(id).orElseThrow();
         for (ConversationTurn turn : conversation.turns()) {
             System.out.printf("%s  %s  %s%n", turn.at(), turn.agentName(), turn.run());
+        }
+        if (last instanceof RunResult.AwaitingDecision<String> waiting) {
+            giveUp(agent, waiting.run()); // A real model may ask for the refund again.
         }
         conversations.delete(id);
         System.out.println("Deleted: " + conversations.read(id).isEmpty());
@@ -69,7 +73,7 @@ public final class ConversationExample {
             if (!busy.isPaused()) {
                 throw busy; // It may still be running in another process.
             }
-            giveUp(agent, busy);
+            giveUp(agent, busy.run());
             System.out.println("[gave up run " + busy.run() + "]");
             result = agent.run(message, options);
         }
@@ -83,10 +87,10 @@ public final class ConversationExample {
     }
 
     /** Ends the turn that holds the conversation up, without what it was waiting for. */
-    static void giveUp(Agent<String> agent, ConversationBusyException busy) {
+    static void giveUp(Agent<String> agent, RunId run) {
         Cancellation cancelled = new Cancellation();
         cancelled.cancel();
-        agent.resume(busy.run(), List.of(), RunOptions.defaults().withCancellation(cancelled));
+        agent.resume(run, List.of(), RunOptions.defaults().withCancellation(cancelled));
     }
 
     static Agent<String> support(ChatModel model) {

@@ -20,7 +20,16 @@ RetentionReport report = retention.deleteFinishedBefore(before);
 | `deleteRun(run)` | One run and the runs it started |
 | `deleteConversation(id)` | All turns of a conversation |
 
-`withBeforeRun(...)` is called before each run is deleted, for example to export its record.
+`withBeforeRun(...)` is called before each run is deleted, for example to export its record. If it throws, the deletion stops there. It can get a run again after an interrupted deletion, and runs that have no record, because they never started or are already gone. `runRecord` fails for those, so skip them. Don't catch its exceptions instead: that would also delete a run whose export failed.
+
+```java
+.withBeforeRun(run -> {
+    List<JournalEntry> journal = store.read(run);
+    if (!journal.isEmpty() && !journal.getFirst().endsRun()) {
+        archive.save(run, agent.runRecord(run).toJson());
+    }
+})
+```
 
 ## What is kept
 
@@ -38,7 +47,7 @@ Use the server's own `retention()`, on `LangbraidServer` or `McpServer`. Only it
 server.retention().deleteFinishedBefore(before);
 ```
 
-Idempotency keys of deleted runs are remembered for 30 days, or what `withDeletedKeysKeptFor` sets. Until then, a repeated request gets HTTP 410 (`run_deleted`). Afterwards the same key starts a new run.
+Idempotency keys of deleted runs are remembered for 30 days, or what `withDeletedKeysKeptFor` sets. Until then, a repeated request gets HTTP 410 (`run_deleted`). The next `deleteFinishedBefore` after that forgets the key, and the same key then starts a new run. So keep keys for longer than any client goes on retrying.
 
 Clients can delete their own [conversations](server.md#conversations).
 

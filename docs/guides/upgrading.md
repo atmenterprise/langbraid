@@ -39,7 +39,7 @@ While 0.1.1 and 0.1.2 use one store, 0.1.1 may get a run that it doesn't underst
 **0.1.1 can't read a run** that has any of these:
 
 - a user, a tenant or a conversation. So it can't read any run that a 0.1.2 server started, because those have a user.
-- cached tokens. Claude reports them by default, and OpenAI when its cache was used. The same goes for prices for cached tokens.
+- cached tokens. Claude usually reports them, and OpenAI, Gemini and Hugging Face when a cache was used. The same goes for prices for cached tokens.
 - a context budget (`context_assembled` in the journal). Every agent has one whose model reports its window, so always with Ollama.
 - compaction, or a resume with a changed agent in 0.1.2
 - skills, or results saved in a content store
@@ -54,7 +54,7 @@ A run that uses none of this is stored exactly as 0.1.1 stores it.
 So to upgrade without stopping:
 
 1. Replace every 0.1.1 process, and use no new feature yet.
-2. Until the last one is gone, make sure that a run is resumed by the version that started it. This matters most for Ollama, Claude and servers, whose new runs 0.1.1 can't read.
+2. Until the last one is gone, make sure that a run is resumed by the version that started it. Only runs that use none of the above are safe either way. Runs with Ollama or on a server never are, and runs with any other provider may have cached tokens.
 3. Then start to use tenants, deletion and the other new features.
 
 To go back to 0.1.1, first finish or give up the paused runs that it can't read. Their records stay in the store until you use 0.1.2 again. Don't go back to a 0.1.1 server after you used tenants.
