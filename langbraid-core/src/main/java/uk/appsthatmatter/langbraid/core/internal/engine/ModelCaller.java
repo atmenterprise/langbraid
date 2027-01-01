@@ -30,8 +30,11 @@ final class ModelCaller {
      * The model's response, and what it cost.
      *
      * @param cost null if there is no price for the model that answered
+     * @param attempted whether the model was asked, and not only an interceptor
+     * @param changedRequest what was sent if an interceptor changed it, otherwise null
      */
-    record Answer(ChatResponse response, JournalEvent.ModelCost cost) {}
+    record Answer(ChatResponse response, JournalEvent.ModelCost cost, boolean attempted,
+            ChatRequest changedRequest) {}
 
     Answer call(ChatRequest request, CallScope call, ModelOutput output)
             throws ModelException, InterruptedException {
@@ -58,7 +61,7 @@ final class ModelCaller {
                 ModelInterceptor.Next chain = intercepted(request, call, output, sent);
                 ChatResponse response =
                         Interruptible.run(run.cancellation(), () -> chain.proceed(request));
-                return new Answer(response, sent.cost);
+                return new Answer(response, sent.cost, sent.model != null, sent.request);
             } catch (ModelException e) {
                 run.control().checkStopped();
                 observed.attemptFailed(e);

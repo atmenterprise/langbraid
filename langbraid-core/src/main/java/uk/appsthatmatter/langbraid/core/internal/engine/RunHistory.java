@@ -15,6 +15,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
@@ -44,6 +45,13 @@ final class RunHistory {
     private String responseCallId;
     private ChatResponse response;
     private JournalEvent last;
+    /** By the call that saved each, in order. */
+    private final Map<String, SavedResults.Saved> savedResults = new LinkedHashMap<>();
+    private int sentMessages;
+    private boolean attempted;
+    private ChatRequest changedRequest;
+    private ContextAssembler.Reported reported;
+    private JournalEvent.ContextAssembled unanswered;
 
     private RunHistory(RunId id) {
         this.id = id;
@@ -93,6 +101,8 @@ final class RunHistory {
                 fingerprint = e.fingerprint();
                 if (e.changedTo() != null) {
                     firstAnswered = null;
+                    reported = null;
+                    unanswered = null;
                 }
             }
             case JournalEvent.MessageAdded e -> {
@@ -101,12 +111,22 @@ final class RunHistory {
                 causes = requested.isEmpty() ? List.of(responseCallId) : requested;
                 turn.clear();
                 response = null;
+                unanswered = null;
             }
             case JournalEvent.ModelCallStarted e -> {
                 count(e.callId());
                 called = new ModelInfo(e.provider(), e.model(), Set.of());
+                sentMessages = e.messageCount();
+                attempted = false;
+                changedRequest = null;
+                unanswered = null;
             }
-            case JournalEvent.ModelAttemptStarted e -> modelCalls++;
+            case JournalEvent.ContextAssembled e -> unanswered = e;
+            case JournalEvent.ModelAttemptStarted e -> {
+                modelCalls++;
+                attempted = true;
+                changedRequest = e.changedRequest();
+            }
             case JournalEvent.ModelCallFinished e -> {
                 firstAnswered = firstAnswered == null ? called : firstAnswered;
                 messages.add(e.response().message());
@@ -117,6 +137,9 @@ final class RunHistory {
                 turn.clear();
                 responseCallId = e.callId();
                 response = e.response();
+                reported = ContextAssembler.reported(sentMessages,
+                        e.response().usage().inputTokens(), attempted, changedRequest);
+                unanswered = null;
             }
             case JournalEvent.ToolRequested e -> {
                 count(e.callId());
@@ -132,7 +155,14 @@ final class RunHistory {
                 }
                 addChild(store, new RunId(e.childRunId()));
             }
-            case JournalEvent.ToolFinished e -> state(e.callId()).finished(e.output());
+            case JournalEvent.ToolFinished e -> {
+                ToolCallState state = state(e.callId());
+                state.finished(e.output());
+                if (e.content() != null) {
+                    savedResults.put(e.callId(),
+                            new SavedResults.Saved(id, state.call().name(), e.content()));
+                }
+            }
             case JournalEvent.DecisionRequested e -> state(e.callId()).awaiting(e.reason());
             case JournalEvent.DecisionMade e -> state(e.callId()).decided(e);
             case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
@@ -198,6 +228,32 @@ final class RunHistory {
      */
     ModelInfo model() {
         return firstAnswered;
+    }
+
+    /** The large results that the run saved, by call ID. */
+    Map<String, SavedResults.Saved> savedResults() {
+        return savedResults;
+    }
+
+    /**
+     * What the provider said about the latest answered call, if the next call goes to the same
+     * model, otherwise null.
+     */
+    ContextAssembler.Reported reported(ModelInfo next) {
+        return isLastCalled(next) ? reported : null;
+    }
+
+    /**
+     * What was decided for a call that started and wasn't answered, if the next call goes to the
+     * same model, otherwise null.
+     */
+    JournalEvent.ContextAssembled unanswered(ModelInfo next) {
+        return isLastCalled(next) ? unanswered : null;
+    }
+
+    private boolean isLastCalled(ModelInfo model) {
+        return called != null && called.provider().equals(model.provider())
+                && called.model().equals(model.model());
     }
 
     List<Message> messages() {

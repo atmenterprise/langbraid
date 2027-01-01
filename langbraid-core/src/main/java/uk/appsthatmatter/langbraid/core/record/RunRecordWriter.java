@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
@@ -41,6 +42,9 @@ final class RunRecordWriter {
 
     private final ValueCapture values;
     private final ConversationWriter conversations;
+    private final ResultTools resultTools = new ResultTools();
+    /** The latest arguments of each call to {@code read_result}, by call ID. */
+    private final Map<String, String> readArguments = new HashMap<>();
     private final ObjectNode run = Json.object();
     private final Map<String, ObjectNode> operations = new LinkedHashMap<>();
     private final List<Message> messages = new ArrayList<>();
@@ -56,7 +60,7 @@ final class RunRecordWriter {
 
     RunRecordWriter(RunId id, ValueCapture values) {
         this.values = values;
-        this.conversations = new ConversationWriter(values);
+        this.conversations = new ConversationWriter(values, resultTools);
         run.put("id", id.value());
     }
 
@@ -65,6 +69,7 @@ final class RunRecordWriter {
             case JournalEvent.RunStarted e -> startRun(at, e);
             case JournalEvent.MessageAdded e -> messages.add(e.message());
             case JournalEvent.ModelCallStarted e -> startModelCall(at, e);
+            case JournalEvent.ContextAssembled e -> addContext(e);
             case JournalEvent.ModelAttemptStarted e -> startAttempt(at, e);
             case JournalEvent.ModelAttemptFailed e -> failAttempt(at, e);
             case JournalEvent.ModelFallback e -> fallBack(at, e);
@@ -117,6 +122,7 @@ final class RunRecordWriter {
 
     private void startRun(Instant at, JournalEvent.RunStarted e) {
         started = e;
+        resultTools.offered(e.tools());
         messages.add(e.input());
         if (e.parentRunId() != null) {
             run.put("parentRunId", e.parentRunId()).put("parentOperationId", e.parentCallId());
@@ -205,6 +211,37 @@ final class RunRecordWriter {
         call.putArray("attempts");
     }
 
+    /** What a call sent, or what the run couldn't send because it was too much. */
+    private void addContext(JournalEvent.ContextAssembled e) {
+        ObjectNode context = e.callId() == null
+                ? run.putObject("context")
+                : ((ObjectNode) operation(e.callId()).get("request")).putObject("context");
+        context.put("tokens", e.tokens()).put("counted", e.counted());
+        if (e.budget() != null) {
+            context.put("budget", e.budget());
+        }
+        ArrayNode sections = context.putArray("sections");
+        for (JournalEvent.ContextSection section : e.sections()) {
+            sections.addObject().put("name", section.name()).put("tokens", section.tokens());
+        }
+        if (e.shortened().isEmpty()) {
+            return;
+        }
+        ArrayNode shortened = context.putArray("shortened");
+        for (JournalEvent.ShortenedResult result : e.shortened()) {
+            ObjectNode json = shortened.addObject()
+                    .put("toolCallId", result.toolCallId())
+                    .put("tool", result.tool())
+                    .put("size", result.size())
+                    .put("sentSize", result.sentSize());
+            // The ID is part of a hash of the content, which could confirm a guess.
+            if (result.contentId() != null
+                    && !values.isRedacted(Redaction.Field.TOOL_RESULT, result.tool())) {
+                json.put("contentId", result.contentId());
+            }
+        }
+    }
+
     private void startAttempt(Instant at, JournalEvent.ModelAttemptStarted e) {
         ObjectNode attempt = attempts(e.callId()).addObject()
                 .put("startedAt", at.toString())
@@ -276,6 +313,7 @@ final class RunRecordWriter {
     }
 
     private void requestTool(Instant at, JournalEvent.ToolRequested e) {
+        rememberArguments(e.callId(), e.call().name(), e.call().argumentsJson());
         startOperation(at, e.callId(), "tool_call", List.of(e.modelCallId()))
                 .put("toolCallId", e.call().id())
                 .put("tool", e.call().name())
@@ -283,10 +321,17 @@ final class RunRecordWriter {
                 .set(ARGUMENTS, arguments(e.call().name(), e.call().argumentsJson()));
     }
 
+    private void rememberArguments(String callId, String tool, String argumentsJson) {
+        if (tool.equals(ContextPolicy.READ_RESULT)) {
+            readArguments.put(callId, argumentsJson);
+        }
+    }
+
     private void startTool(JournalEvent.ToolStarted e) {
         ObjectNode call = operation(e.callId())
                 .put(STATUS, RUNNING)
                 .put("idempotencyKey", e.idempotencyKey());
+        rememberArguments(e.callId(), toolName(call), e.argumentsJson());
         call.set(ARGUMENTS, arguments(toolName(call), e.argumentsJson()));
     }
 
@@ -313,6 +358,7 @@ final class RunRecordWriter {
         waitingInside.clear();
         if (e.changedTo() != null) {
             changedTo = e.changedTo();
+            resultTools.offered(changedTo.tools());
         }
         // A model call that was in progress when the run stopped is made again.
         operations.values().stream()
@@ -369,10 +415,24 @@ final class RunRecordWriter {
         call.put(STATUS, rejected ? "rejected" : e.output().error() ? FAILED : "succeeded")
                 .put(ENDED_AT, at.toString());
         String tool = toolName(call);
-        call.set("result", values.text(Redaction.Field.TOOL_RESULT, tool, e.output().content()));
-        if (!e.output().sources().isEmpty()
-                && !values.isRedacted(Redaction.Field.TOOL_RESULT, tool)) {
+        if (tool.equals(ContextPolicy.READ_RESULT)) {
+            resultTools.read(call.get("toolCallId").asText(), e.readFrom());
+            call.set(ARGUMENTS, values.arguments(tool, resultTools.of(tool, e.readFrom()),
+                    readArguments.get(e.callId())));
+        }
+        Set<String> tools = resultTools.of(tool, e.readFrom());
+        call.set("result", values.toolResult(tools, e.output().content()));
+        if (values.isResultRedacted(tools)) {
+            return;
+        }
+        if (!e.output().sources().isEmpty()) {
             call.set("sources", Json.toNode(e.output().sources()));
+        }
+        if (e.content() != null) {
+            call.putObject("resultContent")
+                    .put("id", e.content().id())
+                    .put("size", e.content().size())
+                    .put("sha256", e.content().sha256());
         }
     }
 
@@ -448,7 +508,8 @@ final class RunRecordWriter {
     }
 
     private ObjectNode arguments(String tool, String argumentsJson) {
-        return values.json(Redaction.Field.TOOL_ARGUMENTS, tool, argumentsJson);
+        // Which tool's result is read is only known when the call ends.
+        return values.arguments(tool, resultTools.of(tool, null), argumentsJson);
     }
 
     private static String toolName(ObjectNode call) {

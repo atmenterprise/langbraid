@@ -5,6 +5,8 @@ package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.List;
 import java.util.Set;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
@@ -17,7 +19,12 @@ import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
 
-/** An agent's complete, checked configuration. */
+/**
+ * An agent's complete, checked configuration.
+ *
+ * @param contextPolicy null if the application didn't set one
+ * @param contentStore where to save large tool results, or null
+ */
 public record AgentDefinition<T>(
         String name,
         ChatModel model,
@@ -38,7 +45,9 @@ public record AgentDefinition<T>(
         Set<String> approvalRequired,
         ToolGuards toolGuards,
         RunObserver observer,
-        RunStore store) {
+        RunStore store,
+        ContextPolicy contextPolicy,
+        ContentStore contentStore) {
 
     public AgentDefinition {
         tools = List.copyOf(tools);

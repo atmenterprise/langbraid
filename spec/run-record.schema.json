@@ -145,6 +145,10 @@
         "cost": {
           "$ref": "#/$defs/cost",
           "description": "What the run's model calls cost, including those of the agents and graphs it called."
+        },
+        "context": {
+          "$ref": "#/$defs/context",
+          "description": "What the next model call would have sent, if the run reached its context limit."
         }
       },
       "allOf": [
@@ -525,6 +529,10 @@
                   "outputSchema": {
                     "type": "object",
                     "description": "The JSON Schema the answer had to follow."
+                  },
+                  "context": {
+                    "$ref": "#/$defs/context",
+                    "description": "Absent if the agent has no context policy."
                   }
                 }
               },
@@ -786,6 +794,28 @@
                   "outcome_unknown"
                 ],
                 "description": "Why a person's decision was asked for: the application requires approval, or the run stopped while this ran, so nobody knows whether its effect happened."
+              },
+              "resultContent": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "size",
+                  "sha256"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "In bytes of UTF-8."
+                  },
+                  "sha256": {
+                    "type": "string"
+                  }
+                },
+                "description": "Where the application's content store has the whole result, if it is large. The result then has only its start, as the model got it. Absent if the result is redacted."
               }
             },
             "allOf": [
@@ -1156,6 +1186,87 @@
         },
         "model": {
           "type": "string"
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "description": "What one model call sends, in tokens, and what was shortened so that it fits.",
+      "required": [
+        "tokens",
+        "counted",
+        "sections"
+      ],
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "All input tokens, which is the sum of the sections."
+        },
+        "counted": {
+          "type": "boolean",
+          "description": "Whether the provider counted the tokens before the call. Otherwise they are an estimate. How they are divided between the sections is always an estimate."
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most input tokens that the agent allowed. Absent if there was no limit."
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "tokens"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "instructions, tools, output_schema, earlier_turns, input, messages or tool_results. New names may be added."
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "The parts of the request that have any tokens, in the order they are sent, except that the run's messages and tool results are added up."
+        },
+        "shortened": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "toolCallId",
+              "tool",
+              "size",
+              "sentSize"
+            ],
+            "properties": {
+              "toolCallId": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The size of the whole result in bytes of UTF-8."
+              },
+              "sentSize": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The size of what the model got, including what told it that this is not all."
+              },
+              "contentId": {
+                "type": "string",
+                "description": "The id with which the model can read the rest. Absent if it can't, or if the tool's results are redacted."
+              }
+            }
+          },
+          "description": "Tool results that joined the conversation with this call and are not complete. Absent if there are none."
         }
       }
     }

@@ -18,9 +18,11 @@ import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 final class ConversationWriter {
 
     private final ValueCapture values;
+    private final ResultTools resultTools;
 
-    ConversationWriter(ValueCapture values) {
+    ConversationWriter(ValueCapture values, ResultTools resultTools) {
         this.values = values;
+        this.resultTools = resultTools;
     }
 
     ObjectNode write(String instructions, List<ToolSpec> tools, List<Message> messages) {
@@ -36,8 +38,8 @@ final class ConversationWriter {
 
     /** The conversation a request sent, with any tools added during it. */
     ObjectNode write(ChatRequest request) {
-        ObjectNode conversation =
-                write(request.instructions(), request.tools(), request.messages());
+        ObjectNode conversation = new ConversationWriter(values, resultTools.in(request))
+                .write(request.instructions(), request.tools(), request.messages());
         if (!request.toolAdditions().isEmpty()) {
             ArrayNode additions = conversation.putArray("toolAdditions");
             for (ToolAddition addition : request.toolAdditions()) {
@@ -78,13 +80,13 @@ final class ConversationWriter {
             case Part.ToolCall call -> json.put("type", "tool_call")
                     .put("toolCallId", call.id())
                     .put("name", call.name())
-                    .set("arguments", values.json(
-                            Redaction.Field.TOOL_ARGUMENTS, call.name(), call.argumentsJson()));
+                    .set("arguments", values.arguments(
+                            call.name(), resultTools.of(call), call.argumentsJson()));
             case Part.ToolResult result -> json.put("type", "tool_result")
                     .put("toolCallId", result.callId())
                     .put("isError", result.error())
-                    .set("content", values.text(
-                            Redaction.Field.TOOL_RESULT, result.toolName(), result.content()));
+                    .set("content",
+                            values.toolResult(resultTools.of(result), result.content()));
             case Part.Opaque opaque ->
                     json.put("type", "opaque").put("provider", opaque.providerData().provider());
         }

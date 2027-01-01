@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.content.ContentRef;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.message.Message;
@@ -35,6 +36,9 @@ class JournalCodecTest {
 
     private static final ProviderData SIGNATURE = new ProviderData("test", "{\"sig\":\"x\"}");
 
+    private static final ContentRef CONTENT =
+            new ContentRef("0".repeat(32), 5000, "0".repeat(64));
+
     static List<JournalEvent> events() {
         Message input = Message.user("Hi");
         ToolSpec tool = new ToolSpec("search", "Search", "{}", ToolEffect.READ_ONLY);
@@ -53,6 +57,10 @@ class JournalCodecTest {
                         "ana", "acme", "c", "q"),
                 new JournalEvent.MessageAdded(results),
                 new JournalEvent.ModelCallStarted("r/1", List.of("r/0"), "test", "m", 1, 4),
+                new JournalEvent.ContextAssembled("r/1", 30, true, 40L,
+                        List.of(new JournalEvent.ContextSection("instructions", 30)),
+                        List.of(new JournalEvent.ShortenedResult(
+                                "1", "search", 5000, 200, CONTENT.id()))),
                 new JournalEvent.ModelAttemptStarted("r/1",
                         new ChatRequest("Be brief", List.of(input), List.of(tool), "{}", 9)),
                 new JournalEvent.ModelAttemptFailed("r/1", "busy"),
@@ -66,7 +74,7 @@ class JournalCodecTest {
                 new JournalEvent.ToolStarted("r/2", "{}", "r/2"),
                 new JournalEvent.AgentCalled("r/2", "s"),
                 new JournalEvent.ToolFinished("r/2", ToolOutput.of("found")
-                        .withSources(List.of(new ToolOutput.Source("Doc", "file:doc")))),
+                        .withSources(List.of(new ToolOutput.Source("Doc", "file:doc"))), CONTENT, "other"),
                 new JournalEvent.RunFinished(RunStatus.LIMIT_REACHED, null, null,
                         new JournalEvent.LimitUse(Limit.TOKENS, 5, 6), usage,
                         new JournalEvent.RunCost("USD", new BigDecimal("0.000001"))),
@@ -183,6 +191,16 @@ class JournalCodecTest {
         assertEquals("{\"callId\":\"r/1\",\"changedRequest\":{\"instructions\":\"Be brief\","
                 + "\"messages\":[],\"tools\":[],\"outputSchemaJson\":null,\"maxOutputTokens\":9}}",
                 JournalCodec.encode(0, Instant.EPOCH, attempt).dataJson());
+    }
+
+    /** Exactly what 0.1.1 wrote, for a result that isn't saved elsewhere. */
+    @Test
+    void storesNoReferenceForAResultInTheJournal() {
+        JournalEvent finished = new JournalEvent.ToolFinished("r/2", ToolOutput.of("found"));
+        JournalEntry stored = JournalCodec.encode(0, Instant.EPOCH, finished);
+        assertEquals("{\"callId\":\"r/2\",\"output\":{\"content\":\"found\",\"error\":false,"
+                + "\"sources\":[]}}", stored.dataJson());
+        assertEquals(finished, JournalCodec.decode(stored));
     }
 
     @Test

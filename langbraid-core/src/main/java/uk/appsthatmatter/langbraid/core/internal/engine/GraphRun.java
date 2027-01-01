@@ -134,6 +134,7 @@ public final class GraphRun<S extends Record> {
         }
         Map<String, List<Decision>> forChildren =
                 checkDecisions(graph, graph.store(), history, decisions);
+        checkContent(graph, graph.store(), history);
         try (RunControl control = RunControl.resumed(graph.limits(), Prices.none(),
                 cancellation, history.modelCalls(), history.usage(), history.cost())) {
             RunScope run = RunScope.resumed(id, history.size(), history.lastCallNumber(),
@@ -201,6 +202,26 @@ public final class GraphRun<S extends Record> {
     static void checkNestedDecisions(
             GraphDefinition<?> graph, RunStore store, RunId id, List<Decision> decisions) {
         checkDecisions(graph, store, GraphHistory.read(store, id), decisions);
+    }
+
+    /** Checks what the unfinished agents of a nested graph run saved. */
+    static void checkNestedContent(GraphDefinition<?> graph, RunStore store, RunId id) {
+        if (store.exists(id)) {
+            checkContent(graph, store, GraphHistory.read(store, id));
+        }
+    }
+
+    private static void checkContent(
+            GraphDefinition<?> graph, RunStore store, GraphHistory history) {
+        if (history.finished() != null) {
+            return;
+        }
+        for (StepState step : history.steps().values()) {
+            if (step.finished() == null && step.childRunId() != null
+                    && graph.nodes().get(step.node()) instanceof GraphNode.AgentCall<?, ?> call) {
+                AgentRun.checkNestedContent(call.agent(), store, new RunId(step.childRunId()));
+            }
+        }
     }
 
     /** The calls a paused graph run waits for, including those of the runs it started. */

@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.run.RunId;
@@ -41,6 +42,7 @@ class PostgresRunStoreTest extends RunStoreContract {
     /** Pooled, as in an application: opening a connection takes far longer than using one. */
     private static HikariDataSource dataSource;
     private static PostgresRunStore store;
+    private static PostgresContentStore contentStore;
 
     @BeforeAll
     static void startDatabase() {
@@ -63,6 +65,13 @@ class PostgresRunStoreTest extends RunStoreContract {
             throw new IllegalStateException(e);
         }
         store.createTableIfMissing();
+        contentStore = new PostgresContentStore(dataSource, "langbraid_test.run_content");
+        contentStore.createTableIfMissing();
+    }
+
+    @Override
+    protected ContentStore contentStore() {
+        return contentStore;
     }
 
     @AfterAll

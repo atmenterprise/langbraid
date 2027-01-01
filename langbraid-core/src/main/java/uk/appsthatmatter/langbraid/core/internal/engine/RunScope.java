@@ -36,6 +36,7 @@ final class RunScope implements RunContext {
     private Map<String, String> childRuns = Map.of();
     private final Map<String, List<Decision>> childDecisions = new ConcurrentHashMap<>();
     private boolean allowChangedAgent;
+    private SavedResults results;
 
     private RunScope(
             RunId id,
@@ -167,6 +168,15 @@ final class RunScope implements RunContext {
 
     void observe(RunObservation value) {
         observation = value;
+    }
+
+    /** The large tool results that an agent's run can read. A graph's run has none. */
+    SavedResults results() {
+        return results;
+    }
+
+    void keepResults(SavedResults value) {
+        results = value;
     }
 
     /** What opens a segment: its first event, then its trace if it has one. More can be added. */

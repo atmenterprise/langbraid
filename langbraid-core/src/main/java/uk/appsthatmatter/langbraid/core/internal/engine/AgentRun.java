@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -37,10 +38,12 @@ import uk.appsthatmatter.langbraid.core.run.Cancellation;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.InvalidOutputException;
+import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.RunContext;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
@@ -58,12 +61,20 @@ public final class AgentRun<T> {
     private final Conversation conversation = new Conversation();
     /** A message that is saved with the entry that follows it, or null. */
     private JournalEvent.MessageAdded unsaved;
+    /** The results in that message that show only part of what was saved. */
+    private List<SavedResults.Partial> unsavedPartials = List.of();
+    private final ContextAssembler context;
+    /** What a call that didn't fit would have sent, which is saved with the end of the run. */
+    private JournalEvent.ContextAssembled tooLarge;
 
     private AgentRun(AgentDefinition<T> agent, RunScope run) {
         this.agent = agent;
         this.run = run;
         this.modelCaller = new ModelCaller(agent, run);
         this.output = agent.output();
+        ContextBudget budget = ContextBudget.of(agent);
+        this.context = new ContextAssembler(agent, run, budget);
+        run.keepResults(new SavedResults(agent, run.runId(), budget));
     }
 
     /**
@@ -143,6 +154,8 @@ public final class AgentRun<T> {
                 throw new ChangedAgentException(id);
             }
             Checked checked = checkDecisions(history, decisions, tools, agent.store());
+            checkContent(agent, agent.store(), history);
+            run.results().addOwn(history.savedResults(), true);
             // Reasoning of this run goes on following the messages it was written after, even if
             // the agent has another model now.
             ModelInfo model = changed || history.model() == null
@@ -208,6 +221,8 @@ public final class AgentRun<T> {
                 throw new ChangedAgentException(id);
             }
             Checked checked = checkDecisions(history, decisions, tools, store);
+            // The run that was resumed has checked them, unless it couldn't find this agent.
+            run.results().addOwn(history.savedResults(), false);
             return agentRun.execute(tools, history.traces(), toolbox -> agentRun.reopen(
                     toolbox, history, fingerprint, changed, decisions, checked,
                     allowChangedAgent));
@@ -252,6 +267,36 @@ public final class AgentRun<T> {
         checkDecisions(history, decisions, new Toolbox(agent, context), store);
     }
 
+    /** Checks what a nested run saved, if it hasn't finished. */
+    static void checkNestedContent(AgentDefinition<?> agent, RunStore store, RunId id) {
+        if (store.exists(id)) {
+            RunHistory history = RunHistory.read(store, id);
+            if (history.finished() == null) {
+                checkContent(agent, store, history);
+            }
+        }
+    }
+
+    /**
+     * Checks what a run and the unfinished runs below it saved, before any of them is changed,
+     * so that the run can still be resumed once the content is back.
+     */
+    private static void checkContent(
+            AgentDefinition<?> agent, RunStore store, RunHistory history) {
+        SavedResults.check(agent, history);
+        for (ToolCallState state : history.turn().values()) {
+            if (state.output() != null || state.childRunId() == null) {
+                continue;
+            }
+            for (Tool tool : agent.tools()) {
+                if (tool instanceof NestedRunTool nested
+                        && tool.spec().name().equals(state.call().name())) {
+                    nested.checkContent(store, new RunId(state.childRunId()));
+                }
+            }
+        }
+    }
+
     /**
      * The calls a nested run is waiting for, including those of the runs it called, or none if
      * it isn't paused.
@@ -287,6 +332,9 @@ public final class AgentRun<T> {
             EarlierTurns earlier, String fingerprint, ModelInfo model, Toolbox tools) {
         conversation.startAfter(earlier.messages(EarlierTurns.Origin.of(fingerprint, model),
                 !tools.specs().isEmpty(), agent.prompts()));
+        run.results().addEarlier(earlier.savedResults());
+        context.answered(earlier.reported(
+                EarlierTurns.Origin.of(fingerprint, agent.model().info())));
     }
 
     private static String fingerprint(AgentDefinition<?> agent, Toolbox tools) {
@@ -473,6 +521,13 @@ public final class AgentRun<T> {
         }
         run.resumeChildren(childRuns, checked.forChildren(), allowChangedAgent);
         history.messages().forEach(conversation::add);
+        if (!changed) {
+            ModelInfo next = agent.model().info();
+            if (history.reported(next) != null) {
+                context.answered(history.reported(next));
+            }
+            context.decided(history.unanswered(next));
+        }
         ChatResponse response = history.response();
         if (response == null) {
             return Turn.callModel(history.causes());
@@ -521,18 +576,20 @@ public final class AgentRun<T> {
             throws ModelException, InterruptedException {
         run.control().checkStopped();
         run.control().checkTokens();
+        ContextAssembler.Assembly assembly = assemble(tools);
+        if (!assembly.fits()) {
+            assembly = makeRoom(assembly);
+        }
+        ChatRequest request = assembly.request();
         CallScope call = run.newCall();
         ModelOutput stream = new ModelOutput(run.events(), call.callId(), agent.holdText());
         ModelInfo model = agent.model().info();
-        append(new JournalEvent.ModelCallStarted(
+        JournalEvent started = new JournalEvent.ModelCallStarted(
                 call.callId(), causes, model.provider(), model.model(), conversation.size(),
-                conversation.earlierSize() == 0 ? null : conversation.earlierSize()));
-        ChatRequest request = new ChatRequest(
-                agent.instructions(),
-                conversation.messages(),
-                tools.specs(),
-                output.requestSchemaJson(),
-                agent.maxOutputTokens());
+                conversation.earlierSize() == 0 ? null : conversation.earlierSize());
+        append(assembly.event() == null
+                ? List.of(started)
+                : List.of(started, assembly.eventFor(call.callId())));
         ModelCaller.Answer answer = modelCaller.call(request, call, stream);
         ChatResponse response = answer.response();
         run.journal().append(
@@ -543,8 +600,50 @@ public final class AgentRun<T> {
             stream.discard();
         }
         checkStopReason(response);
+        context.answered(ContextAssembler.reported(conversation.size(),
+                response.usage().inputTokens(), answer.attempted(), answer.changedRequest()));
         int position = conversation.add(response.message());
         return new Turn(call.callId(), response.message(), position, stream, Map.of());
+    }
+
+    /** Works out what to send, and shortens the latest tool results if they don't fit. */
+    private ContextAssembler.Assembly assemble(Toolbox tools) {
+        ContextAssembler.Assembly assembly = context.assemble(
+                new ChatRequest(
+                        agent.instructions(),
+                        conversation.messages(),
+                        tools.specs(),
+                        output.requestSchemaJson(),
+                        agent.maxOutputTokens()),
+                conversation.earlierSize(), unsaved != null, unsavedPartials);
+        if (unsaved != null) {
+            Message sent = assembly.request().messages().getLast();
+            conversation.replaceUnsent(sent);
+            unsaved = new JournalEvent.MessageAdded(sent);
+        }
+        return assembly;
+    }
+
+    /**
+     * SEAM for compaction: the only place that handles a call which doesn't fit its budget.
+     *
+     * <p>Today it ends the run with {@link Limit#CONTEXT}. If
+     * {@link ContextAssembler.Assembly#fitsWithoutHistory}, only the conversation so far is too
+     * long, so a new segment could start here from a summary: save {@code unsaved}, write the
+     * segment's first event, replace the messages in {@code conversation}, tell {@code context}
+     * to forget what was reported ({@code answered(null)}), and return
+     * {@code assemble(tools)}. Otherwise nothing can be left out, and the run must end.
+     *
+     * <p>Nothing has been written for the call yet, and it has no ID. {@code unsaved} is the
+     * message that would have been sent next, if there is one.
+     *
+     * @return what to send instead, which must fit
+     * @throws RunStopped if there is nothing to send instead
+     */
+    private ContextAssembler.Assembly makeRoom(ContextAssembler.Assembly assembly) {
+        tooLarge = assembly.eventFor(null);
+        run.control().reachLimit(Limit.CONTEXT, tooLarge.budget(), tooLarge.tokens());
+        throw new RunStopped();
     }
 
     private void checkStopReason(ChatResponse response) {
@@ -639,6 +738,8 @@ public final class AgentRun<T> {
             parts.add(toolResult(call, results.get(call.id())));
         }
         addMessage(new Message(Message.Role.TOOL, parts));
+        unsavedPartials = states.stream().map(run.results()::partial)
+                .filter(Objects::nonNull).toList();
         List<String> callIds = states.stream().map(ToolCallState::callId).toList();
         return new ToolRound(callIds.isEmpty() ? List.of(turn.callId()) : callIds,
                 List.of(), List.of());
@@ -772,13 +873,20 @@ public final class AgentRun<T> {
      */
     private void addMessage(Message message) {
         unsaved = new JournalEvent.MessageAdded(message);
+        unsavedPartials = List.of();
         conversation.add(message);
     }
 
-    /** Saves the event, after the message that still has to be saved if there is one. */
-    private void append(JournalEvent event) {
-        run.journal().append(unsaved == null ? List.of(event) : List.of(unsaved, event));
+    /** Saves the events, after the message that still has to be saved if there is one. */
+    private void append(List<JournalEvent> events) {
+        List<JournalEvent> all = new ArrayList<>();
+        if (unsaved != null) {
+            all.add(unsaved);
+        }
+        all.addAll(events);
+        run.journal().append(all);
         unsaved = null;
+        unsavedPartials = List.of();
     }
 
     private RunResult<T> stopped() {
@@ -816,8 +924,9 @@ public final class AgentRun<T> {
             return;
         }
         Usage usage = run.control().usage();
-        append(new JournalEvent.RunFinished(
-                status, outputJson, error, limit, usage, run.control().runCost()));
+        JournalEvent finished = new JournalEvent.RunFinished(
+                status, outputJson, error, limit, usage, run.control().runCost());
+        append(tooLarge == null ? List.of(finished) : List.of(tooLarge, finished));
         run.events().runFinished(status);
         if (status != RunStatus.FAILED) {
             run.observation().segmentEnded(status, usage, null);

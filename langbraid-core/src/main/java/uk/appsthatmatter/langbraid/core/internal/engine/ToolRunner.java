@@ -160,8 +160,7 @@ final class ToolRunner {
             observed.ended(output, failure);
             run.toolCallEnded(callId);
         }
-        finish(request, output);
-        return output;
+        return finish(request, output);
     }
 
     private ToolOutput callTool(ToolRequest request) {
@@ -369,10 +368,13 @@ final class ToolRunner {
                 Json.parse(call.argumentsJson()));
     }
 
-    private void finish(ToolRequest request, ToolOutput output) {
+    /** Records the result, and returns what the model gets of it. */
+    private ToolOutput finish(ToolRequest request, ToolOutput output) {
         String callId = request.scope().callId();
-        run.journal().append(new JournalEvent.ToolFinished(callId, output));
+        JournalEvent.ToolFinished finished = run.results().finished(request, output);
+        run.journal().append(finished);
         run.events().toolFinished(callId, request.modelCallId(), request.call().name(),
                 output.error() ? RunEvent.ToolStatus.FAILED : RunEvent.ToolStatus.SUCCEEDED);
+        return finished.output();
     }
 }

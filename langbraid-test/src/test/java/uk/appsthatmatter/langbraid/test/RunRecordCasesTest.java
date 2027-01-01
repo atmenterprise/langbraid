@@ -25,6 +25,8 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
+import uk.appsthatmatter.langbraid.core.content.InMemoryContentStore;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
@@ -38,6 +40,7 @@ import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
+import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
@@ -88,6 +91,19 @@ class RunRecordCasesTest {
                 text("never")))
                 .limits(Limits.defaults().withMaxModelCalls(2)).build();
         write("reached-limit", agent.runRecord(agent.run("Look up orders").run()));
+    }
+
+    @Test
+    void reachedContextLimit() {
+        Tool verbose = Tools.of("lookup", "Look up an order", Order.class, ToolEffect.READ_ONLY,
+                (order, context) -> "x".repeat(30_000));
+        ScriptedModel model = ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "lookup", "{\"id\":\"7\"}"))
+                        .withUsage(new Usage(130, 5)), text("never"));
+        Agent<String> agent = Agent.builder("orders").model(model).tools(verbose).store(store)
+                .contentStore(new InMemoryContentStore())
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(250)).build();
+        write("context-limit", agent.runRecord(agent.run("Look up order 7").run()));
     }
 
     @Test

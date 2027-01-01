@@ -12,10 +12,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.OutputFormat;
+import uk.appsthatmatter.langbraid.core.internal.engine.ReadResultTool;
 import uk.appsthatmatter.langbraid.core.internal.engine.ToolGuards;
 import uk.appsthatmatter.langbraid.core.internal.engine.ToolNames;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
@@ -61,6 +64,8 @@ public final class AgentBuilder<T> {
     private final Map<String, ToolPolicy> toolPolicies = new LinkedHashMap<>();
     private RunObserver observer = RunObserver.NONE;
     private RunStore store;
+    private ContextPolicy contextPolicy;
+    private ContentStore contentStore;
 
     AgentBuilder(String name) {
         this.name = Objects.requireNonNull(name, "name");
@@ -197,6 +202,31 @@ public final class AgentBuilder<T> {
     }
 
     /**
+     * Limits how much the agent sends to the model in one call, and says which tool results are
+     * too large to send in full. Without a policy the limit comes from the context window that
+     * the model reports, if it does. See {@link ContextPolicy}.
+     */
+    public AgentBuilder<T> contextPolicy(ContextPolicy value) {
+        contextPolicy = Objects.requireNonNull(value, "contextPolicy");
+        return this;
+    }
+
+    /**
+     * Where to save large tool results. The model and the journal then get only their start, and
+     * the model reads more with the tool {@value ContextPolicy#READ_RESULT}, which an agent with
+     * tools gets. It reads the results of its own run, and those of the earlier turns of the same
+     * conversation for as long as the store has them.
+     *
+     * <p>Use a store that lasts as long as the {@link #store} does: a run whose saved results are
+     * missing or changed can't be resumed. An agent called by this one saves its results only if
+     * it has a content store itself.
+     */
+    public AgentBuilder<T> contentStore(ContentStore value) {
+        contentStore = Objects.requireNonNull(value, "contentStore");
+        return this;
+    }
+
+    /**
      * Checks the configuration and creates the agent.
      *
      * @throws IllegalStateException if there is no model, or it can't do what the agent needs
@@ -210,17 +240,18 @@ public final class AgentBuilder<T> {
             throw new IllegalArgumentException("Output limits must not be negative");
         }
         OutputFormat<T> output = outputFormat();
-        checkTools(output);
+        List<Tool> allTools = withReadResult();
+        checkTools(allTools, output);
         ToolGuards toolGuards = new ToolGuards(toolPolicies);
         toolGuards.check(
-                tools.stream().collect(Collectors.toMap(tool -> tool.spec().name(), tool -> tool)),
+                allTools.stream().collect(Collectors.toMap(tool -> tool.spec().name(), tool -> tool)),
                 toolProviders.isEmpty());
         checkPrices();
         return new Agent<>(new AgentDefinition<>(
                 name,
                 model,
                 instructions,
-                tools,
+                allTools,
                 toolProviders,
                 output,
                 maxOutputRepairs,
@@ -236,7 +267,9 @@ public final class AgentBuilder<T> {
                 approvalRequired,
                 toolGuards,
                 observer,
-                store == null ? new InMemoryRunStore() : store));
+                store == null ? new InMemoryRunStore() : store,
+                contextPolicy,
+                contentStore));
     }
 
     @SuppressWarnings("unchecked")
@@ -247,10 +280,30 @@ public final class AgentBuilder<T> {
                 : OutputFormat.of(outputType, model.info());
     }
 
-    private void checkTools(OutputFormat<T> output) {
-        ToolNames.check(tools.stream().map(Tool::spec).toList());
+    /** The application's tools, and the one that reads what they returned if it was saved. */
+    private List<Tool> withReadResult() {
+        if (contentStore == null || tools.isEmpty() && toolProviders.isEmpty()) {
+            return tools;
+        }
+        if (tools.stream().anyMatch(
+                tool -> tool.spec().name().equals(ContextPolicy.READ_RESULT))) {
+            throw ToolNames.readResultTaken();
+        }
+        ToolPolicy policy = toolPolicies.get(ContextPolicy.READ_RESULT);
+        if (policy != null && policy.cache() != null) {
+            // A cached part could be from another run, and nothing would say whose result it is.
+            throw new IllegalArgumentException(
+                    "The results of " + ContextPolicy.READ_RESULT + " can't be cached");
+        }
+        List<Tool> all = new ArrayList<>(tools);
+        all.add(ReadResultTool.of(prompts));
+        return all;
+    }
+
+    private void checkTools(List<Tool> allTools, OutputFormat<T> output) {
+        ToolNames.check(allTools.stream().map(Tool::spec).toList());
         if (toolProviders.isEmpty()) {
-            Set<String> names = tools.stream()
+            Set<String> names = allTools.stream()
                     .map(tool -> tool.spec().name())
                     .collect(Collectors.toSet());
             for (String required : approvalRequired) {

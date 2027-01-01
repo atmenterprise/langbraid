@@ -40,6 +40,10 @@ final class Toolbox {
     }
 
     private void add(Tool tool) {
+        Tool same = tools.get(tool.spec().name());
+        if (same != null && (same instanceof ReadResultTool || tool instanceof ReadResultTool)) {
+            throw ToolNames.readResultTaken();
+        }
         tools.put(tool.spec().name(), tool);
         specs.add(tool.spec());
     }

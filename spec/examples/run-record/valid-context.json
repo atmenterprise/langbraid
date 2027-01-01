@@ -1,0 +1,243 @@
+{
+  "format": "langbraid.run-record",
+  "version": "0.1-draft",
+  "run": {
+    "id": "run-context",
+    "agent": {
+      "name": "orders",
+      "fingerprint": "sha256:7c21"
+    },
+    "status": "completed",
+    "startedAt": "2026-12-14T10:00:00Z",
+    "endedAt": "2026-12-14T10:00:04Z",
+    "output": {
+      "state": "recorded",
+      "value": "Order 7 was shipped."
+    },
+    "usage": {
+      "inputTokens": 1380,
+      "outputTokens": 60
+    }
+  },
+  "conversation": {
+    "instructions": {
+      "state": "recorded",
+      "value": "Answer briefly."
+    },
+    "tools": [
+      {
+        "name": "lookup",
+        "description": "Look up an order",
+        "effect": "read_only",
+        "inputSchema": {
+          "type": "object"
+        }
+      },
+      {
+        "name": "read_result",
+        "description": "Reads part of a tool result that was too large to show in full.",
+        "effect": "read_only",
+        "inputSchema": {
+          "type": "object"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Where is order 7?"
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "toolCallId": "1",
+            "name": "lookup",
+            "arguments": {
+              "state": "recorded",
+              "value": {
+                "id": "7"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "type": "tool_result",
+            "toolCallId": "1",
+            "isError": false,
+            "content": {
+              "state": "recorded",
+              "value": "This result of lookup is too large to show in full."
+            }
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": {
+              "state": "recorded",
+              "value": "Order 7 was shipped."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "id": "op-1",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-14T10:00:00Z",
+      "endedAt": "2026-12-14T10:00:04Z",
+      "provider": "anthropic",
+      "model": "example-first",
+      "request": {
+        "messageCount": 1,
+        "maxOutputTokens": 1000,
+        "context": {
+          "tokens": 90,
+          "counted": false,
+          "budget": 164000,
+          "sections": [
+            {
+              "name": "instructions",
+              "tokens": 4
+            },
+            {
+              "name": "tools",
+              "tokens": 81
+            },
+            {
+              "name": "input",
+              "tokens": 5
+            }
+          ]
+        }
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-14T10:00:00Z",
+          "endedAt": "2026-12-14T10:00:04Z",
+          "outcome": "succeeded"
+        }
+      ],
+      "responseMessage": 1,
+      "stopReason": "tool_calls",
+      "usage": {
+        "inputTokens": 410,
+        "outputTokens": 40
+      }
+    },
+    {
+      "id": "op-2",
+      "type": "tool_call",
+      "causedBy": [
+        "op-1"
+      ],
+      "status": "succeeded",
+      "startedAt": "2026-12-14T10:00:04Z",
+      "endedAt": "2026-12-14T10:00:05Z",
+      "toolCallId": "1",
+      "tool": "lookup",
+      "effect": "read_only",
+      "arguments": {
+        "state": "recorded",
+        "value": {
+          "id": "7"
+        }
+      },
+      "idempotencyKey": "op-2",
+      "result": {
+        "state": "recorded",
+        "value": "This result of lookup is too large to show in full."
+      },
+      "resultContent": {
+        "id": "3f79bb7b435b05321651daefd374cdc6",
+        "size": 5242880,
+        "sha256": "3f79bb7b435b05321651daefd374cdc6cdc6e6bdcb4dbf3f0f3f6e5b1d5a0c9e"
+      }
+    },
+    {
+      "id": "op-3",
+      "type": "model_call",
+      "status": "succeeded",
+      "startedAt": "2026-12-14T10:00:00Z",
+      "endedAt": "2026-12-14T10:00:04Z",
+      "provider": "anthropic",
+      "model": "example-first",
+      "request": {
+        "messageCount": 3,
+        "maxOutputTokens": 1000,
+        "context": {
+          "tokens": 970,
+          "counted": false,
+          "budget": 164000,
+          "sections": [
+            {
+              "name": "instructions",
+              "tokens": 17
+            },
+            {
+              "name": "tools",
+              "tokens": 340
+            },
+            {
+              "name": "input",
+              "tokens": 21
+            },
+            {
+              "name": "messages",
+              "tokens": 17
+            },
+            {
+              "name": "tool_results",
+              "tokens": 575
+            }
+          ],
+          "shortened": [
+            {
+              "toolCallId": "1",
+              "tool": "lookup",
+              "size": 5242880,
+              "sentSize": 2280,
+              "contentId": "3f79bb7b435b05321651daefd374cdc6"
+            }
+          ]
+        }
+      },
+      "attempts": [
+        {
+          "startedAt": "2026-12-14T10:00:00Z",
+          "endedAt": "2026-12-14T10:00:04Z",
+          "outcome": "succeeded"
+        }
+      ],
+      "responseMessage": 3,
+      "stopReason": "complete",
+      "usage": {
+        "inputTokens": 970,
+        "outputTokens": 20
+      },
+      "causedBy": [
+        "op-2"
+      ]
+    }
+  ]
+}

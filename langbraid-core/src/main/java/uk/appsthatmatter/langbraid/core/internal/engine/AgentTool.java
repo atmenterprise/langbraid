@@ -74,6 +74,11 @@ public record AgentTool<T>(AgentDefinition<T> agent, ToolSpec spec) implements N
         AgentRun.checkNestedDecisions(agent, store, run, decisions);
     }
 
+    @Override
+    public void checkContent(RunStore store, RunId run) {
+        AgentRun.checkNestedContent(agent, store, run);
+    }
+
     private ToolOutput stopped(String reason) {
         return ToolOutput.error(agent.prompts().agentStopped(agent.name(), reason));
     }
