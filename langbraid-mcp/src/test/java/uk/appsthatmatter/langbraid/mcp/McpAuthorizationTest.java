@@ -16,20 +16,27 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -143,16 +150,50 @@ class McpAuthorizationTest {
         assertEquals(List.of(), other.requests);
     }
 
+    /** Newer versions of the JDK's own server refuse such a path, so this reads a socket. */
     @Test
-    void aPathThatLooksLikeAHostStaysOnTheServer() {
+    void aPathThatLooksLikeAHostStaysOnTheServer() throws Exception {
         LocalServer other = server(STANDARD);
-        LocalServer server = server(STANDARD);
-        URI uri = URI.create("http://127.0.0.1:" + server.port()
-                + "//127.0.0.1:" + other.port() + "/mcp");
-        try (McpServers mcp = mcp(uri, HEADER)) {
-            assertEquals(4, mcp.tools("local").size());
+        String path = "//127.0.0.1:" + other.port() + "/mcp";
+        try (ServerSocket server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+                ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<List<String>> request = threads.submit(() -> refuseOne(server));
+            URI uri = URI.create("http://127.0.0.1:" + server.getLocalPort() + path);
+            try (McpServers mcp = mcp(uri, HEADER)) {
+                assertHidden(assertThrows(
+                        IllegalStateException.class, () -> mcp.tools("local")));
+            }
+            List<String> head = request.get(10, TimeUnit.SECONDS);
+            assertEquals("POST " + path + " HTTP/1.1", head.getFirst());
+            assertTrue(head.stream().anyMatch(
+                    line -> line.equalsIgnoreCase("Authorization: " + HEADER)), head::toString);
         }
         assertEquals(List.of(), other.requests);
+    }
+
+    /** Answers one request with HTTP 403 and then stops listening. Returns the request's head. */
+    private static List<String> refuseOne(ServerSocket server) throws IOException {
+        try (server; Socket socket = server.accept()) {
+            socket.setSoTimeout(10_000);
+            BufferedReader in = new BufferedReader(new InputStreamReader(
+                    socket.getInputStream(), StandardCharsets.ISO_8859_1));
+            List<String> head = new ArrayList<>();
+            int length = 0;
+            for (String line = in.readLine(); line != null && !line.isEmpty();
+                    line = in.readLine()) {
+                head.add(line);
+                if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
+                    length = Integer.parseInt(line.substring(line.indexOf(':') + 1).strip());
+                }
+            }
+            // In this charset, each byte is one character.
+            for (int i = 0; i < length; i++) {
+                in.read();
+            }
+            socket.getOutputStream().write(("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n"
+                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            return head;
+        }
     }
 
     @Test
