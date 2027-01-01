@@ -14,7 +14,7 @@
     <name>LangBraid MCP</name>
     <description>Tools from MCP servers, in any language, through the official MCP Java SDK.
         Only allow-listed tools are offered, and each is a side effect unless the application
-        rates it otherwise.</description>
+        rates it otherwise. Also serves agents and graphs as MCP tools.</description>
 
     <properties>
         <langbraid.module.name>uk.appsthatmatter.langbraid.mcp</langbraid.module.name>
@@ -24,6 +24,12 @@
         <dependency>
             <groupId>uk.appsthatmatter.langbraid</groupId>
             <artifactId>langbraid-core</artifactId>
+        </dependency>
+        <dependency>
+            <!-- McpServer runs agents as this server does, with the same access rules. It brings
+                 no other libraries. -->
+            <groupId>uk.appsthatmatter.langbraid</groupId>
+            <artifactId>langbraid-server</artifactId>
         </dependency>
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>
