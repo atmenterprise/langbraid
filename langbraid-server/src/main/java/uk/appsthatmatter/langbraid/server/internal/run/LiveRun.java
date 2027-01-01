@@ -128,6 +128,18 @@ public final class LiveRun {
         }
     }
 
+    /** Waits up to {@code millis} until the segment has ended. */
+    public synchronized void awaitEnd(long millis) throws InterruptedException {
+        long until = System.nanoTime() + millis * 1_000_000;
+        while (running) {
+            long left = (until - System.nanoTime()) / 1_000_000;
+            if (left <= 0) {
+                return;
+            }
+            wait(left);
+        }
+    }
+
     /**
      * The events after {@code after}. If there are none, waits up to {@code millis} for more
      * while the run runs.
