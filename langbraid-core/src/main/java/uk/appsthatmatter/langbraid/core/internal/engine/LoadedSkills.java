@@ -15,7 +15,8 @@ import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
 /**
  * The skills that a run has loaded, including those that earlier turns of its conversation did. A
- * skill stays loaded for as long as the agent has one with that name, also if its content changed.
+ * skill stays loaded if its content changed. One that the agent doesn't have can't be used, but
+ * is remembered, because a later turn can be taken by an agent that has it.
  */
 final class LoadedSkills {
 
@@ -30,12 +31,10 @@ final class LoadedSkills {
         this.available = available;
     }
 
-    /** Adds the skills that were loaded before, without those that the agent no longer has. */
+    /** Adds the skills that were loaded before. */
     synchronized void restore(Collection<JournalEvent.LoadedSkill> before) {
         for (JournalEvent.LoadedSkill skill : before) {
-            if (available != null && available.find(skill.name()).isPresent()) {
-                loaded.put(skill.name(), skill);
-            }
+            loaded.put(skill.name(), skill);
         }
     }
 
@@ -54,13 +53,15 @@ final class LoadedSkills {
         return new JournalEvent.SkillLoaded(callId, skill);
     }
 
-    /** In alphabetical order. */
+    /** All of them, in alphabetical order. */
     synchronized List<JournalEvent.LoadedSkill> all() {
         return List.copyOf(loaded.values());
     }
 
-    /** In alphabetical order. */
+    /** The names of those that the agent has, in alphabetical order. */
     synchronized List<String> names() {
-        return List.copyOf(loaded.keySet());
+        return loaded.keySet().stream()
+                .filter(name -> available != null && available.find(name).isPresent())
+                .toList();
     }
 }

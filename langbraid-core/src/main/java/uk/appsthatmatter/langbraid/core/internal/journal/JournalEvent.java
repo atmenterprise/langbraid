@@ -34,7 +34,7 @@ public sealed interface JournalEvent {
      *     before this run's own, or null. Not stored when null.
      * @param added the skills that those earlier turns loaded, and the tools that are sent after
      *     {@code tools} from the start because of them, or null. Not stored when null. Tools that
-     *     are sent at their place among the messages of an earlier turn are not listed.
+     *     are sent at their place among the messages of an earlier turn are only named.
      */
     record RunStarted(
             String agentName,
@@ -69,8 +69,13 @@ public sealed interface JournalEvent {
      *
      * @param skills the skills loaded so far, in alphabetical order
      * @param tools the added tools that are sent after those of the definition, in order
+     * @param earlierTools the names of other tools that earlier turns added, whose results the
+     *     conversation can have, or null if there are none. Not stored when null.
      */
-    record Added(List<LoadedSkill> skills, List<ToolSpec> tools) {}
+    record Added(
+            List<LoadedSkill> skills,
+            List<ToolSpec> tools,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> earlierTools) {}
 
     /** @param contentHash identifies what the skill said when it was loaded */
     record LoadedSkill(String name, String contentHash) {}

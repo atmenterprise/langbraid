@@ -21,8 +21,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,6 +53,8 @@ import uk.appsthatmatter.langbraid.core.model.ModelException;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
+import uk.appsthatmatter.langbraid.core.record.Redaction;
+import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
 import uk.appsthatmatter.langbraid.core.run.ChangedAgentException;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
@@ -450,6 +455,55 @@ class SkillsTest {
         assertEquals(List.of("7"), sent);
     }
 
+    /** Also if what is read of that turn starts with everything that came before it. */
+    @Test
+    void aSegmentOfAnAgentWithoutTheSkillDoesNotUnloadIt() {
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        ScriptedReply[] replies = {load("1", "refunds"), text("Ready"),
+                load("3", "other"), text("Hello"), call("5", "refund"), text("Done")};
+        agent(ScriptedModel.byTurn(replies)).build().run("Get ready", turn);
+        RunId other = agent(model(false, replies)).skills(Skills.of(
+                Skill.of("other", "Other", "Other").withTools(tool("more", ToolEffect.READ_ONLY))))
+                .build().run("Hello", turn).run();
+        assertTrue(types(other).contains("segment_started"));
+        assertEquals(List.of("lookup", "load_skill", "more"), names(requests.getLast().tools()));
+        agent(ScriptedModel.byTurn(replies)).build().run("Refund order 7", turn);
+        assertEquals(List.of("lookup", "load_skill", "refund"),
+                names(requests.getLast().tools()));
+        assertEquals(List.of("7"), sent);
+    }
+
+    /** The ID of a saved result says something about its content. */
+    @Test
+    void redactsTheIdOfAResultFromAToolThatAnEarlierTurnAdded() {
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        Tool salaries = Tools.of("salaries", "Salaries", Order.class, ToolEffect.READ_ONLY,
+                (order, context) -> "secret ".repeat(20_000));
+        InMemoryContentStore contents = new InMemoryContentStore();
+        ScriptedReply read = (request, onDelta) -> {
+            Matcher id = Pattern.compile("sha256:[0-9a-f]+|\\b[0-9a-f]{16,}\\b").matcher(
+                    ((Part.ToolResult) request.messages().get(4).parts().getFirst()).content());
+            assertTrue(id.find(), request.messages().get(4).toString());
+            return toolCalls(toolCall("5", "read_result",
+                    "{\"id\":\"" + id.group() + "\",\"offset\":-1,\"length\":5}"))
+                    .respond(request, onDelta);
+        };
+        Agent<String> agent = agent(ScriptedModel.byTurn(load("1", "pay"), call("2", "salaries"),
+                text("Ready"), read, text("Done")))
+                .skills(Skills.of(Skill.of("pay", "Use for pay", "Look").withTools(salaries)))
+                .requireApproval("read_result").contentStore(contents).build();
+        agent.run("Get ready", turn);
+        RunResult.AwaitingDecision<String> waiting = awaiting(agent.run("Read it", turn));
+        String arguments = waiting.pending().getFirst().argumentsJson();
+        String id = arguments.split("\"")[3];
+        assertTrue(agent.runRecord(waiting.run()).toJson().contains(id));
+        String json = new RunRecordExporter(store).export(waiting.run(), (field, tool) ->
+                field == Redaction.Field.TOOL_RESULT && "salaries".equals(tool)
+                        ? Optional.of("private") : Optional.empty()).toJson();
+        Spec.check("run-record", json);
+        assertFalse(json.contains(id), json);
+    }
+
     // Resuming
 
     /** At every point, a run must go on the same from its checkpoint as from everything. */
@@ -519,6 +573,31 @@ class SkillsTest {
         assertEquals(List.of("lookup", "load_skill", "refund"),
                 names(requests.getLast().tools()));
         assertTrue(types(waiting.run()).contains("segment_started"));
+    }
+
+    /** A model that is changed and changed back before it answers must not get a tool twice. */
+    @Test
+    void neverAddsAToolTwice() {
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        ScriptedReply[] replies = {load("1", "refunds"), text("Ready"), text("Hello"),
+                call("4", "refund"), text("Done")};
+        ScriptedModel first = ScriptedModel.byTurn(replies);
+        Agent<String> agent = agent(first).build();
+        agent.run("Get ready", turn);
+        Dying dying = new Dying(store);
+        dying.failAt = "model_call_started";
+        assertThrows(Died.class, () -> agent(first).store(dying).build().run("Hello", turn));
+        RunId run = dying.last;
+        dying.failAt = "model_call_finished";
+        assertThrows(Died.class, () -> agent(first.withName("test", "other")).store(dying).build()
+                .resume(run));
+        assertTrue(types(run).contains("tools_added"));
+
+        assertInstanceOf(RunResult.Completed.class, agent.resume(run));
+        agent.run("Refund order 7", turn);
+        assertEquals(List.of("7"), sent);
+        assertEquals(1, requests.getLast().toolAdditions().size());
+        assertEquals(3, requests.getLast().toolAdditions().getFirst().afterMessage());
     }
 
     @Test
@@ -711,6 +790,45 @@ class SkillsTest {
     private static RunResult.AwaitingDecision<String> awaiting(RunResult<String> result) {
         assertInstanceOf(RunResult.AwaitingDecision.class, result);
         return (RunResult.AwaitingDecision<String>) result;
+    }
+
+    private static final class Died extends Error {
+
+        private static final long serialVersionUID = 1L;
+    }
+
+    /** Stops the process before it saves an entry of one type, and everything after it. */
+    private static final class Dying implements RunStore {
+
+        private final RunStore inner;
+        private String failAt;
+        private boolean dead;
+        private RunId last;
+
+        Dying(RunStore inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+            if (entries.stream().anyMatch(entry -> entry.type().equals(failAt))) {
+                dead = true;
+            }
+            if (dead && entries.stream().noneMatch(
+                    entry -> entry.type().equals("run_resumed"))) {
+                throw new Died();
+            }
+            dead = false;
+            if (entries.getFirst().type().equals("run_started")) {
+                last = run;
+            }
+            inner.append(run, expectedSequence, entries);
+        }
+
+        @Override
+        public List<JournalEntry> read(RunId run) {
+            return inner.read(run);
+        }
     }
 
     /** Can hide that a journal has segments, so that a resume has to read all of it. */

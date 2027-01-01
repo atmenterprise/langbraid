@@ -72,9 +72,17 @@ final class Conversation {
         addTools(new ToolAddition(earlier.size() + messages.size(), tools));
     }
 
-    /** Adds tools where they were added before. */
+    /**
+     * Adds tools where they were added before, without those that are already there. A run that
+     * changed its model before the first answer can have added tools that an earlier turn has.
+     */
     void addTools(ToolAddition addition) {
-        laterTools.add(addition);
+        Set<String> names = addedToolNames();
+        List<ToolSpec> missing = addition.tools().stream()
+                .filter(tool -> !names.contains(tool.name())).toList();
+        if (!missing.isEmpty()) {
+            laterTools.add(new ToolAddition(addition.afterMessage(), missing));
+        }
     }
 
     /** The added tools that are sent from the start, after those of the agent's definition. */

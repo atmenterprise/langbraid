@@ -38,7 +38,7 @@ import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
  * before such a turn are not read. Without compaction there are no segments, unless an agent
  * changed or tools were added during a run, and each new turn reads all turns before it.
  *
- * <p>The skills that earlier turns loaded stay loaded, as long as the agent has them, because
+ * <p>The skills that earlier turns loaded stay loaded, for every agent that has them, because
  * their instructions and the calls to their tools are still in the messages. A turn that
  * continues from the same agent and model is sent the added tools exactly where they were added,
  * so the reasoning after them stays valid. Otherwise it starts with them.
@@ -225,10 +225,7 @@ final class EarlierTurns {
 
     /** The skills that the turns loaded, in alphabetical order. */
     List<JournalEvent.LoadedSkill> skills() {
-        Map<String, JournalEvent.LoadedSkill> skills = new TreeMap<>();
-        // Not only the last turn's: another agent can have taken it, which didn't have them all.
-        turns.forEach(turn -> turn.skills().forEach(skill -> skills.put(skill.name(), skill)));
-        return List.copyOf(skills.values());
+        return turns.isEmpty() ? List.of() : turns.getLast().skills();
     }
 
     /** The names of all tools that were added in the turns, oldest first. */

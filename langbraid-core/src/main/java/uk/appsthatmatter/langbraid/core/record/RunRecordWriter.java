@@ -171,6 +171,10 @@ final class RunRecordWriter {
         firstTools = added == null ? List.of() : added.tools();
         resultTools.offered(firstTools);
         if (added != null) {
+            if (added.earlierTools() != null) {
+                // Their saved results can be read in this run.
+                added.earlierTools().forEach(resultTools::offered);
+            }
             added.skills().forEach(skill -> addSkill(skill, null));
         }
     }

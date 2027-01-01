@@ -86,6 +86,7 @@ final class ResultTools {
         unknown.all.addAll(all);
         unknown.summaries.putAll(summaries);
         unknown.offered(request.tools());
+        request.toolAdditions().forEach(addition -> unknown.offered(addition.tools()));
         request.messages().forEach(unknown::offeredIn);
         return unknown;
     }

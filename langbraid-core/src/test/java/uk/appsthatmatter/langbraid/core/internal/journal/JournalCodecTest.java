@@ -112,7 +112,8 @@ class JournalCodecTest {
     void storesAddedToolsAndSkillsOnlyIfThereAreAny() {
         ToolSpec tool = new ToolSpec("search", "Search", "{}", ToolEffect.READ_ONLY);
         JournalEvent.Added added = new JournalEvent.Added(
-                List.of(new JournalEvent.LoadedSkill("refunds", "sha256:3")), List.of(tool));
+                List.of(new JournalEvent.LoadedSkill("refunds", "sha256:3")), List.of(tool),
+                List.of("send"));
         for (JournalEvent.Added each : Arrays.asList(added, null)) {
             JournalEvent run = new JournalEvent.RunStarted("a", "sha256:0", null, null, "",
                     List.of(), null, 9, Message.user("Hi"), null, null, "c", "q", each);

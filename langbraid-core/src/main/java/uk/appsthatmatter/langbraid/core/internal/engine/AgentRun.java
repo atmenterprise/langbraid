@@ -534,7 +534,7 @@ public final class AgentRun<T> {
                 run.tenant(),
                 newTurn == null ? null : newTurn.conversation().value(),
                 previous == null ? null : previous.value(),
-                added());
+                added(newTurn == null ? List.of() : newTurn.earlier().addedTools()));
         run.journal().append(run.opening(started));
         identify(JournalEvent.RunOrigin.of(started), fingerprint, List.of());
         if (newTurn != null) {
@@ -545,12 +545,19 @@ public final class AgentRun<T> {
         return Turn.callModel(List.of());
     }
 
-    /** What the conversation starts with beyond the agent's definition, or null if nothing. */
-    private JournalEvent.Added added() {
+    /**
+     * What the conversation starts with beyond the agent's definition, or null if nothing.
+     *
+     * @param earlierTools the names of all tools that earlier turns added
+     */
+    private JournalEvent.Added added(List<String> earlierTools) {
         List<JournalEvent.LoadedSkill> skills = run.skills().all();
-        return skills.isEmpty() && conversation.firstTools().isEmpty()
+        List<ToolSpec> first = conversation.firstTools();
+        List<String> others = new ArrayList<>(earlierTools);
+        first.forEach(tool -> others.remove(tool.name()));
+        return skills.isEmpty() && first.isEmpty() && others.isEmpty()
                 ? null
-                : new JournalEvent.Added(skills, conversation.firstTools());
+                : new JournalEvent.Added(skills, first, others.isEmpty() ? null : others);
     }
 
     /** Remembers what a new segment says about the run. */
@@ -909,7 +916,7 @@ public final class AgentRun<T> {
                 conversation.inputPosition() - conversation.earlierSize(), conversation.first(),
                 newSegment.causes(), run.lastCallNumber(), run.control().modelCalls(),
                 run.control().usage(), run.control().runCost(), run.results().carried(),
-                List.copyOf(traces), context.segmentRate(), added());
+                List.copyOf(traces), context.segmentRate(), added(List.of()));
     }
 
     /** Ends the run because the next call can't be made to fit. */
