@@ -13,6 +13,7 @@ import uk.appsthatmatter.langbraid.core.internal.engine.AgentRun;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentTool;
 import uk.appsthatmatter.langbraid.core.internal.engine.Identity;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
@@ -55,6 +56,11 @@ public final class Agent<T> {
 
     public String name() {
         return definition.name();
+    }
+
+    /** Where the agent's runs and conversations are kept, for example to delete them. */
+    public RunStore store() {
+        return definition.store();
     }
 
     /**
