@@ -140,7 +140,7 @@ class ClaudeToolAdditionsTest {
                 // Between two messages from the user's side.
                 request(List.of(HI, LOADS, LOADED, HI, ANSWER, HI),
                         new ToolAddition(3, List.of(SEARCH))),
-                // Two additions that end up in one place keep their order.
+                // Two additions that end up in one place share a message, in their order.
                 request(List.of(HI, HI), new ToolAddition(1, List.of(SEARCH)),
                         new ToolAddition(2, List.of(SEND))));
         try (LocalServer server = LocalServer.streams(DONE)) {
@@ -155,12 +155,12 @@ class ClaudeToolAdditionsTest {
             assertEquals(List.of(
                     List.of("user", "assistant", "user", "system"),
                     List.of("user", "assistant", "user", "user", "system", "assistant", "user"),
-                    List.of("user", "user", "system", "system")), roles);
+                    List.of("user", "user", "system")), roles);
             JsonNode last = server.received().get(2).body();
             assertEquals("search",
                     last.at("/messages/2/content/0/tool/definition/name").asText());
             assertEquals("send",
-                    last.at("/messages/3/content/0/tool/definition/name").asText());
+                    last.at("/messages/2/content/1/tool/definition/name").asText());
         }
     }
 

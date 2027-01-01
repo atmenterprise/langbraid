@@ -31,7 +31,6 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
-import uk.appsthatmatter.langbraid.core.model.ToolAddition;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Converts a LangBraid request to the SDK's parameters. */
@@ -99,9 +98,13 @@ final class RequestMapper {
                     ? MessageParam.ofAssistantOfContentBlockParams(blocks)
                     : MessageParam.ofUserOfContentBlockParams(blocks));
             if (isPlaceForAdditions(messages, i)) {
+                List<ToolSpec> tools = new ArrayList<>();
                 while (added < request.toolAdditions().size()
                         && request.toolAdditions().get(added).afterMessage() <= i + 1) {
-                    params.addMessage(addition(request.toolAdditions().get(added++)));
+                    tools.addAll(request.toolAdditions().get(added++).tools());
+                }
+                if (!tools.isEmpty()) {
+                    params.addMessage(addition(tools));
                 }
             }
         }
@@ -124,11 +127,14 @@ final class RequestMapper {
                         || messages.get(index + 1).role() == Message.Role.ASSISTANT);
     }
 
-    /** The SDK has types for this only in its beta API, so the content is written as JSON. */
+    /**
+     * All tools for one place, because Claude wants an answer or the end after a system message,
+     * not another one. The SDK has types for this only in its beta API, so it is written as JSON.
+     */
     @SuppressWarnings("unchecked") // The SDK's JsonValue is a JsonField of any type.
-    private static SystemMessageParam addition(ToolAddition addition) {
+    private static SystemMessageParam addition(List<ToolSpec> tools) {
         ArrayNode content = JSON.createArrayNode();
-        for (ToolSpec spec : addition.tools()) {
+        for (ToolSpec spec : tools) {
             content.addObject()
                     .put("type", "tool_addition")
                     .putObject("tool")
