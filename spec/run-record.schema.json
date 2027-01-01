@@ -150,6 +150,30 @@
           "$ref": "#/$defs/context",
           "description": "What the next model call would have sent, if the run reached its context limit."
         },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "contentHash"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "contentHash": {
+                "type": "string",
+                "description": "Identifies what the skill said, and its tools and resources, when it was loaded."
+              },
+              "loadedBy": {
+                "type": "string",
+                "description": "The id of the tool call that loaded it. Absent if an earlier turn of the conversation did."
+              }
+            }
+          },
+          "description": "The skills that the run or an earlier turn loaded. A skill is listed again if its content had changed. Absent if there are none."
+        },
         "segments": {
           "type": "array",
           "items": {
@@ -167,7 +191,7 @@
               },
               "reason": {
                 "type": "string",
-                "description": "Why it started: context if the conversation came close to its budget, or agent_changed if the run resumed with a changed agent. New reasons may be added."
+                "description": "Why it started: context if the conversation came close to its budget, agent_changed if the run resumed with a changed agent, or tools_added if tools were added and the model only accepts them at the start of a conversation. New reasons may be added."
               },
               "firstMessage": {
                 "type": "integer",
@@ -183,6 +207,13 @@
                 "type": "integer",
                 "minimum": 1,
                 "description": "How many messages of earlier turns are still sent before the segment's own. Absent if there are none, or if the segment's messages include them."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/tool"
+                },
+                "description": "Every tool that the segment's calls were sent from its start, if any were added to those of the agent. Otherwise they were sent the conversation's tools."
               },
               "summary": {
                 "$ref": "#/$defs/captured",
@@ -1105,7 +1136,7 @@
     },
     "conversation": {
       "type": "object",
-      "description": "Instructions, tools and messages. Only the run's own, without those of earlier turns. In a run, the first two are fixed and messages are only ever appended.",
+      "description": "Instructions, tools and messages. Only the run's own, without those of earlier turns. In a run, the first two are fixed, and messages and toolAdditions are only ever appended.",
       "required": [
         "instructions",
         "tools",
@@ -1143,7 +1174,7 @@
               }
             }
           },
-          "description": "Tools added during the conversation, in order. Left out if there were none."
+          "description": "Tools added during the conversation, in order. In a run, a call was sent those after its firstMessage and up to its messageCount, because a later segment has earlier ones from its start. Left out if there were none."
         },
         "earlierMessageCount": {
           "type": "integer",

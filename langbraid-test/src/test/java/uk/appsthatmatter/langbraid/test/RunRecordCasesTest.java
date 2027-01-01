@@ -33,6 +33,7 @@ import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.record.RunGraph;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunTimeline;
@@ -42,6 +43,8 @@ import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.skill.Skill;
+import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
@@ -122,6 +125,25 @@ class RunRecordCasesTest {
         RunResult<String> result = agent.run("Where are orders 7 and 8?");
         assertInstanceOf(RunResult.Completed.class, result);
         write("summarised-conversation", agent.runRecord(result.run()));
+    }
+
+    @Test
+    void loadedSkill() {
+        ScriptedModel model = ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "load_skill", "{\"name\":\"shipping\"}")),
+                toolCalls(toolCall("2", "send", "{\"id\":\"7\"}")),
+                text("Order 7 is on its way."));
+        Skills skills = Skills.of(Skill.of("shipping", "Use to send orders", "Send it once.")
+                .withTools(send()));
+        for (boolean additions : List.of(true, false)) {
+            Agent<String> agent = Agent.builder("orders").store(store).skills(skills)
+                    .model(additions ? model : model.withCapabilities(
+                            ModelInfo.Capability.TOOLS)).build();
+            RunResult<String> result = agent.run("Send order 7");
+            assertInstanceOf(RunResult.Completed.class, result);
+            write(additions ? "loaded-skill" : "loaded-skill-in-a-new-segment",
+                    agent.runRecord(result.run()));
+        }
     }
 
     @Test

@@ -32,6 +32,9 @@ public sealed interface JournalEvent {
      *     null.
      * @param previousRunId the completed turn that this one continues from, whose messages come
      *     before this run's own, or null. Not stored when null.
+     * @param added the skills that those earlier turns loaded, and the tools that are sent after
+     *     {@code tools} from the start because of them, or null. Not stored when null. Tools that
+     *     are sent at their place among the messages of an earlier turn are only named.
      */
     record RunStarted(
             String agentName,
@@ -46,8 +49,52 @@ public sealed interface JournalEvent {
             @JsonInclude(JsonInclude.Include.NON_NULL) String user,
             @JsonInclude(JsonInclude.Include.NON_NULL) String tenant,
             @JsonInclude(JsonInclude.Include.NON_NULL) String conversationId,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String previousRunId)
-            implements JournalEvent {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) String previousRunId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Added added)
+            implements JournalEvent {
+
+        /** A run that starts with nothing but what its agent defines. */
+        public RunStarted(String agentName, String fingerprint, String parentRunId,
+                String parentCallId, String instructions, List<ToolSpec> tools,
+                String outputSchemaJson, int maxOutputTokens, Message input, String user,
+                String tenant, String conversationId, String previousRunId) {
+            this(agentName, fingerprint, parentRunId, parentCallId, instructions, tools,
+                    outputSchemaJson, maxOutputTokens, input, user, tenant, conversationId,
+                    previousRunId, null);
+        }
+    }
+
+    /**
+     * What a conversation has beyond the agent's definition when a run or segment starts.
+     *
+     * @param skills the skills loaded so far, in alphabetical order
+     * @param tools the added tools that are sent after those of the definition, in order
+     * @param earlierTools the names of other tools that earlier turns added, whose results the
+     *     conversation can have, or null if there are none. Not stored when null.
+     */
+    record Added(
+            List<LoadedSkill> skills,
+            List<ToolSpec> tools,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> earlierTools) {}
+
+    /** @param contentHash identifies what the skill said when it was loaded */
+    record LoadedSkill(String name, String contentHash) {}
+
+    /**
+     * A call to {@code load_skill} gave the model a skill's instructions. Written together with
+     * the call's {@link ToolFinished}. A skill can be loaded again, which changes nothing else.
+     * Its tools are added just before the next model call.
+     */
+    record SkillLoaded(String callId, LoadedSkill skill) implements JournalEvent {}
+
+    /**
+     * Tools were added to the conversation, without changing the tools it started with. Written
+     * together with the start of the model call that first had them. If the model doesn't accept
+     * added tools, a {@link SegmentStarted} has them instead.
+     *
+     * @param afterMessage how many of the run's own messages in this segment come before them
+     */
+    record ToolsAdded(int afterMessage, List<ToolSpec> tools) implements JournalEvent {}
 
     /** Tool results or a repair request joined the conversation. */
     record MessageAdded(Message message) implements JournalEvent {}
@@ -99,7 +146,9 @@ public sealed interface JournalEvent {
         /** The conversation came close to its context budget. */
         CONTEXT,
         /** The run resumed with an agent that has other instructions, tools or output. */
-        AGENT_CHANGED
+        AGENT_CHANGED,
+        /** Tools were added, and the model only accepts tools at the start of a conversation. */
+        TOOLS_ADDED
     }
 
     /**
@@ -126,6 +175,8 @@ public sealed interface JournalEvent {
      * @param savedResults the large results that the model can still know of, and so may read
      * @param traces those of the run's segments so far
      * @param rate tokens for each estimated token, as measured before
+     * @param added the skills that the conversation has loaded, and every tool that was added to
+     *     those of the agent's definition, or null if there are none. Not stored when null.
      */
     record SegmentStarted(
             SegmentReason reason,
@@ -143,8 +194,21 @@ public sealed interface JournalEvent {
             RunCost cost,
             List<SavedResult> savedResults,
             List<TraceRef> traces,
-            double rate)
-            implements JournalEvent {}
+            double rate,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Added added)
+            implements JournalEvent {
+
+        /** A segment that has only the tools of the agent's definition. */
+        public SegmentStarted(SegmentReason reason, RunOrigin run, String fingerprint,
+                Summary summary, List<Message> messages, int earlier, int input,
+                int firstMessage, List<String> causedBy, int lastCallNumber, int modelCalls,
+                Usage usage, RunCost cost, List<SavedResult> savedResults,
+                List<TraceRef> traces, double rate) {
+            this(reason, run, fingerprint, summary, messages, earlier, input, firstMessage,
+                    causedBy, lastCallNumber, modelCalls, usage, cost, savedResults, traces,
+                    rate, null);
+        }
+    }
 
     /** The parts of {@link RunStarted} that matter for as long as the run exists. */
     record RunOrigin(

@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.core.agent;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,6 +19,7 @@ import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
 import uk.appsthatmatter.langbraid.core.interceptor.ToolInterceptor;
 import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
+import uk.appsthatmatter.langbraid.core.internal.engine.LoadSkillTool;
 import uk.appsthatmatter.langbraid.core.internal.engine.OutputFormat;
 import uk.appsthatmatter.langbraid.core.internal.engine.ReadResultTool;
 import uk.appsthatmatter.langbraid.core.internal.engine.ToolGuards;
@@ -32,9 +34,12 @@ import uk.appsthatmatter.langbraid.core.observe.RunObserver;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.Limits;
 import uk.appsthatmatter.langbraid.core.run.RetryPolicy;
+import uk.appsthatmatter.langbraid.core.skill.Skill;
+import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
  * Configures an {@link Agent}. Only a model is required.
@@ -68,6 +73,7 @@ public final class AgentBuilder<T> {
     private ContextPolicy contextPolicy;
     private ContentStore contentStore;
     private Compactor compactor;
+    private Skills skills;
 
     AgentBuilder(String name) {
         this.name = Objects.requireNonNull(name, "name");
@@ -248,6 +254,42 @@ public final class AgentBuilder<T> {
     }
 
     /**
+     * Gives the agent skills, which replace any set before. The model is told their names and
+     * descriptions after the instructions. It loads one with the tool {@value Skills#LOAD_SKILL},
+     * which returns the skill's instructions, and with which it also reads the skill's resources.
+     *
+     * <pre>{@code
+     * builder.skills(Skills.fromDirectory(Path.of("skills")))
+     * }</pre>
+     *
+     * <p><b>Tools.</b> A skill's tools can only be called from the next model call after it was
+     * loaded. They keep their own effect, and {@link #requireApproval} and {@link #toolPolicy}
+     * can name them. No two tools of an agent and its skills can have the same name. If every
+     * model the agent may call accepts added tools, as
+     * {@link ModelInfo.Capability#TOOL_ADDITIONS} says, they are appended to the conversation.
+     * Otherwise a new segment of it starts, which leaves out the model's earlier reasoning. A
+     * model interceptor that copies a request must keep its
+     * {@link uk.appsthatmatter.langbraid.core.model.ChatRequest#toolAdditions()}.
+     *
+     * <p><b>Conversations.</b> A loaded skill stays loaded in later turns. If a summary replaced
+     * its instructions, its tools stay available, and the model is told to load it again when it
+     * needs it.
+     *
+     * <p><b>Changes.</b> The skills are part of the agent's definition, with all their content.
+     * After any change a run only resumes if a changed agent is allowed. What a conversation was
+     * already told stays in it, so the model keeps the old instructions until it loads the skill
+     * again, while its tools are always the current ones.
+     *
+     * <p><b>Large skills.</b> Instructions and resources are tool results, so with a context
+     * budget they are shortened if they don't fit. Set a {@link #contentStore} so that the model
+     * can read the rest.
+     */
+    public AgentBuilder<T> skills(Skills value) {
+        skills = Objects.requireNonNull(value, "skills");
+        return this;
+    }
+
+    /**
      * Checks the configuration and creates the agent.
      *
      * @throws IllegalStateException if there is no model, it can't do what the agent needs, or
@@ -262,18 +304,26 @@ public final class AgentBuilder<T> {
             throw new IllegalArgumentException("Output limits must not be negative");
         }
         OutputFormat<T> output = outputFormat();
-        List<Tool> allTools = withReadResult();
+        // Having none to choose from is the same as not setting any.
+        Skills usedSkills = skills == null || skills.all().isEmpty() ? null : skills;
+        List<Tool> ownTools = withBuiltInTools(usedSkills);
+        List<Tool> allTools = new ArrayList<>(ownTools);
+        if (usedSkills != null) {
+            checkSkillTools(usedSkills, ownTools, output);
+            usedSkills.all().forEach(skill -> allTools.addAll(skill.tools()));
+        }
         checkTools(allTools, output);
         ToolGuards toolGuards = new ToolGuards(toolPolicies);
         toolGuards.check(
                 allTools.stream().collect(Collectors.toMap(tool -> tool.spec().name(), tool -> tool)),
                 toolProviders.isEmpty());
         checkPrices();
+        String catalogue = usedSkills == null ? "" : catalogue(usedSkills);
         AgentDefinition<T> definition = new AgentDefinition<>(
                 name,
                 model,
-                instructions,
-                allTools,
+                instructions + catalogue,
+                ownTools,
                 toolProviders,
                 output,
                 maxOutputRepairs,
@@ -292,7 +342,9 @@ public final class AgentBuilder<T> {
                 store == null ? new InMemoryRunStore() : store,
                 contextPolicy,
                 contentStore,
-                compactor);
+                compactor,
+                usedSkills,
+                catalogue);
         if (compactor != null && !definition.hasContextBudget()) {
             throw new IllegalStateException("Agent " + name + " has a compactor but no context"
                     + " budget, so it would never be used. Set the model's context window or a"
@@ -309,9 +361,65 @@ public final class AgentBuilder<T> {
                 : OutputFormat.of(outputType, model.info());
     }
 
-    /** The application's tools, and the one that reads what they returned if it was saved. */
-    private List<Tool> withReadResult() {
-        if (contentStore == null || tools.isEmpty() && toolProviders.isEmpty()) {
+    private String catalogue(Skills usedSkills) {
+        Map<String, String> descriptions = new LinkedHashMap<>();
+        usedSkills.all().forEach(skill -> descriptions.put(skill.name(), skill.description()));
+        return (instructions.isEmpty() ? "" : "\n\n")
+                + prompts.skillCatalogue(Collections.unmodifiableMap(descriptions));
+    }
+
+    /**
+     * The application's tools, the one that reads what they returned if it was saved, and the
+     * one that loads skills if there are any.
+     */
+    private List<Tool> withBuiltInTools(Skills usedSkills) {
+        List<Tool> own = withReadResult(usedSkills != null);
+        if (usedSkills == null) {
+            return own;
+        }
+        ToolPolicy policy = toolPolicies.get(Skills.LOAD_SKILL);
+        if (policy != null && policy.cache() != null) {
+            // A cached answer would skip loading the skill.
+            throw new IllegalArgumentException(
+                    "The results of " + Skills.LOAD_SKILL + " can't be cached");
+        }
+        List<Tool> all = new ArrayList<>(own);
+        all.add(LoadSkillTool.of(usedSkills, prompts));
+        return all;
+    }
+
+    /** Finds name clashes now that would otherwise only show when a run starts. */
+    private void checkSkillTools(Skills usedSkills, List<Tool> ownTools, OutputFormat<T> output) {
+        Map<String, String> owners = new LinkedHashMap<>();
+        for (Tool tool : tools) {
+            owners.put(tool.spec().name(), "the agent");
+        }
+        if (owners.containsKey(Skills.LOAD_SKILL)) {
+            throw ToolNames.loadSkillTaken();
+        }
+        ownTools.forEach(tool -> owners.putIfAbsent(tool.spec().name(), "LangBraid itself"));
+        if (output.needsTool()) {
+            String previous = owners.put(
+                    prompts.outputToolName(), "the answer");
+            if (previous != null) {
+                throw new IllegalArgumentException("Two tools are named "
+                        + prompts.outputToolName() + ", and one of them submits the answer");
+            }
+        }
+        for (Skill skill : usedSkills.all()) {
+            for (Tool tool : skill.tools()) {
+                ToolSpec spec = tool.spec();
+                String owner = owners.putIfAbsent(spec.name(), "skill " + skill.name());
+                if (owner != null) {
+                    throw new IllegalArgumentException("Two tools are named " + spec.name()
+                            + ": one of skill " + skill.name() + " and one of " + owner);
+                }
+            }
+        }
+    }
+
+    private List<Tool> withReadResult(boolean hasSkills) {
+        if (contentStore == null || tools.isEmpty() && toolProviders.isEmpty() && !hasSkills) {
             return tools;
         }
         if (tools.stream().anyMatch(
@@ -342,7 +450,7 @@ public final class AgentBuilder<T> {
                 }
             }
         }
-        boolean needsTools = !tools.isEmpty() || !toolProviders.isEmpty() || output.needsTool();
+        boolean needsTools = !allTools.isEmpty() || !toolProviders.isEmpty() || output.needsTool();
         if (needsTools && !model.info().supports(ModelInfo.Capability.TOOLS)) {
             throw new IllegalStateException("Agent " + name + " needs tools, but "
                     + model.info().model() + " does not support them");

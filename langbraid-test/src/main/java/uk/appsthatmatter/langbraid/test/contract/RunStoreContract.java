@@ -18,6 +18,8 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -84,6 +87,8 @@ import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.RunResult;
 import uk.appsthatmatter.langbraid.core.run.Usage;
+import uk.appsthatmatter.langbraid.core.skill.Skill;
+import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.OutcomeUnknownException;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
@@ -591,9 +596,15 @@ public abstract class RunStoreContract {
     /** Takes one turn to its end, in new processes if one crashes, and returns its run. */
     private static RunId converse(CrashingStore store, ConversationId conversation, int turn,
             Effects effects, List<ChatRequest> requests, String at) {
+        return converse(process -> conversationAgent(process, effects, requests),
+                store, conversation, turn, effects, at);
+    }
+
+    private static RunId converse(Function<RunStore, Agent<String>> process, CrashingStore store,
+            ConversationId conversation, int turn, Effects effects, String at) {
         RunOptions options = OWNER.withConversation(conversation);
         for (int restarts = 0; restarts < 3; restarts++) {
-            Agent<String> agent = conversationAgent(store.process(), effects, requests);
+            Agent<String> agent = process.apply(store.process());
             try {
                 RunResult<String> result;
                 if (startedTurns(store, conversation) > turn) {
@@ -609,7 +620,7 @@ public abstract class RunStoreContract {
                 }
                 while (result instanceof RunResult.AwaitingDecision<String> waiting) {
                     result = agent.resume(waiting.run(), waiting.pending().stream()
-                            .map(pending -> pending.approve("tester")).toList(), APPROVER);
+                            .map(pending -> decide(pending, effects)).toList(), APPROVER);
                 }
                 assertEquals(ANSWER, ((RunResult.Completed<String>) result).output(), at);
                 return result.run();
@@ -618,6 +629,14 @@ public abstract class RunStoreContract {
             }
         }
         throw new AssertionError("The turn did not complete after a crash");
+    }
+
+    private static Decision decide(PendingDecision pending, Effects effects) {
+        if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
+            effects.unknownOutcomes.incrementAndGet();
+            return pending.reject("tester", "it may have been sent");
+        }
+        return pending.approve("tester");
     }
 
     private static long startedTurns(RunStore store, ConversationId conversation) {
@@ -754,6 +773,151 @@ public abstract class RunStoreContract {
                 break;
             }
         }
+    }
+
+    /**
+     * Crashes at every append in turn while an agent loads two skills at once, uses their tools,
+     * one of which needs approval, summarises its conversation, and goes on in a second turn. The
+     * model must be sent the same as without a crash, with every added tool in the same place.
+     *
+     * @param additions whether the model accepts tools that are added to a conversation
+     */
+    @ParameterizedTest(name = "crash {0}, tools can be added: {1}")
+    @CsvSource({"BEFORE_SAVING, true", "BEFORE_SAVING, false",
+            "AFTER_SAVING, true", "AFTER_SAVING, false"})
+    @Timeout(180)
+    void keepsLoadedSkillsInAnotherProcess(CrashingStore.When when, boolean additions) {
+        Set<ChatRequest> uncrashed = null;
+        for (int crashAt = -1; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            ConversationId conversation = ConversationId.random();
+            List<ChatRequest> requests = new CopyOnWriteArrayList<>();
+            String at = "crash at append " + crashAt + " " + when;
+            List<RunId> runs = new ArrayList<>();
+            for (int turn = 0; turn < SKILL_PLANS.size(); turn++) {
+                runs.add(converse(process -> skillsAgent(process, effects, requests, additions),
+                        store, conversation, turn, effects, at));
+            }
+            int unknown = effects.unknownOutcomes.get();
+            assertTrue(effects.count("refund") <= 1, at + ": refund twice");
+            assertTrue(effects.count("refund") == 1 || unknown > 0, at + ": never refunded");
+            assertEquals(2, effects.keys("ship").size(), at);
+
+            List<String> types = store.read(runs.getFirst()).stream()
+                    .map(JournalEntry::type).toList();
+            List<String> reasons = store.read(runs.getFirst()).stream()
+                    .filter(entry -> entry.type().equals("segment_started"))
+                    .map(entry -> Effects.data(entry).path("reason").asText()).toList();
+            assertEquals(3, Collections.frequency(types, "skill_loaded"), at);
+            assertEquals(additions ? 1 : 0, Collections.frequency(types, "tools_added"), at);
+            assertEquals(additions ? 0 : 1, Collections.frequency(reasons, "TOOLS_ADDED"), at);
+            assertTrue(unknown > 0 || reasons.contains("CONTEXT"), at + ": " + reasons);
+            if (uncrashed == null) {
+                uncrashed = Set.copyOf(requests);
+                assertEquals(additions, requests.stream()
+                        .anyMatch(request -> !request.toolAdditions().isEmpty()));
+            } else if (unknown == 0) {
+                // Otherwise the model is told that nobody knows what happened.
+                assertEquals(uncrashed, Set.copyOf(requests), at);
+            }
+            if (crashAt >= 0 && !store.crashed()) {
+                assertTrue(crashAt > 40, "Too few crash points: " + crashAt);
+                break;
+            }
+        }
+    }
+
+    /**
+     * What the agent with skills does in each turn, one step after another. A step names a tool,
+     * or the skills to load.
+     */
+    private static final List<List<String>> SKILL_PLANS = List.of(
+            List.of("billing shipping", "refund", "lookup", "lookup", "lookup", "lookup",
+                    "billing", "ship"),
+            List.of("lookup", "ship"));
+
+    private static Agent<String> skillsAgent(RunStore store, Effects effects,
+            List<ChatRequest> requests, boolean additions) {
+        ModelInfo.Capability[] capabilities = additions
+                ? ModelInfo.Capability.values()
+                : new ModelInfo.Capability[] {
+                        ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT};
+        ModelInfo info = ScriptedModel.of().withCapabilities(capabilities).info();
+        ChatModel model = new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return info;
+            }
+
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+                    throws ModelException {
+                ScriptedReply reply = request.tools().isEmpty()
+                        ? ScriptedReply.text("Summary " + request.hashCode())
+                        : next(request);
+                return reply.withUsage(CACHED).respond(request, onDelta);
+            }
+
+            /** Every call's ID says which turn and step it is of, so the last one is enough. */
+            private static ScriptedReply next(ChatRequest request) {
+                Part last = request.messages().getLast().parts().getLast();
+                int turn;
+                int step;
+                if (last instanceof Part.ToolResult result) {
+                    String[] id = result.callId().split("-");
+                    turn = Integer.parseInt(id[1]);
+                    step = Integer.parseInt(id[2]) + 1;
+                } else {
+                    String input = ((Part.Text) last).text();
+                    turn = Integer.parseInt(input.substring("Turn ".length()));
+                    step = 0;
+                }
+                Set<String> offered = new HashSet<>();
+                request.tools().forEach(tool -> offered.add(tool.name()));
+                request.toolAdditions().forEach(
+                        added -> added.tools().forEach(tool -> offered.add(tool.name())));
+                boolean loaded = turn > 0 || step > 0;
+                assertEquals(loaded, offered.containsAll(Set.of("refund", "ship")),
+                        "offered in step " + step + " of turn " + turn + ": " + offered);
+                List<String> plan = SKILL_PLANS.get(turn);
+                if (step == plan.size()) {
+                    return ScriptedReply.text(ANSWER);
+                }
+                String id = "s-" + turn + "-" + step;
+                String tool = plan.get(step);
+                if (offered.contains(tool)) {
+                    return thinking(ScriptedReply.toolCall(
+                            id, tool, "{\"id\":\"" + step + "\"}"));
+                }
+                return thinking(Arrays.stream(tool.split(" "))
+                        .map(skill -> ScriptedReply.toolCall(
+                                id + "-" + skill, "load_skill", "{\"name\":\"" + skill + "\"}"))
+                        .toArray(Part.ToolCall[]::new));
+            }
+
+            private static ScriptedReply thinking(Part.ToolCall... calls) {
+                List<Part> parts = new ArrayList<>();
+                parts.add(new Part.Reasoning(
+                        "Thinking", new ProviderData("test", "{\"signature\":\"s\"}")));
+                parts.addAll(List.of(calls));
+                return ScriptedReply.message(
+                        StopReason.TOOL_CALLS, parts.toArray(Part[]::new));
+            }
+        };
+        return Agent.builder("crash-test")
+                .model(recording(requests, model))
+                .tools(effects.step("lookup", ToolEffect.READ_ONLY))
+                .skills(Skills.of(
+                        Skill.of("billing", "Use for refunds", "Refund once. ".repeat(20))
+                                .withTools(effects.tool("refund", ToolEffect.SIDE_EFFECT)),
+                        Skill.of("shipping", "Use for parcels", "Ship it")
+                                .withTools(effects.tool("ship", ToolEffect.IDEMPOTENT))))
+                .requireApproval("refund")
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1500))
+                .compactor(Compactor.summarising())
+                .store(store)
+                .build();
     }
 
     /** How many model calls a run finished, with those of the runs that it called. */

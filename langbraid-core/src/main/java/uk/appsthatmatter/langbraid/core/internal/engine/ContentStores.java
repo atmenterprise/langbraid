@@ -33,7 +33,7 @@ public final class ContentStores {
         if (agent.contentStore() != null) {
             found.add(agent.contentStore());
         }
-        for (Tool tool : agent.tools()) {
+        for (Tool tool : agent.allTools()) {
             switch (tool) {
                 case AgentTool<?> called -> add(called.agent());
                 case GraphTool<?> called -> add(called.graph());

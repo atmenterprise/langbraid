@@ -52,6 +52,11 @@ public final class RunTimeline {
         if (run.has("input")) {
             detail("input", value(run.path("input")));
         }
+        for (JsonNode skill : run.path("skills")) {
+            if (!skill.has("loadedBy")) {
+                detail("skill", text(skill, "name") + ", loaded in an earlier turn");
+            }
+        }
         for (JsonNode segment : run.path("segments")) {
             detail("segment", "at +" + seconds(start, text(segment, "startedAt")) + " because of "
                     + text(segment, "reason").replace('_', ' ')
@@ -124,6 +129,14 @@ public final class RunTimeline {
                         ? ", after " + request.path("earlierMessageCount").asInt()
                                 + " from earlier turns"
                         : ""));
+        for (JsonNode addition : record.path("conversation").path("toolAdditions")) {
+            if (!summary && addition.path("afterMessage").asInt()
+                    == request.path("messageCount").asInt()) {
+                List<String> added = new ArrayList<>();
+                addition.path("tools").forEach(tool -> added.add(text(tool, "name")));
+                detail("added", "tools " + String.join(", ", added));
+            }
+        }
         writeContext(request.path("context"));
         int number = 0;
         for (JsonNode attempt : call.path("attempts")) {
@@ -203,6 +216,12 @@ public final class RunTimeline {
         }
         if (call.has("result")) {
             detail("result", value(call.path("result")));
+        }
+        for (JsonNode skill : record.path("run").path("skills")) {
+            if (text(skill, "loadedBy").equals(text(call, "id"))) {
+                detail("loaded", "skill " + text(skill, "name") + " "
+                        + text(skill, "contentHash"));
+            }
         }
         if (call.has("resultContent")) {
             JsonNode content = call.path("resultContent");

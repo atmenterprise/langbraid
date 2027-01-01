@@ -54,16 +54,27 @@ final class ConversationWriter {
         }
         ObjectNode conversation = new ConversationWriter(values, tools)
                 .write(request.instructions(), request.tools(), request.messages());
-        if (!request.toolAdditions().isEmpty()) {
-            ArrayNode additions = conversation.putArray("toolAdditions");
-            for (ToolAddition addition : request.toolAdditions()) {
-                ArrayNode added = additions.addObject()
-                        .put("afterMessage", addition.afterMessage())
-                        .putArray("tools");
-                addition.tools().forEach(tool -> added.add(tool(tool)));
-            }
-        }
+        addTools(conversation, request.toolAdditions());
         return conversation;
+    }
+
+    /** Adds the tools that were added during a conversation, if there are any. */
+    static void addTools(ObjectNode conversation, List<ToolAddition> toolAdditions) {
+        if (toolAdditions.isEmpty()) {
+            return;
+        }
+        ArrayNode additions = conversation.putArray("toolAdditions");
+        for (ToolAddition addition : toolAdditions) {
+            additions.addObject()
+                    .put("afterMessage", addition.afterMessage())
+                    .set("tools", tools(addition.tools()));
+        }
+    }
+
+    static ArrayNode tools(List<ToolSpec> tools) {
+        ArrayNode list = Json.object().putArray("tools");
+        tools.forEach(tool -> list.add(tool(tool)));
+        return list;
     }
 
     /**

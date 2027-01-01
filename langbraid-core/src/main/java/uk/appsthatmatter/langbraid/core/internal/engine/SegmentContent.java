@@ -4,7 +4,11 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
@@ -47,15 +51,22 @@ record SegmentContent(List<Message> earlier, List<Message> own, int input,
      * in a row.
      *
      * @param keptFrom the position of the first message to keep
+     * @param loadedSkills the skills that were loaded. The model is told to load those again
+     *     whose instructions aren't kept.
      */
     static SegmentContent summarised(
-            Conversation conversation, int keptFrom, JournalEvent.Summary summary, Prompts prompts) {
+            Conversation conversation, int keptFrom, JournalEvent.Summary summary,
+            List<String> loadedSkills, Prompts prompts) {
         List<Message> messages = conversation.messages();
         int input = conversation.inputPosition();
         boolean moved = input < keptFrom;
         Message first = messages.get(moved ? input : keptFrom);
         List<Part> parts = new ArrayList<>();
-        parts.add(new Part.Text(prompts.conversationSummary(summary.text())));
+        List<String> lost = new ArrayList<>(loadedSkills);
+        lost.removeAll(skillsReadIn(messages.subList(keptFrom, messages.size())));
+        // One part, because what the first message starts with is replaced as a whole.
+        parts.add(new Part.Text(prompts.conversationSummary(summary.text())
+                + (lost.isEmpty() ? "" : prompts.skillsSummarised(lost))));
         parts.addAll(partsWithoutSummary(conversation, moved ? input : keptFrom, first));
         List<Message> own = new ArrayList<>();
         own.add(new Message(Message.Role.USER, parts));
@@ -66,6 +77,22 @@ record SegmentContent(List<Message> earlier, List<Message> own, int input,
         addNeutral(own, messages.subList(keptFrom + 1, input));
         int position = addFromInput(own, conversation);
         return new SegmentContent(List.of(), own, position, summary);
+    }
+
+    /** The skills whose instructions are in these messages. */
+    private static Set<String> skillsReadIn(List<Message> messages) {
+        Map<String, String> asked = new HashMap<>();
+        Set<String> read = new HashSet<>();
+        for (Message message : messages) {
+            for (Part part : message.parts()) {
+                if (part instanceof Part.ToolCall call) {
+                    asked.put(call.id(), LoadSkillTool.skillAskedFor(call));
+                } else if (part instanceof Part.ToolResult result && !result.error()) {
+                    read.add(asked.get(result.callId()));
+                }
+            }
+        }
+        return read;
     }
 
     /** Adds the latest input and all after it, and returns where the input is. */

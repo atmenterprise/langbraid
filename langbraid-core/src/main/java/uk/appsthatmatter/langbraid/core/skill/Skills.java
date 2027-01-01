@@ -16,6 +16,9 @@ import uk.appsthatmatter.langbraid.core.tool.Tool;
 /** The skills an agent can choose from, each with its own name. Never changes. */
 public final class Skills {
 
+    /** The name of the tool that an agent with skills gets, with which the model loads one. */
+    public static final String LOAD_SKILL = "load_skill";
+
     private final SortedMap<String, Skill> byName;
 
     private Skills(SortedMap<String, Skill> byName) {

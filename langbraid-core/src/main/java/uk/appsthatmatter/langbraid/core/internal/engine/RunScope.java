@@ -37,6 +37,7 @@ final class RunScope implements RunContext {
     private final Map<String, List<Decision>> childDecisions = new ConcurrentHashMap<>();
     private boolean allowChangedAgent;
     private SavedResults results;
+    private LoadedSkills skills = new LoadedSkills(null);
 
     private RunScope(
             RunId id,
@@ -177,6 +178,15 @@ final class RunScope implements RunContext {
 
     void keepResults(SavedResults value) {
         results = value;
+    }
+
+    /** The skills that an agent's run has loaded. A graph's run has none. */
+    LoadedSkills skills() {
+        return skills;
+    }
+
+    void keepSkills(LoadedSkills value) {
+        skills = value;
     }
 
     /** What opens a segment: its first event, then its trace if it has one. More can be added. */

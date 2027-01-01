@@ -174,7 +174,8 @@ final class RunCompactor {
             summary = Excerpt.of(summary, Excerpt.size(summary) * 9 / 10).text();
         }
         return new Result(SegmentContent.summarised(conversation, plan.keptFrom(),
-                new JournalEvent.Summary(summary, asking.tools), agent.prompts()),
+                new JournalEvent.Summary(summary, asking.tools),
+                run.skills().names(), agent.prompts()),
                 List.copyOf(asking.calls));
     }
 
