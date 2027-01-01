@@ -153,7 +153,7 @@ public final class Conversations {
         }
         if (journal.isEmpty() && latest && !turn.started()) {
             try {
-                ConversationLog.giveUp(store, run);
+                ConversationLog.giveUp(store, null, run);
             } catch (ConflictException e) {
                 List<JournalEntry> now = store.read(run);
                 if (!now.isEmpty() && !now.getFirst().endsRun()) {

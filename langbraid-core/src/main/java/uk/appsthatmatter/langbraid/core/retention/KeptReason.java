@@ -9,7 +9,10 @@ public enum KeptReason {
     /** The store has no such run or conversation. It may have been deleted before. */
     UNKNOWN,
 
-    /** The run, or the conversation's latest turn, is running, paused or interrupted. */
+    /**
+     * The run, or the conversation's latest turn, is running, paused or interrupted, or a run that
+     * it started may still be running.
+     */
     NOT_FINISHED,
 
     /**

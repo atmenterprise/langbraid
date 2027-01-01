@@ -132,12 +132,15 @@ public final class ConversationLog {
     /**
      * Ends the journal of a turn's run that never started, so that it can't start any more.
      *
+     * @param conversation the conversation that goes on and lists the turn, or null if it is being
+     *     deleted
      * @throws ConflictException if it has started after all
      */
-    public static void giveUp(RunStore store, RunId run) {
+    public static void giveUp(RunStore store, ConversationId conversation, RunId run) {
         store.append(run, 0, List.of(JournalCodec.encode(0, Instant.now(),
                 new JournalEvent.RunFinished(
-                        RunStatus.CANCELLED, null, null, null, Usage.NONE, null))));
+                        RunStatus.CANCELLED, null, null, null, Usage.NONE, null,
+                        conversation == null ? null : conversation.value()))));
     }
 
     /** Whether this is the journal of an agent's run that belongs to the conversation. */

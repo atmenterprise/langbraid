@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.server.internal.run;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,18 +22,25 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.server.retention.ServerRetention;
 
 /** Applies the core's retention to every store of the server, and then cleans the server's log. */
-record RunsRetention(Runs runs, boolean isDryRun, Consumer<RetentionDecision> listener,
-        Duration keyTime) implements ServerRetention {
+record RunsRetention(Runs runs, List<ContentStore> contents, boolean isDryRun,
+        Consumer<RetentionDecision> listener, Duration keyTime) implements ServerRetention {
 
     @Override
     public ServerRetention dryRun() {
-        return new RunsRetention(runs, true, listener, keyTime);
+        return new RunsRetention(runs, contents, true, listener, keyTime);
+    }
+
+    @Override
+    public ServerRetention withContent(ContentStore value) {
+        List<ContentStore> all = new ArrayList<>(contents);
+        all.add(Objects.requireNonNull(value, "contents"));
+        return new RunsRetention(runs, List.copyOf(all), isDryRun, listener, keyTime);
     }
 
     @Override
     public ServerRetention withListener(Consumer<RetentionDecision> value) {
         return new RunsRetention(
-                runs, isDryRun, Objects.requireNonNull(value, "listener"), keyTime);
+                runs, contents, isDryRun, Objects.requireNonNull(value, "listener"), keyTime);
     }
 
     @Override
@@ -40,7 +48,7 @@ record RunsRetention(Runs runs, boolean isDryRun, Consumer<RetentionDecision> li
         if (time.isNegative()) {
             throw new IllegalArgumentException("The time can't be negative");
         }
-        return new RunsRetention(runs, isDryRun, listener, time);
+        return new RunsRetention(runs, contents, isDryRun, listener, time);
     }
 
     @Override
@@ -58,7 +66,7 @@ record RunsRetention(Runs runs, boolean isDryRun, Consumer<RetentionDecision> li
         // The application deleted it without telling the server, which still has its input.
         if (!isDryRun) {
             runs.forget(run, true);
-            runs.contents().forEach(content -> content.delete(run));
+            contents.forEach(content -> content.delete(run));
         }
         listener.accept(new RetentionDecision(run, null, 1, null));
         return new RetentionReport(1, 0, RetentionReport.NONE.kept());
@@ -102,7 +110,6 @@ record RunsRetention(Runs runs, boolean isDryRun, Consumer<RetentionDecision> li
         Retention retention = new Retention(store)
                 .withBeforeRun(run -> runs.forget(run, findKeys))
                 .withListener(listener);
-        List<ContentStore> contents = runs.contents();
         for (ContentStore content : contents) {
             retention = retention.withContent(content);
         }

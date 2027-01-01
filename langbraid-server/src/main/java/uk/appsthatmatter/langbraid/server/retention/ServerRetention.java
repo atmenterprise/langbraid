@@ -6,6 +6,7 @@ package uk.appsthatmatter.langbraid.server.retention;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Consumer;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.retention.RetentionDecision;
 import uk.appsthatmatter.langbraid.core.retention.RetentionReport;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
@@ -36,6 +37,13 @@ public interface ServerRetention {
 
     /** Only finds out what would be deleted. */
     ServerRetention dryRun();
+
+    /**
+     * Also deletes what runs saved in this store. Name the content stores of agents that the
+     * server no longer serves, or that the application wrapped in a tool of its own: the server
+     * doesn't know these, and nothing finds their content once the runs are gone.
+     */
+    ServerRetention withContent(ContentStore contents);
 
     /** Tells {@code listener} about each run or conversation that is deleted or kept. */
     ServerRetention withListener(Consumer<RetentionDecision> listener);

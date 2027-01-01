@@ -93,6 +93,12 @@ public final class Runs {
 
     public Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log,
             int maxRunning) {
+        this(targets, access, context, log, maxRunning, List.of());
+    }
+
+    /** @param otherContents where else runs may have saved content, apart from the targets' stores */
+    public Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log,
+            int maxRunning, List<ContentStore> otherContents) {
         for (int i = 0; i < LOCKS; i++) {
             locks[i] = new Object();
             deletions[i] = new Object();
@@ -103,8 +109,8 @@ public final class Runs {
         this.context = context;
         this.log = log;
         this.stores = distinct(this.targets.values().stream().map(Target::store));
-        this.contents = distinct(
-                this.targets.values().stream().flatMap(target -> target.contentStores().stream()));
+        this.contents = distinct(Stream.concat(otherContents.stream(),
+                this.targets.values().stream().flatMap(target -> target.contentStores().stream())));
     }
 
     private static <T> List<T> distinct(Stream<T> items) {
@@ -190,11 +196,15 @@ public final class Runs {
                 State state = state(run, target);
                 // Read after the state: a deletion marks the key before it deletes anything, so a
                 // run that is missing because it was deleted can't be taken for a new one.
-                if (state.status().equals(DELETED)
-                        || run.keyLog() != null && log.isDeleted(run.keyLog())) {
+                if (state.status().equals(DELETED) || log.isKeyGone(run)) {
                     throw deleted();
                 }
                 log.accept(run);
+                if (log.isKeyGone(run)) {
+                    // Another process deleted the run in between, so this put its input back.
+                    log.discard(id);
+                    throw deleted();
+                }
                 if (state.status().equals("running")) {
                     // Another request with the same key started it. Both answer once it begins.
                     started = live.get(id);
@@ -387,15 +397,11 @@ public final class Runs {
     /** Deletes finished runs for the application, which may delete any. */
     public ServerRetention retention() {
         return new RunsRetention(
-                this, false, decision -> { }, ServerRetention.DEFAULT_KEY_TIME);
+                this, contents, false, decision -> { }, ServerRetention.DEFAULT_KEY_TIME);
     }
 
     List<RunStore> stores() {
         return stores;
-    }
-
-    List<ContentStore> contents() {
-        return contents;
     }
 
     /** @throws UnsupportedOperationException if a store can't delete */
@@ -424,10 +430,10 @@ public final class Runs {
      * Cleans the entries of idempotency keys once their runs are deleted.
      *
      * @param usedBefore removes the input of keys first used before this whose run is gone
-     * @param deletedBefore forgets keys whose run was deleted before this
+     * @param deletedBefore forgets keys whose run was deleted, or never started, before this
      */
     void cleanKeys(Instant usedBefore, Instant deletedBefore) {
-        log.markKeysOfMissingRuns(usedBefore, this::lock);
+        log.cleanKeysOfMissingRuns(usedBefore, deletedBefore, this::lock);
         log.forgetDeletedKeys(deletedBefore);
     }
 
@@ -500,7 +506,14 @@ public final class Runs {
 
     /** The run's status, with what it waits for, its output or why it stopped. */
     public ObjectNode describe(ServerLog.Accepted run) {
-        return describe(run, state(run, targetOf(run)));
+        State state = state(run, targetOf(run));
+        String id = run.info().id().value();
+        if (state.status().equals("interrupted") && state.record() == null
+                && log.accepted(id) == null) {
+            accepted.remove(id); // Another process deleted it.
+            throw ApiException.notFound();
+        }
+        return describe(run, state);
     }
 
     private ObjectNode describe(ServerLog.Accepted run, State state) {
@@ -592,7 +605,7 @@ public final class Runs {
         LiveRun started;
         synchronized (lock(id)) {
             State state = state(run, target);
-            if (log.accepted(id) == null) {
+            if (log.accepted(id) == null || log.isKeyGone(run)) {
                 // Deleted meanwhile. Read after the state, as what the server keeps goes first.
                 throw ApiException.notFound();
             }

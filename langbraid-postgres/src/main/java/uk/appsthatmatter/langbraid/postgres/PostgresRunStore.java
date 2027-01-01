@@ -146,9 +146,11 @@ public final class PostgresRunStore implements RunStore {
         }
     }
 
+    /** Looks only where the table would be created, not in the rest of the search path. */
     private boolean tableExists(Connection connection) throws SQLException {
-        try (PreparedStatement find = connection.prepareStatement(
-                "select to_regclass(?) is not null")) {
+        try (PreparedStatement find = connection.prepareStatement("select to_regclass("
+                + (table.contains(".") ? "" : "quote_ident(current_schema()) || '.' || ")
+                + "?) is not null")) {
             find.setString(1, table);
             try (ResultSet rows = find.executeQuery()) {
                 return rows.next() && rows.getBoolean(1);

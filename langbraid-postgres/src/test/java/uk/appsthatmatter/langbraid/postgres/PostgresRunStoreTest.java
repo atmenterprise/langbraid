@@ -232,6 +232,22 @@ class PostgresRunStoreTest extends RunStoreContract {
         }
     }
 
+    /** As when each tenant has a schema of its own before a shared one. */
+    @Test
+    void createsItsTableInTheCurrentSchemaAlthoughAnotherHasOne() throws SQLException {
+        new PostgresRunStore(dataSource, "public.same_name").createTableIfMissing();
+        try (HikariDataSource tenant = new HikariDataSource()) {
+            tenant.setJdbcUrl(dataSource.getJdbcUrl());
+            tenant.setUsername(dataSource.getUsername());
+            tenant.setPassword(dataSource.getPassword());
+            tenant.addDataSourceProperty("currentSchema", "langbraid_test,public");
+            new PostgresRunStore(tenant, "same_name").createTableIfMissing();
+        }
+        try (Connection connection = dataSource.getConnection()) {
+            assertEquals(2, indexes(connection, "langbraid_test.same_name"));
+        }
+    }
+
     private static int indexes(Connection connection, String table) throws SQLException {
         try (ResultSet rows = connection.createStatement().executeQuery(
                 "select count(*) from pg_index where indrelid = '" + table + "'::regclass")) {

@@ -230,6 +230,84 @@ class ServerRetentionTest {
         assertFalse(stores.journals().stream().anyMatch(id -> id.value().endsWith(run)));
     }
 
+    /** Another server process on the same store remembers the run and its input. */
+    @Test
+    void anotherServerNoticesThatARunWasDeleted() {
+        Stores stores = new Stores();
+        LangbraidServer server = start(stores);
+        Http other = http(start(stores));
+        String run = finish(other, other.post("/v1/runs", BODY, "Idempotency-Key", "k"));
+
+        server.retention().deleteRun(new RunId(run));
+
+        assertEquals(404, other.get("/v1/runs/" + run).status());
+        assertEquals(404, other.post("/v1/runs/" + run + "/resume", "").status());
+    }
+
+    /** The run is deleted after a retry found it, and before the retry writes. */
+    @Test
+    void aRetryDoesNotBringADeletedRunBack() {
+        Stores stores = new Stores();
+        LangbraidServer server = start(stores);
+        Http alice = http(start(stores));
+        String run = finish(alice, alice.post("/v1/runs", BODY, "Idempotency-Key", "k"));
+        stores.beforeAccepting = () -> server.retention().deleteRun(new RunId(run));
+
+        assertEquals(410, alice.post("/v1/runs", BODY, "Idempotency-Key", "k").status());
+
+        assertFalse(stores.holds(SECRET));
+        assertEquals(1, stores.journals().size(), "only the key");
+        assertEquals(1, sent.get());
+    }
+
+    @Test
+    void aRefusedTurnCanStillStartWithItsKey() throws Exception {
+        Stores stores = new Stores();
+        Agent<String> agent = Agent.builder("agent").store(stores)
+                .model(ScriptedModel.byTurn(text("One"), text("Two"))).build();
+        LangbraidServer server = start(stores, agent);
+        Http alice = http(server);
+        String first = finish(alice, alice.post("/v1/runs", CHAT));
+        List<JournalEntry> journal = stores.read(new RunId(first));
+        stores.inner.delete(new RunId(first));
+        assertEquals(409, alice.post("/v1/runs", CHAT, "Idempotency-Key", "k").status());
+        stores.inner.append(new RunId(first), 0, journal);
+
+        server.retention().deleteFinishedBefore(journal.getFirst().at());
+        server.retention().deleteFinishedBefore(Instant.EPOCH.plusSeconds(1));
+        stores.age("server_idempotency_key", Duration.ofDays(2));
+        server.retention().deleteFinishedBefore(Instant.now().minus(Duration.ofDays(1)));
+        finish(alice, alice.post("/v1/runs", CHAT, "Idempotency-Key", "k"));
+        assertEquals(2, alice.get("/v1/conversations/chat-1").json().path("turns").size());
+    }
+
+    /** The agent that saved it isn't served any more. */
+    @Test
+    void deletesContentOfStoresThatTheServerIsTold() {
+        for (boolean client : List.of(true, false)) {
+            Stores stores = new Stores();
+            Http before = http(start(stores));
+            finish(before, before.post("/v1/runs", CHAT));
+            Agent<String> successor = Agent.builder("successor").store(stores)
+                    .model(ScriptedModel.of()).build();
+            LangbraidServer server = LangbraidServer.builder().agent(successor).store(stores)
+                    .contentStore(stores.content()).bind("127.0.0.1", 0)
+                    .authenticator(Authenticator.bearer(token -> token)).start();
+            servers.add(server);
+            if (client) {
+                assertEquals(204, http(server).delete("/v1/conversations/chat-1").status());
+            } else {
+                LangbraidServer untold = start(stores, successor);
+                assertEquals(Map.of(KeptReason.HAS_CONTENT, 1L), untold.retention()
+                        .deleteFinishedBefore(Instant.now().plusSeconds(1)).kept());
+                untold.retention().withContent(stores.content())
+                        .deleteFinishedBefore(Instant.now().plusSeconds(1));
+            }
+            assertEquals(0, stores.contents.size());
+            assertFalse(stores.holds(SECRET));
+        }
+    }
+
     @Test
     void repeatsADeletionThatStoppedAtAnyWrite() throws Exception {
         for (int stopAt = 0; ; stopAt++) {
@@ -329,11 +407,17 @@ class ServerRetentionTest {
         private final InMemoryContentStore innerContents = new InMemoryContentStore();
         private final Set<RunId> written = ConcurrentHashMap.newKeySet();
         private final Map<ContentRef, RunId> contents = new ConcurrentHashMap<>();
+        private volatile Runnable beforeAccepting;
         private volatile boolean canList = true;
         private volatile int left = Integer.MAX_VALUE;
 
         @Override
         public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+            Runnable first = beforeAccepting;
+            if (first != null && entries.getFirst().type().equals("server_run_accepted")) {
+                beforeAccepting = null;
+                first.run();
+            }
             count();
             written.add(run);
             inner.append(run, expectedSequence, entries);
@@ -344,6 +428,18 @@ class ServerRetentionTest {
                 List<JournalEntry> entries = inner.read(run).stream().map(this::old).toList();
                 inner.delete(run);
                 inner.append(run, 0, entries);
+            }
+        }
+
+        void age(String type, Duration by) {
+            for (RunId run : journals()) {
+                List<JournalEntry> entries = inner.read(run);
+                if (entries.getFirst().type().equals(type)) {
+                    inner.delete(run);
+                    inner.append(run, 0, entries.stream().map(entry -> new JournalEntry(
+                            entry.sequence(), entry.at().minus(by), entry.formatVersion(),
+                            entry.type(), entry.dataJson())).toList());
+                }
             }
         }
 

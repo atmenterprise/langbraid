@@ -161,10 +161,17 @@ public final class ServerLog {
         return new Claim(run, data.has("input") && !store.exists(runLog(run.info().id().value())));
     }
 
-    /** Whether the key's run was deleted, even if the key has been forgotten since. */
-    boolean isDeleted(String keyLog) {
-        Claim claim = claimed(keyLog);
-        return claim == null || claim.deleted();
+    /**
+     * Whether the key that started the run no longer stands for it, because the run was deleted,
+     * even if the key was forgotten or used again since. The run must then not start.
+     */
+    boolean isKeyGone(Accepted run) {
+        if (run.keyLog() == null) {
+            return false;
+        }
+        Claim claim = claimed(run.keyLog());
+        return claim == null || claim.deleted()
+                || !claim.run().info().id().equals(run.info().id());
     }
 
     private Claim deletedClaim(String keyLog) {
@@ -238,24 +245,32 @@ public final class ServerLog {
     }
 
     /**
-     * Marks the keys whose run the server no longer knows, which removes the input that 0.1.1 kept
-     * with them. Most of their runs were deleted; the others never started.
+     * Cleans up the keys whose run the server doesn't know and that aren't marked as deleted. If
+     * 0.1.1 wrote one, with the input, its run was probably deleted, so it is marked now. Any other
+     * run never started, such as a turn that was refused: its key can still start it for a while,
+     * and is then forgotten.
      *
-     * @param before only keys first used before this
+     * @param usedBefore marks keys first used before this
+     * @param neverStartedBefore forgets keys first used before this, and before {@code usedBefore}
      * @param locks the lock of each run, by its ID
      */
-    void markKeysOfMissingRuns(Instant before, Function<String, Object> locks) {
-        Instant recent = Instant.now().minus(KEY_BEFORE_RUN);
-        forEach(KEY, before, null, (keyLog, entry) -> {
+    void cleanKeysOfMissingRuns(Instant usedBefore, Instant neverStartedBefore,
+            Function<String, Object> locks) {
+        // A run that is about to be accepted is missing too.
+        Instant settled = Instant.now().minus(KEY_BEFORE_RUN);
+        forEach(KEY, usedBefore, null, (keyLog, entry) -> {
             JsonNode data = ServerJson.read(entry.dataJson());
-            if (!data.has("input") && entry.at().isAfter(recent)) {
-                return; // Its run can be about to start.
-            }
             Accepted used = decode(data, keyLog.value());
             String runId = used.info().id().value();
             synchronized (locks.apply(runId)) {
-                if (!store.exists(runLog(runId))) {
+                if (store.exists(runLog(runId))) {
+                    return;
+                }
+                if (data.has("input")) {
                     markDeleted(keyLog.value(), used);
+                } else if (entry.at().isBefore(neverStartedBefore)
+                        && entry.at().isBefore(settled)) {
+                    store.deleteIfLast(keyLog, entry);
                 }
             }
         });

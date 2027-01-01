@@ -32,6 +32,7 @@ import uk.appsthatmatter.langbraid.core.content.FileContentStore;
 import uk.appsthatmatter.langbraid.core.content.InMemoryContentStore;
 import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.conversation.Conversations;
+import uk.appsthatmatter.langbraid.core.journal.ConflictException;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
 import uk.appsthatmatter.langbraid.core.journal.JournalEnd;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
@@ -195,6 +196,51 @@ class RetentionTest {
         assertTrue(new Conversations(store).read(id).isEmpty());
         retention.deleteFinishedBefore(afterNow());
         assertEquals(List.of(), store.listByLastEntry("run_finished", afterNow(), null, 10));
+    }
+
+    /** A conversation that goes on needs what keeps the turn from starting after all. */
+    @Test
+    void aTurnThatWasGivenUpStaysOutWhileItsConversationGoesOn() throws Exception {
+        Agent<String> agent = agent(ScriptedModel.byTurn(text("One"), text("Two"))).build();
+        startWithoutRunning();
+        RunId lost = new Conversations(store).read(id).orElseThrow().turns().getFirst().run();
+        agent.run("a", turn);
+        Instant before = afterNow();
+        agent.run("b", turn);
+
+        assertEquals(new RetentionReport(0, 0, Map.of(KeptReason.IN_CONVERSATION, 1L)),
+                retention.deleteFinishedBefore(before));
+
+        assertThrows(ConflictException.class, () -> agent.run("lost", turn.withRunId(lost)));
+        assertEquals(new RetentionReport(2, 1, Map.of()),
+                retention.deleteFinishedBefore(afterNow()));
+        assertFalse(store.exists(lost));
+        assertEquals(List.of(), store.listByLastEntry("run_finished", afterNow(), null, 10));
+    }
+
+    /** A run that ends doesn't wait for a tool that doesn't stop. */
+    @Test
+    void keepsARunWhileOneThatItStartedMayStillRun() throws Exception {
+        Agent<String> helper = Agent.builder("helper")
+                .model(ScriptedModel.byTurn(text("Helped"))).build();
+        RunId caller = agent(ScriptedModel.byTurn(
+                toolCalls(toolCall("1", "helper", "{\"input\":\"x\"}")), text("Done")))
+                .tools(helper.asTool("Helps")).build().run("a").run();
+        RunId nested = childOf(caller);
+        List<JournalEntry> journal = store.read(nested);
+        store.delete(nested);
+        store.append(nested, 0, journal.subList(0, journal.size() - 1));
+
+        assertEquals(Map.of(KeptReason.NOT_FINISHED, 1L), retention.deleteRun(caller).kept());
+        assertEquals(Map.of(KeptReason.NOT_FINISHED, 1L),
+                retention.deleteFinishedBefore(afterNow()).kept());
+
+        store.delete(nested);
+        store.append(nested, 0, journal.subList(0, journal.size() - 1).stream()
+                .map(entry -> new JournalEntry(entry.sequence(), entry.at().minusSeconds(3600),
+                        entry.formatVersion(), entry.type(), entry.dataJson())).toList());
+        assertEquals(2, retention.deleteRun(caller).runs());
+        assertFalse(store.exists(nested));
     }
 
     /** Marked, and then the process ended. The mark is newer than the time asked for. */

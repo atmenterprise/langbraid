@@ -41,6 +41,9 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  * <p>A run that another run started is deleted with that run, and a turn with its conversation,
  * once the latest turn is old enough: later turns need the earlier ones.
  *
+ * <p>A run can end while one that it started still runs, because a tool didn't stop. It is then kept
+ * until the other has written nothing for 10 minutes.
+ *
  * <p>If a deletion stops halfway, because something fails or the process ends, call it again: it
  * deletes the rest. Several processes can delete at the same time.
  *
@@ -51,6 +54,8 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
 public final class Retention {
 
     private static final int PAGE = 1000;
+    /** After this time without an entry, a nested run whose caller has ended isn't running. */
+    private static final Duration SILENT_FOR = Duration.ofMinutes(10);
     private static final String RUN_FINISHED = "run_finished";
 
     private final RunStore store;
@@ -233,9 +238,12 @@ public final class Retention {
                 case JournalEvent.GraphStarted started -> started.parentRunId();
                 default -> null;
             };
-            conversation = start instanceof JournalEvent.RunStarted started
-                    && started.conversationId() != null
-                            ? new ConversationId(started.conversationId()) : null;
+            String id = switch (start) {
+                case JournalEvent.RunStarted started -> started.conversationId();
+                case JournalEvent.RunFinished givenUp -> givenUp.givenUpIn();
+                default -> null;
+            };
+            conversation = id == null ? null : new ConversationId(id);
             turns = conversation == null
                     ? List.of() : ConversationLog.turns(store, conversation);
         } catch (IllegalArgumentException e) {
@@ -289,14 +297,16 @@ public final class Retention {
         if (turns.getLast().deleting()) {
             return; // Another process is deleting it, or it was reported already.
         }
+        if (!ran(run) && turns.stream().anyMatch(turn -> ran(turn.run()))) {
+            return; // The run was given up before it started, so a turn that ran decides.
+        }
         for (ConversationLog.Turn later : turns.reversed()) {
             if (later.run().equals(run)) {
                 deleteConversation(id, turns, run, before, tally);
                 return;
             }
             List<JournalEntry> end = store.readFromLast(later.run(), RUN_FINISHED);
-            boolean ran = !end.isEmpty() && end.getFirst().sequence() > 0;
-            boolean old = ran
+            boolean old = isEndOfRun(end)
                     ? end.getFirst().at().isBefore(before)
                     // It never started. Its process could still be about to, if it is recent.
                     : later.at().isBefore(before) && (!end.isEmpty() || !store.exists(later.run()));
@@ -304,10 +314,19 @@ public final class Retention {
                 tally.keep(run, id, KeptReason.IN_CONVERSATION);
                 return;
             }
-            if (ran) {
+            if (isEndOfRun(end)) {
                 return; // It is looked at itself.
             }
         }
+    }
+
+    private boolean ran(RunId run) {
+        return isEndOfRun(store.readFromLast(run, RUN_FINISHED));
+    }
+
+    /** A turn that was given up before its run started has this entry too, but no other. */
+    private static boolean isEndOfRun(List<JournalEntry> end) {
+        return !end.isEmpty() && end.getFirst().sequence() > 0;
     }
 
     /** @param run the turn that led here, or null */
@@ -350,7 +369,22 @@ public final class Retention {
                 return;
             }
         }
+        if (!dryRun && before != null) {
+            turns.forEach(turn -> deleteGivenUp(turn.run(), before));
+        }
         tally.delete(null, id, runs.size());
+    }
+
+    /**
+     * Deletes what kept a turn from starting after it was given up, once it is old. If this is cut
+     * short, the next deletion finds it by its age.
+     */
+    private void deleteGivenUp(RunId run, Instant before) {
+        List<JournalEntry> journal = store.read(run);
+        if (!journal.isEmpty() && journal.getFirst().endsRun()
+                && journal.getFirst().at().isBefore(before)) {
+            store.deleteIfLast(run, journal.getLast());
+        }
     }
 
     /** What is found through the journal goes before it. */
@@ -365,12 +399,13 @@ public final class Retention {
     }
 
     /**
-     * Whether a run below a finished one can still be running, because it was not told to stop yet.
-     * Nothing can resume it, so it is not once it is old.
+     * Whether a run below a finished one can still be running: a run that ends doesn't wait for a
+     * tool that doesn't stop. Nothing can resume it, so it has stopped if it is silent for long.
      */
     private static boolean isActive(List<RunDeletion.Stored> runs, Instant before) {
-        return before != null && runs.stream()
-                .anyMatch(run -> !run.ended() && !run.lastEntry().isBefore(before));
+        Instant silent = Instant.now().minus(SILENT_FOR);
+        Instant since = before != null && before.isBefore(silent) ? before : silent;
+        return runs.stream().anyMatch(run -> !run.ended() && !run.lastEntry().isBefore(since));
     }
 
     private boolean missesContentStore(List<RunDeletion.Stored> runs) {
