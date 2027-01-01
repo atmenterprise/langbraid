@@ -4,6 +4,7 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -14,7 +15,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
@@ -47,6 +47,9 @@ import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
+import uk.appsthatmatter.langbraid.core.tool.ToolSearch;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelection;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
@@ -79,8 +82,16 @@ public final class AgentRun<T> {
     private NewSegment newSegment;
     /** Tools that the next model call is the first to have, and that are saved with it, or null. */
     private JournalEvent.ToolsAdded newTools;
+    /** Whether the selector was already asked for the next model call. */
+    private boolean toolsChosen;
     /** How many messages there were when a summary couldn't be used, or -1. */
     private int unusableSummaryAt = -1;
+
+    /** Writes the start of a segment and says where to continue. */
+    @FunctionalInterface
+    private interface Opening {
+        Turn open(Toolbox tools) throws InterruptedException;
+    }
 
     /** @param causes what led to the next model call, and the calls that wrote the summary */
     private record NewSegment(JournalEvent.SegmentReason reason, List<String> causes) {}
@@ -244,6 +255,7 @@ public final class AgentRun<T> {
                 throw new ChangedAgentException(id);
             }
             agentRun.restoreTools(tools, history, EarlierTurns.NONE);
+            agentRun.conversation.startWithTools(history.firstTools());
             Checked checked = checkDecisions(history, decisions, tools, store);
             // The run that was resumed has checked them, unless it couldn't find this agent.
             run.results().addCarried(history.carriedResults(), false);
@@ -360,8 +372,10 @@ public final class AgentRun<T> {
 
     /** Puts the messages of earlier turns before this run's own, with the tools they added. */
     private void continueFrom(EarlierTurns earlier, EarlierTurns.Origin origin, Toolbox tools) {
-        EarlierTurns.Sent sent =
-                earlier.sent(origin, !tools.specs().isEmpty(), agent.prompts());
+        // With a selector, tools that earlier turns added can be the only ones.
+        boolean hasTools = !tools.specs().isEmpty()
+                || earlier.addedTools().stream().anyMatch(name -> tools.find(name) != null);
+        EarlierTurns.Sent sent = earlier.sent(origin, hasTools, agent.prompts());
         conversation.startAfter(sent.messages(), earlier.summary());
         conversation.startWithTools(origin.firstTools());
         sent.laterTools().forEach(conversation::addTools);
@@ -376,8 +390,8 @@ public final class AgentRun<T> {
 
     /**
      * Makes the tools callable that the run and its earlier turns added, so that calls to them
-     * can go on. The tools of a skill that was loaded just before the run stopped are not among
-     * them: as without a stop, {@link #offerTools} adds them before the next model call.
+     * can go on. Tools that were chosen, or whose skill was loaded, just before the run stopped
+     * are not among them: as without a stop, {@link #offerTools} adds them before the next model call.
      */
     private static void restoreTools(Toolbox tools, LoadedSkills skills, RunHistory history,
             EarlierTurns earlier) {
@@ -390,9 +404,12 @@ public final class AgentRun<T> {
     }
 
     private static String fingerprint(AgentDefinition<?> agent, Toolbox tools) {
-        return Fingerprint.of(
-                agent.instructions(), tools.specs(), agent.output().requestSchemaJson(),
-                agent.skillList());
+        String outputSchema = agent.output().requestSchemaJson();
+        return tools.hasSelector()
+                ? Fingerprint.of(agent.instructions(), tools.specs(), outputSchema,
+                        agent.skillList(), tools.selectable())
+                : Fingerprint.of(agent.instructions(), tools.specs(), outputSchema,
+                        agent.skillList());
     }
 
     /**
@@ -465,7 +482,7 @@ public final class AgentRun<T> {
      * @param opening writes the start of the segment and says where to continue
      */
     private RunResult<T> execute(
-            Toolbox prepared, List<TraceRef> earlierTraces, Function<Toolbox, Turn> opening) {
+            Toolbox prepared, List<TraceRef> earlierTraces, Opening opening) {
         CallScope caller = run.caller();
         run.observe(Observed.segment(run.observer(), new Segment(run.runId(), agent.name(),
                 caller == null
@@ -474,7 +491,8 @@ public final class AgentRun<T> {
                 earlierTraces)));
         try {
             Toolbox tools = prepared != null ? prepared : new Toolbox(agent, run);
-            Turn turn = opening.apply(tools);
+            run.chosenTools().from(tools);
+            Turn turn = opening.open(tools);
             return converse(tools, turn);
         } catch (InterruptedException e) {
             if (!run.control().isStopped()) {
@@ -505,7 +523,8 @@ public final class AgentRun<T> {
      *
      * @param newTurn the run's place in a conversation, or null
      */
-    private Turn begin(Toolbox tools, String input, NewTurn newTurn) {
+    private Turn begin(Toolbox tools, String input, NewTurn newTurn)
+            throws InterruptedException {
         CallScope caller = run.caller();
         String outputSchema = output.requestSchemaJson();
         Message message = Message.user(input);
@@ -517,6 +536,23 @@ public final class AgentRun<T> {
             tools.offerToolsOf(run.skills().names());
             continueFrom(earlier, earlier.next(
                     fingerprint, agent.model().info(), tools.added()), tools);
+        }
+        // Nothing is written if this fails, as if a tool provider does.
+        List<Message> messages = new ArrayList<>(conversation.messages());
+        messages.add(message);
+        JournalEvent.ToolsSelected chosen;
+        try {
+            chosen = chooseTools(tools, messages);
+        } catch (RunStopped e) {
+            // The run is still recorded, and stops before its first model call.
+            chosen = null;
+        }
+        if (chosen != null && conversation.earlierSize() == 0) {
+            // Nothing was sent yet, so they can be there from the start.
+            tools.offerChosen(run.chosenTools().names());
+            conversation.startWithTools(tools.added());
+        }
+        if (newTurn != null) {
             newTurn.log(agent.name());
         }
         RunId previous = newTurn == null ? null : newTurn.previous();
@@ -535,7 +571,11 @@ public final class AgentRun<T> {
                 newTurn == null ? null : newTurn.conversation().value(),
                 previous == null ? null : previous.value(),
                 added(newTurn == null ? List.of() : newTurn.earlier().addedTools()));
-        run.journal().append(run.opening(started));
+        List<JournalEvent> opening = run.opening(started);
+        if (chosen != null) {
+            opening.add(chosen);
+        }
+        run.journal().append(opening);
         identify(JournalEvent.RunOrigin.of(started), fingerprint, List.of());
         if (newTurn != null) {
             newTurn.started();
@@ -628,6 +668,8 @@ public final class AgentRun<T> {
             history.laterTools().forEach(later -> conversation.addTools(new ToolAddition(
                     conversation.earlierSize() + later.afterMessage(), later.tools())));
         }
+        run.chosenTools().add(history.chosenTools());
+        toolsChosen = !changed && history.toolsChosen();
         if (!changed) {
             runCompactor.resume(history);
             ModelInfo next = agent.model().info();
@@ -714,6 +756,7 @@ public final class AgentRun<T> {
         ChatResponse response = answer.response();
         run.journal().append(
                 new JournalEvent.ModelCallFinished(call.callId(), response, answer.cost()));
+        toolsChosen = false;
         if (response.stopReason() != StopReason.COMPLETE
                 && response.stopReason() != StopReason.TOOL_CALLS) {
             // The run fails below, so nothing streamed for this call is final.
@@ -739,6 +782,12 @@ public final class AgentRun<T> {
             startSegment(JournalEvent.SegmentReason.AGENT_CHANGED,
                     SegmentContent.all(conversation), causes, 1);
             agentChanged = false;
+        }
+        JournalEvent.ToolsSelected chosen = chooseTools(tools, conversation.messages());
+        if (chosen != null) {
+            // At once, so that the choice isn't made again. A message that waits to be saved goes
+            // on waiting, because it can still be shortened.
+            run.journal().append(chosen);
         }
         offerTools(tools, causes);
         boolean unsent = unsaved != null || newSegment != null;
@@ -774,8 +823,62 @@ public final class AgentRun<T> {
     }
 
     /**
+     * Asks the agent's selector for more tools, unless it was already asked for the next model
+     * call. Whoever calls it must save the choice before anything is sent.
+     *
+     * @return the choice, which can be to add nothing, or null if there was none to make
+     * @throws AgentException if the selector fails or chooses a tool that doesn't exist
+     */
+    private JournalEvent.ToolsSelected chooseTools(Toolbox tools, List<Message> messages)
+            throws InterruptedException {
+        ToolSelector selector = agent.toolSelector();
+        List<ToolSpec> available = tools.available();
+        // With a search the model chooses.
+        if (selector == null || selector instanceof ToolSearch || toolsChosen
+                || available.isEmpty()) {
+            return null;
+        }
+        run.control().checkStopped();
+        Collection<String> answer;
+        try {
+            answer = Interruptible.run(run.cancellation(), () -> selector.select(
+                    new ToolSelection(run, messages, tools.offered(), available)));
+        } catch (InterruptedException e) {
+            run.control().checkStopped();
+            throw e;
+        } catch (Exception e) {
+            run.control().checkStopped();
+            throw new AgentException(
+                    run.runId(), "The tool selector failed: " + e.getMessage(), e);
+        }
+        run.control().checkStopped();
+        Set<String> names = checkChoice(answer, tools);
+        List<String> chosen = available.stream().map(ToolSpec::name)
+                .filter(names::contains).toList();
+        run.chosenTools().add(chosen);
+        toolsChosen = true;
+        return new JournalEvent.ToolsSelected(null, chosen);
+    }
+
+    private Set<String> checkChoice(Collection<String> answer, Toolbox tools) {
+        if (answer == null) {
+            throw new AgentException(run.runId(), "The tool selector returned null", null);
+        }
+        Set<String> known = new HashSet<>();
+        tools.offered().forEach(tool -> known.add(tool.name()));
+        tools.selectable().forEach(tool -> known.add(tool.name()));
+        for (String name : answer) {
+            if (!known.contains(name)) {
+                throw new AgentException(run.runId(), "The tool selector chose " + name
+                        + ", which is not one of the tools it can choose", null);
+            }
+        }
+        return new HashSet<>(answer);
+    }
+
+    /**
      * Gives the model the tools that became available since its last call: those of skills that
-     * it loaded, and whatever else was given to {@link Toolbox#offer}. This is the only place
+     * it loaded, those that were chosen, and whatever else was given to {@link Toolbox#offer}. This is the only place
      * that adds tools during a run. It adds each tool once, however often it is offered.
      *
      * <p>If every model that may get the request accepts added tools, they go after the latest
@@ -788,6 +891,7 @@ public final class AgentRun<T> {
      */
     private void offerTools(Toolbox tools, List<String> causes) {
         tools.offerToolsOf(run.skills().names());
+        tools.offerChosen(run.chosenTools().names());
         Set<String> sent = conversation.addedToolNames();
         List<ToolSpec> missing = tools.added().stream()
                 .filter(tool -> !sent.contains(tool.name())).toList();

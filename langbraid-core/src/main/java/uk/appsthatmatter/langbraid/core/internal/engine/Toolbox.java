@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.internal.schema.SchemaValidator;
@@ -21,6 +22,7 @@ import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 /**
  * The tools available to one run. Those of the agent's definition stay the same until it ends.
  * Others, such as those of a skill, can be added to them while it runs, and are never removed.
+ * If the agent has a tool selector, that includes its own tools and those of its providers.
  */
 final class Toolbox {
 
@@ -31,17 +33,32 @@ final class Toolbox {
     private final Map<String, Tool> addable = new LinkedHashMap<>();
     /** The skill that an addable tool belongs to, by the tool's name. */
     private final Map<String, String> skillOf = new LinkedHashMap<>();
+    /** The addable tools that the selector can choose, or null if there is no selector. */
+    private final List<ToolSpec> selectable;
     /** What was added, in order. */
     private final List<ToolSpec> added = new ArrayList<>();
 
     /** @throws IllegalArgumentException if two tools have the same name */
     Toolbox(AgentDefinition<?> agent, RunContext run) {
-        agent.tools().forEach(this::add);
+        List<Tool> own = new ArrayList<>(agent.tools());
         for (ToolProvider provider : agent.toolProviders()) {
-            provider.tools(run).forEach(this::add);
+            own.addAll(provider.tools(run));
+        }
+        checkReserved(own);
+        selectable = agent.toolSelector() == null ? null : new ArrayList<>();
+        for (Tool tool : own) {
+            String name = tool.spec().name();
+            if (selectable == null || isBuiltIn(tool) || agent.alwaysOffered().contains(name)) {
+                tools.put(name, tool);
+                specs.add(tool.spec());
+            } else {
+                addable.put(name, tool);
+                selectable.add(tool.spec());
+            }
         }
         agent.output().tool(agent.prompts()).ifPresent(specs::add);
         List<ToolSpec> all = new ArrayList<>(specs);
+        all.addAll(selectable());
         for (Skill skill : agent.skillList()) {
             for (Tool tool : skill.tools()) {
                 addable.put(tool.spec().name(), tool);
@@ -59,23 +76,41 @@ final class Toolbox {
                         "Approval is required for " + required + ", but there is no such tool");
             }
         }
+        for (String name : agent.alwaysOffered()) {
+            if (!tools.containsKey(name)) {
+                throw ToolNames.cannotAlwaysOffer(name);
+            }
+        }
     }
 
-    private void add(Tool tool) {
-        Tool same = tools.get(tool.spec().name());
-        if (same != null && (same instanceof ReadResultTool || tool instanceof ReadResultTool)) {
-            throw ToolNames.readResultTaken();
+    /** LangBraid's own tools are always offered. */
+    private static boolean isBuiltIn(Tool tool) {
+        return tool instanceof ReadResultTool || tool instanceof LoadSkillTool
+                || tool instanceof SearchToolsTool;
+    }
+
+    private static void checkReserved(List<Tool> own) {
+        Map<String, Tool> seen = new LinkedHashMap<>();
+        for (Tool tool : own) {
+            Tool same = seen.put(tool.spec().name(), tool);
+            if (same == null) {
+                continue;
+            }
+            if (same instanceof ReadResultTool || tool instanceof ReadResultTool) {
+                throw ToolNames.readResultTaken();
+            }
+            if (same instanceof LoadSkillTool || tool instanceof LoadSkillTool) {
+                throw ToolNames.loadSkillTaken();
+            }
+            if (same instanceof SearchToolsTool || tool instanceof SearchToolsTool) {
+                throw ToolNames.searchToolsTaken();
+            }
         }
-        if (same != null && (same instanceof LoadSkillTool || tool instanceof LoadSkillTool)) {
-            throw ToolNames.loadSkillTaken();
-        }
-        tools.put(tool.spec().name(), tool);
-        specs.add(tool.spec());
     }
 
     /**
      * What the agent's definition tells the model, including the tool that collects typed output
-     * if there is one, and without what was added.
+     * if there is one, and without what was added. With a selector, its tools are not among them.
      */
     List<ToolSpec> specs() {
         return specs;
@@ -92,6 +127,33 @@ final class Toolbox {
                 added.add(tool.spec());
             }
         }
+    }
+
+    /** Every tool that the selector can choose, also if it did, or none without a selector. */
+    List<ToolSpec> selectable() {
+        return selectable == null ? List.of() : List.copyOf(selectable);
+    }
+
+    boolean hasSelector() {
+        return selectable != null;
+    }
+
+    /** The tools that the selector can still choose. */
+    List<ToolSpec> available() {
+        return selectable().stream().filter(tool -> !tools.containsKey(tool.name())).toList();
+    }
+
+    /** Everything that the model has. */
+    List<ToolSpec> offered() {
+        return Stream.concat(specs.stream(), added.stream()).toList();
+    }
+
+    /**
+     * Makes the tools callable that were chosen, in the order in which the agent has them, so
+     * that it doesn't matter which of several searches ended first.
+     */
+    void offerChosen(Collection<String> names) {
+        offer(selectable().stream().map(ToolSpec::name).filter(names::contains).toList());
     }
 
     /** Makes the tools of these skills callable. */

@@ -57,6 +57,12 @@ public final class RunTimeline {
                 detail("skill", text(skill, "name") + ", loaded in an earlier turn");
             }
         }
+        for (JsonNode selection : run.path("toolSelections")) {
+            if (!selection.has("foundBy")) {
+                detail("chosen", "at +" + seconds(start, text(selection, "at")) + " tools "
+                        + names(selection));
+            }
+        }
         for (JsonNode segment : run.path("segments")) {
             detail("segment", "at +" + seconds(start, text(segment, "startedAt")) + " because of "
                     + text(segment, "reason").replace('_', ' ')
@@ -223,6 +229,11 @@ public final class RunTimeline {
                         + text(skill, "contentHash"));
             }
         }
+        for (JsonNode selection : record.path("run").path("toolSelections")) {
+            if (text(selection, "foundBy").equals(text(call, "id"))) {
+                detail("found", "tools " + names(selection));
+            }
+        }
         if (call.has("resultContent")) {
             JsonNode content = call.path("resultContent");
             detail("saved", text(content, "size") + " bytes as " + text(content, "id"));
@@ -230,6 +241,11 @@ public final class RunTimeline {
         for (JsonNode source : call.path("sources")) {
             detail("source", text(source, "title") + " " + text(source, "uri"));
         }
+    }
+
+    private static String names(JsonNode selection) {
+        return String.join(", ", selection.path("tools").valueStream()
+                .map(JsonNode::asText).toList());
     }
 
     /** Says why a call waits, or waited, for a person. */

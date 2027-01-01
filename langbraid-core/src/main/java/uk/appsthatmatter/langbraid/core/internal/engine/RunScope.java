@@ -38,6 +38,7 @@ final class RunScope implements RunContext {
     private boolean allowChangedAgent;
     private SavedResults results;
     private LoadedSkills skills = new LoadedSkills(null);
+    private final ChosenTools chosenTools = new ChosenTools();
 
     private RunScope(
             RunId id,
@@ -187,6 +188,11 @@ final class RunScope implements RunContext {
 
     void keepSkills(LoadedSkills value) {
         skills = value;
+    }
+
+    /** The tools that an agent's run chose. A graph's run has none. */
+    ChosenTools chosenTools() {
+        return chosenTools;
     }
 
     /** What opens a segment: its first event, then its trace if it has one. More can be added. */

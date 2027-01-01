@@ -47,6 +47,7 @@ import uk.appsthatmatter.langbraid.core.skill.Skill;
 import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 
 /**
@@ -144,6 +145,24 @@ class RunRecordCasesTest {
             write(additions ? "loaded-skill" : "loaded-skill-in-a-new-segment",
                     agent.runRecord(result.run()));
         }
+    }
+
+    @Test
+    void chosenTools() {
+        ScriptedReply lookup = toolCalls(toolCall("2", "lookup", "{\"id\":\"7\"}"));
+        Tool lookupTool = Tools.of("lookup", "Look up an order", Order.class,
+                ToolEffect.READ_ONLY, (order, context) -> "Order " + order.id() + " is packed");
+        Agent<String> searching = Agent.builder("orders").store(store)
+                .model(ScriptedModel.byTurn(
+                        toolCalls(toolCall("1", "search_tools", "{\"query\":\"look up order\"}")),
+                        lookup, text("Order 7 is packed.")))
+                .tools(lookupTool, send()).toolSelector(ToolSelector.search(1)).build();
+        write("found-tools", searching.runRecord(searching.run("Where is order 7?").run()));
+        Agent<String> choosing = Agent.builder("orders").store(store)
+                .model(ScriptedModel.byTurn(lookup, text("Order 7 is packed.")))
+                .tools(lookupTool, send()).toolSelector(selection ->
+                        selection.messages().size() == 1 ? List.of("lookup") : List.of()).build();
+        write("chosen-tools", choosing.runRecord(choosing.run("Where is order 7?").run()));
     }
 
     @Test

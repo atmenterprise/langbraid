@@ -97,6 +97,7 @@ final class RunRecordWriter {
             case JournalEvent.ToolFinished e -> finishTool(at, e);
             case JournalEvent.SkillLoaded e -> addSkill(e.skill(), e.callId());
             case JournalEvent.ToolsAdded e -> addTools(e);
+            case JournalEvent.ToolsSelected e -> selectTools(at, e);
             case JournalEvent.RunFinished e -> finishRun(at, e);
             case JournalEvent.DecisionRequested e -> operation(e.callId())
                     .put(STATUS, AWAITING_DECISION)
@@ -209,6 +210,21 @@ final class RunRecordWriter {
     private void addTools(JournalEvent.ToolsAdded e) {
         resultTools.offered(e.tools());
         laterTools.add(new ToolAddition(firstMessage + e.afterMessage(), e.tools()));
+    }
+
+    private void selectTools(Instant at, JournalEvent.ToolsSelected e) {
+        if (e.tools().isEmpty()) {
+            return;
+        }
+        if (!run.has("toolSelections")) {
+            run.putArray("toolSelections");
+        }
+        ObjectNode selection = ((ArrayNode) run.get("toolSelections")).addObject()
+                .put("at", at.toString());
+        if (e.callId() != null) {
+            selection.put("foundBy", e.callId());
+        }
+        selection.set("tools", Json.toNode(e.tools()));
     }
 
     private void startGraph(Instant at, JournalEvent.GraphStarted e) {

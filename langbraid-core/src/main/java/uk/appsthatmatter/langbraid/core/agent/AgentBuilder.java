@@ -22,6 +22,7 @@ import uk.appsthatmatter.langbraid.core.internal.engine.AgentDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.LoadSkillTool;
 import uk.appsthatmatter.langbraid.core.internal.engine.OutputFormat;
 import uk.appsthatmatter.langbraid.core.internal.engine.ReadResultTool;
+import uk.appsthatmatter.langbraid.core.internal.engine.SearchToolsTool;
 import uk.appsthatmatter.langbraid.core.internal.engine.ToolGuards;
 import uk.appsthatmatter.langbraid.core.internal.engine.ToolNames;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
@@ -39,6 +40,8 @@ import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
+import uk.appsthatmatter.langbraid.core.tool.ToolSearch;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /**
@@ -74,6 +77,8 @@ public final class AgentBuilder<T> {
     private ContentStore contentStore;
     private Compactor compactor;
     private Skills skills;
+    private ToolSelector toolSelector;
+    private Set<String> alwaysOffered = Set.of();
 
     AgentBuilder(String name) {
         this.name = Objects.requireNonNull(name, "name");
@@ -290,6 +295,40 @@ public final class AgentBuilder<T> {
     }
 
     /**
+     * Offers the model only some of the agent's tools at first, for agents with many of them. It
+     * replaces any selector set before. Without one the model is offered every tool.
+     *
+     * <pre>{@code
+     * builder.tools(mcp.tools("tickets"))
+     *         .toolSelector(ToolSelector.search(), "get_ticket")
+     * }</pre>
+     *
+     * <p><b>What is offered.</b> The tools named here, and LangBraid's own, such as
+     * {@value Skills#LOAD_SKILL} and the one that submits the answer, are offered from the start.
+     * All others, including those of a {@link #toolProvider}, are offered once they are chosen,
+     * and the model can't call them before. A skill's tools still come with the skill. Tools that
+     * are chosen at the start of a run are there from its first model call. Later ones are added
+     * in the same way as the tools of {@link #skills}.
+     *
+     * <p><b>How long.</b> A tool that was offered stays offered, in the same run, after a summary
+     * and in later turns of the conversation, because the messages can mention it.
+     *
+     * <p><b>Rules.</b> {@link #requireApproval} and {@link #toolPolicy} work as for other tools,
+     * whether or not a tool is offered yet.
+     *
+     * <p><b>Changes.</b> Every tool is part of the agent's definition, also those that were never
+     * offered, and so is which ones are always offered. After any change to them a run only
+     * resumes if a changed agent is allowed. How a selector chooses is not part of it.
+     *
+     * @param alwaysOffered the names of tools to offer from the start, which can't be a skill's
+     */
+    public AgentBuilder<T> toolSelector(ToolSelector value, String... alwaysOffered) {
+        toolSelector = Objects.requireNonNull(value, "toolSelector");
+        this.alwaysOffered = new LinkedHashSet<>(List.of(alwaysOffered));
+        return this;
+    }
+
+    /**
      * Checks the configuration and creates the agent.
      *
      * @throws IllegalStateException if there is no model, it can't do what the agent needs, or
@@ -306,7 +345,14 @@ public final class AgentBuilder<T> {
         OutputFormat<T> output = outputFormat();
         // Having none to choose from is the same as not setting any.
         Skills usedSkills = skills == null || skills.all().isEmpty() ? null : skills;
+        ToolSelector usedSelector =
+                tools.isEmpty() && toolProviders.isEmpty() && usedSkills == null
+                        ? null : toolSelector;
+        boolean searches = usedSelector instanceof ToolSearch;
         List<Tool> ownTools = withBuiltInTools(usedSkills);
+        if (usedSelector instanceof ToolSearch search) {
+            ownTools = withSearch(ownTools, search, usedSkills);
+        }
         List<Tool> allTools = new ArrayList<>(ownTools);
         if (usedSkills != null) {
             checkSkillTools(usedSkills, ownTools, output);
@@ -318,7 +364,7 @@ public final class AgentBuilder<T> {
                 allTools.stream().collect(Collectors.toMap(tool -> tool.spec().name(), tool -> tool)),
                 toolProviders.isEmpty());
         checkPrices();
-        String catalogue = usedSkills == null ? "" : catalogue(usedSkills);
+        String catalogue = usedSkills == null ? "" : catalogue(usedSkills, searches);
         AgentDefinition<T> definition = new AgentDefinition<>(
                 name,
                 model,
@@ -344,7 +390,9 @@ public final class AgentBuilder<T> {
                 contentStore,
                 compactor,
                 usedSkills,
-                catalogue);
+                catalogue,
+                usedSelector,
+                alwaysOffered);
         if (compactor != null && !definition.hasContextBudget()) {
             throw new IllegalStateException("Agent " + name + " has a compactor but no context"
                     + " budget, so it would never be used. Set the model's context window or a"
@@ -361,11 +409,15 @@ public final class AgentBuilder<T> {
                 : OutputFormat.of(outputType, model.info());
     }
 
-    private String catalogue(Skills usedSkills) {
+    private String catalogue(Skills usedSkills, boolean searches) {
+        String separator = instructions.isEmpty() ? "" : "\n\n";
+        if (searches) {
+            return separator + prompts.skillNames(
+                    usedSkills.all().stream().map(Skill::name).toList());
+        }
         Map<String, String> descriptions = new LinkedHashMap<>();
         usedSkills.all().forEach(skill -> descriptions.put(skill.name(), skill.description()));
-        return (instructions.isEmpty() ? "" : "\n\n")
-                + prompts.skillCatalogue(Collections.unmodifiableMap(descriptions));
+        return separator + prompts.skillCatalogue(Collections.unmodifiableMap(descriptions));
     }
 
     /**
@@ -385,6 +437,22 @@ public final class AgentBuilder<T> {
         }
         List<Tool> all = new ArrayList<>(own);
         all.add(LoadSkillTool.of(usedSkills, prompts));
+        return all;
+    }
+
+    private List<Tool> withSearch(List<Tool> own, ToolSearch search, Skills usedSkills) {
+        if (tools.stream().anyMatch(
+                tool -> tool.spec().name().equals(ToolSelector.SEARCH_TOOLS))) {
+            throw ToolNames.searchToolsTaken();
+        }
+        ToolPolicy policy = toolPolicies.get(ToolSelector.SEARCH_TOOLS);
+        if (policy != null && policy.cache() != null) {
+            // A cached answer would name tools without offering them.
+            throw new IllegalArgumentException(
+                    "The results of " + ToolSelector.SEARCH_TOOLS + " can't be cached");
+        }
+        List<Tool> all = new ArrayList<>(own);
+        all.add(SearchToolsTool.of(search, usedSkills, prompts));
         return all;
     }
 
@@ -447,6 +515,13 @@ public final class AgentBuilder<T> {
                 if (!names.contains(required)) {
                     throw new IllegalArgumentException(
                             "Approval is required for " + required + ", but there is no such tool");
+                }
+            }
+        }
+        if (toolProviders.isEmpty()) {
+            for (String name : alwaysOffered) {
+                if (tools.stream().noneMatch(tool -> tool.spec().name().equals(name))) {
+                    throw ToolNames.cannotAlwaysOffer(name);
                 }
             }
         }
