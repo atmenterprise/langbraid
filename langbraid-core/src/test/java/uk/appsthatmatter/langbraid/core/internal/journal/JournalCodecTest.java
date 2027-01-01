@@ -64,7 +64,7 @@ class JournalCodecTest {
                         List.of(input, answer, results), 0, 0, 7, List.of("r/0"), 8, 5, usage,
                         new JournalEvent.RunCost("USD", new BigDecimal("0.5")),
                         List.of(new JournalEvent.SavedResult("q", "search", CONTENT)),
-                        List.of(new TraceRef("trace", "span"))),
+                        List.of(new TraceRef("trace", "span")), 1.5),
                 new JournalEvent.ContextAssembled("r/1", 30, true, 40L,
                         List.of(new JournalEvent.ContextSection("instructions", 30)),
                         List.of(new JournalEvent.ShortenedResult(
@@ -168,9 +168,9 @@ class JournalCodecTest {
     @Test
     void readsBackACallThatSummarises() {
         JournalEvent call = new JournalEvent.ModelCallStarted("r/1", List.of(), "test", "m", 0,
-                null, new JournalEvent.Summarising(new ChatRequest("Summarise",
+                null, List.of("search"), new JournalEvent.Summarising(new ChatRequest("Summarise",
                         List.of(Message.user("{}")), List.of(), null, 9), List.of("search"), 3,
-                        800, 50, 1.25));
+                        800, 50, 1.25, 1000));
         assertEquals(call, JournalCodec.decode(JournalCodec.encode(0, Instant.EPOCH, call)));
     }
 

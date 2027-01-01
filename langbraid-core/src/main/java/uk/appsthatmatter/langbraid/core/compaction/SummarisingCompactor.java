@@ -37,7 +37,10 @@ final class SummarisingCompactor implements Compactor {
         for (Message message : compaction.messages()) {
             write(lines, message, lineLength);
         }
-        String summary = compaction.previousSummary();
+        // It can be from a model with a larger window.
+        String summary = compaction.previousSummary() == null
+                ? null
+                : shortened(compaction, compaction.previousSummary());
         int next = 0;
         while (next < lines.size()) {
             StringBuilder record = new StringBuilder(context(compaction, summary, lineLength));

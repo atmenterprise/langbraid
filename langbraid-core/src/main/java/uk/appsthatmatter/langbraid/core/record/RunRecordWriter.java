@@ -60,6 +60,8 @@ final class RunRecordWriter {
     private final Map<String, JournalEvent.ModelFallback> fallingBack = new HashMap<>();
     /** What each call that summarises the conversation sends, by call ID. */
     private final Map<String, JournalEvent.Summarising> summarising = new HashMap<>();
+    /** The tools whose content the summary that a call sends can repeat, by call ID. */
+    private final Map<String, Set<String>> summaryTools = new HashMap<>();
     /** The answers of those calls, by call ID. */
     private final Map<String, Message> summaries = new LinkedHashMap<>();
     /** The position of the first message that is still sent. */
@@ -249,6 +251,9 @@ final class RunRecordWriter {
                         ? firstMessage + e.messageCount()
                         : e.messageCount())
                 .put("maxOutputTokens", maxOutputTokens);
+        if (e.summaryTools() != null) {
+            summaryTools.put(e.callId(), Set.copyOf(e.summaryTools()));
+        }
         if (e.summarising() != null) {
             summarising.put(e.callId(), e.summarising());
             call.put("purpose", "summary");
@@ -312,7 +317,8 @@ final class RunRecordWriter {
             attempt.set("changedRequest", conversations.writeDerived(
                     changed == null ? summary.request() : changed, Set.copyOf(summary.tools())));
         } else if (changed != null) {
-            attempt.set("changedRequest", conversations.write(changed));
+            attempt.set("changedRequest", conversations.write(
+                    changed, summaryTools.get(e.callId())));
         } else if (changedTo != null) {
             // The run resumed with a changed agent, so the record's instructions weren't sent.
             JsonNode request = operation(e.callId()).path("request");

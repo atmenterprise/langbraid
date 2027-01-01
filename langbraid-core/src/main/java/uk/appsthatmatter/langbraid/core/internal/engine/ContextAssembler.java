@@ -59,6 +59,8 @@ final class ContextAssembler {
     private final RunScope run;
     private final ContextBudget budget;
     private Reported reported;
+    /** Tokens for each estimated token, as long as no call of this segment was answered. */
+    private double segmentRate = 1;
     private JournalEvent.ContextAssembled decided;
 
     ContextAssembler(AgentDefinition<?> agent, RunScope run, ContextBudget budget) {
@@ -136,6 +138,21 @@ final class ContextAssembler {
     /** Remembers how many tokens the latest call really had, to correct the next estimates. */
     void answered(Reported value) {
         reported = value;
+    }
+
+    /**
+     * Forgets what was reported or decided about the messages sent so far.
+     *
+     * @param rate tokens for each estimated token, as far as known
+     */
+    void startSegment(double rate) {
+        reported = null;
+        decided = null;
+        segmentRate = rate;
+    }
+
+    double segmentRate() {
+        return segmentRate;
     }
 
     /**
@@ -234,7 +251,7 @@ final class ContextAssembler {
 
     private Scale scale(ChatRequest request, int earlier) {
         if (reported == null) {
-            return new Scale(0, 0, 1, 1);
+            return new Scale(0, 0, segmentRate, segmentRate);
         }
         long size = size(with(request, request.messages().subList(
                 0, Math.max(0, earlier + reported.messageCount()))));

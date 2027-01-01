@@ -75,6 +75,23 @@ class OllamaModelTest {
         }
     }
 
+    /** After a summary a conversation is shorter, but still has calls that were named before. */
+    @Test
+    void namesNoToolCallLikeAnEarlierOne() throws Exception {
+        String call = "{\"message\":{\"role\":\"assistant\",\"content\":\"\","
+                + "\"tool_calls\":[{\"function\":{\"name\":\"a\",\"arguments\":{}}}]},"
+                + "\"done\":false}\n";
+        try (HttpCassette server = HttpCassette.always(200, NDJSON, call + DONE)) {
+            ChatResponse response = model(server).chat(new ChatRequest("", List.of(Message.user("Hi"),
+                    new Message(Message.Role.ASSISTANT,
+                            List.of(new Part.ToolCall("call_3_0", "a", "{}", null))),
+                    new Message(Message.Role.TOOL,
+                            List.of(new Part.ToolResult("call_3_0", "a", "ok", false)))),
+                    List.of(), null, 100), delta -> { });
+            assertEquals("call_4_0", response.message().toolCalls().getFirst().id());
+        }
+    }
+
     @Test
     void namesToolCallsTheSameWayEveryTime() throws Exception {
         String calls = "{\"message\":{\"role\":\"assistant\",\"content\":\"\","

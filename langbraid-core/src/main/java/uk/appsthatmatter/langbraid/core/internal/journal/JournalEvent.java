@@ -56,6 +56,8 @@ public sealed interface JournalEvent {
      * @param messageCount how many of the run's own messages were sent
      * @param earlierMessageCount how many messages of earlier turns were sent before them, or
      *     null if there were none. Not stored when null.
+     * @param summaryTools the tools whose arguments and results can be repeated by the summary
+     *     that the first message sent starts with. Not stored when null, if there is no summary.
      * @param summarising set if the call summarises the conversation instead of continuing it.
      *     Its response then doesn't join the conversation. Not stored when null.
      */
@@ -66,13 +68,14 @@ public sealed interface JournalEvent {
             String model,
             int messageCount,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer earlierMessageCount,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> summaryTools,
             @JsonInclude(JsonInclude.Include.NON_NULL) Summarising summarising)
             implements JournalEvent {
 
-        /** A call that continues the conversation. */
+        /** A call that continues a conversation without a summary. */
         public ModelCallStarted(String callId, List<String> causedBy, String provider,
                 String model, int messageCount, Integer earlierMessageCount) {
-            this(callId, causedBy, provider, model, messageCount, earlierMessageCount, null);
+            this(callId, causedBy, provider, model, messageCount, earlierMessageCount, null, null);
         }
     }
 
@@ -86,9 +89,10 @@ public sealed interface JournalEvent {
      * @param maxInputTokens the most that one summarising call may send
      * @param maxSummaryTokens the longest summary
      * @param rate tokens for each token that is estimated from the length of a text
+     * @param budget the context budget that the plan was made for
      */
     record Summarising(ChatRequest request, List<String> tools, int keptFrom,
-            long maxInputTokens, long maxSummaryTokens, double rate) {}
+            long maxInputTokens, long maxSummaryTokens, double rate, long budget) {}
 
     /** Why a new segment of the conversation started. New reasons may be added. */
     enum SegmentReason {
@@ -121,6 +125,7 @@ public sealed interface JournalEvent {
      *     applies to {@code usage} and {@code cost}.
      * @param savedResults the large results that the model can still know of, and so may read
      * @param traces those of the run's segments so far
+     * @param rate tokens for each estimated token, as measured before
      */
     record SegmentStarted(
             SegmentReason reason,
@@ -137,7 +142,8 @@ public sealed interface JournalEvent {
             Usage usage,
             RunCost cost,
             List<SavedResult> savedResults,
-            List<TraceRef> traces)
+            List<TraceRef> traces,
+            double rate)
             implements JournalEvent {}
 
     /** The parts of {@link RunStarted} that matter for as long as the run exists. */

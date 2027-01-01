@@ -28,8 +28,8 @@ import uk.appsthatmatter.langbraid.core.run.RunContext;
  */
 final class RunCompactor {
 
-    /** What is summarised must be worth a model call, as a part of what the history may take. */
-    private static final int WORTHWHILE_PART = 4;
+    /** A model call must save at least this part of what the history may take. */
+    private static final int WORTHWHILE_PART = 8;
     /** The summary and the latest steps each get one such part, so half of it is free after. */
     private static final int KEPT_PART = 4;
     /** With less room than this a summary can't say anything. */
@@ -55,14 +55,15 @@ final class RunCompactor {
      * @param keptFrom the position of the first message to keep, apart from the latest input
      * @param rate tokens for each estimated token
      */
-    record Plan(int keptFrom, long maxInputTokens, long maxSummaryTokens, double rate) {}
+    record Plan(int keptFrom, long maxInputTokens, long maxSummaryTokens, double rate,
+            long budget) {}
 
     /** @param calls the model calls that wrote it */
     record Result(SegmentContent content, List<String> calls) {}
 
     /** Continues what an earlier process started, if it did. */
     void resume(RunHistory history) {
-        saved = history.summarising();
+        saved = history.summarising(agent.model().info(), ContextBudget.of(agent).tokens());
         answers.addAll(history.summarised());
     }
 
@@ -79,7 +80,7 @@ final class RunCompactor {
     Plan plan(Conversation conversation, ContextAssembler.Assembly full, boolean mustFit) {
         if (saved != null) {
             return new Plan(saved.keptFrom(), saved.maxInputTokens(), saved.maxSummaryTokens(),
-                    saved.rate());
+                    saved.rate(), saved.budget());
         }
         long budget = full.event().budget();
         long left = budget - full.tokensWithoutHistory();
@@ -109,12 +110,20 @@ final class RunCompactor {
         if (keptFrom < 0) {
             return null;
         }
-        long summarised = tokens(
-                ContextAssembler.size(replaced(conversation, keptFrom)), rate);
-        if (!mustFit && summarised < left / WORTHWHILE_PART) {
+        List<Message> replaced = new ArrayList<>(replaced(conversation, keptFrom));
+        if (conversation.summary() != null) {
+            replaced.add(introduced(conversation.summary().text()));
+        }
+        long saving = tokens(ContextAssembler.size(replaced), rate)
+                - tokens(ContextAssembler.size(List.of(introduced(""))), rate) - share;
+        if (!mustFit && saving < left / WORTHWHILE_PART) {
             return null;
         }
-        return new Plan(keptFrom, (long) (budget * SAFE), share, rate);
+        return new Plan(keptFrom, (long) (budget * SAFE), share, rate, budget);
+    }
+
+    private Message introduced(String summary) {
+        return Message.user(agent.prompts().conversationSummary(summary));
     }
 
     /**
@@ -154,7 +163,7 @@ final class RunCompactor {
     Result compact(Conversation conversation, Plan plan, List<String> causes)
             throws ModelException, InterruptedException {
         Asking asking = new Asking(conversation, plan, causes);
-        String text = agent.compactor().summarise(asking);
+        String text = summarise(asking);
         saved = null;
         answers.clear();
         if (text == null || text.isBlank()) {
@@ -167,6 +176,24 @@ final class RunCompactor {
         return new Result(SegmentContent.summarised(conversation, plan.keptFrom(),
                 new JournalEvent.Summary(summary, asking.tools), agent.prompts()),
                 List.copyOf(asking.calls));
+    }
+
+    /** An application's own compactor can wait for anything, and must stop with the run. */
+    private String summarise(Compaction compaction) throws ModelException, InterruptedException {
+        InterruptedException[] interrupted = new InterruptedException[1];
+        String text = Interruptible.run(run.cancellation(), () -> {
+            try {
+                return agent.compactor().summarise(compaction);
+            } catch (InterruptedException e) {
+                interrupted[0] = e;
+                return null;
+            }
+        });
+        run.control().checkStopped();
+        if (interrupted[0] != null) {
+            throw interrupted[0];
+        }
+        return text;
     }
 
     private static long tokens(long size, double rate) {
@@ -283,10 +310,10 @@ final class RunCompactor {
             run.journal().append(List.of(
                     new JournalEvent.ModelCallStarted(call.callId(),
                             calls.isEmpty() ? causes : List.of(calls.getLast()),
-                            model.provider(), model.model(), 0, null,
+                            model.provider(), model.model(), 0, null, null,
                             new JournalEvent.Summarising(request, tools, plan.keptFrom(),
                                     plan.maxInputTokens(), plan.maxSummaryTokens(),
-                                    plan.rate())),
+                                    plan.rate(), plan.budget())),
                     new JournalEvent.ContextAssembled(call.callId(), tokens, false,
                             ContextBudget.of(agent).tokens(), List.of(
                                     new JournalEvent.ContextSection(

@@ -22,6 +22,13 @@ import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 record SegmentContent(List<Message> earlier, List<Message> own, int input,
         JournalEvent.Summary summary) {
 
+    /** Everything to send, oldest first. */
+    List<Message> messages() {
+        List<Message> all = new ArrayList<>(earlier);
+        all.addAll(own);
+        return all;
+    }
+
     /** Everything that was sent so far, without a summary. */
     static SegmentContent all(Conversation conversation) {
         List<Message> messages = conversation.messages();
@@ -30,8 +37,7 @@ record SegmentContent(List<Message> earlier, List<Message> own, int input,
         List<Message> own = new ArrayList<>();
         addNeutral(own, messages.subList(
                 conversation.earlierSize(), conversation.inputPosition()));
-        int input = own.size();
-        addNeutral(own, messages.subList(conversation.inputPosition(), messages.size()));
+        int input = addFromInput(own, conversation);
         return new SegmentContent(earlier, own, input, conversation.summary());
     }
 
@@ -58,9 +64,18 @@ record SegmentContent(List<Message> earlier, List<Message> own, int input,
             return new SegmentContent(List.of(), own, 0, summary);
         }
         addNeutral(own, messages.subList(keptFrom + 1, input));
-        int position = own.size();
-        addNeutral(own, messages.subList(input, messages.size()));
+        int position = addFromInput(own, conversation);
         return new SegmentContent(List.of(), own, position, summary);
+    }
+
+    /** Adds the latest input and all after it, and returns where the input is. */
+    private static int addFromInput(List<Message> own, Conversation conversation) {
+        List<Message> messages = conversation.messages();
+        int input = conversation.inputPosition();
+        addNeutral(own, messages.subList(input, input + 1));
+        int position = own.size() - 1;
+        addNeutral(own, messages.subList(input + 1, messages.size()));
+        return position;
     }
 
     /** The parts of the message at a position, without the summary that the first starts with. */
@@ -71,10 +86,22 @@ record SegmentContent(List<Message> earlier, List<Message> own, int input,
                 : message.parts();
     }
 
+    /**
+     * Adds messages without reasoning. One that says nothing then is left out, and the user
+     * messages around it become one, because some models refuse two in a row.
+     */
     private static void addNeutral(List<Message> to, List<Message> messages) {
         for (Message message : messages) {
             Message neutral = NeutralMessages.withoutReasoning(message);
-            if (!NeutralMessages.saysNothing(neutral)) {
+            if (NeutralMessages.saysNothing(neutral)) {
+                continue;
+            }
+            if (neutral.role() == Message.Role.USER && !to.isEmpty()
+                    && to.getLast().role() == Message.Role.USER) {
+                List<Part> parts = new ArrayList<>(to.removeLast().parts());
+                parts.addAll(neutral.parts());
+                to.add(new Message(Message.Role.USER, parts));
+            } else {
                 to.add(neutral);
             }
         }

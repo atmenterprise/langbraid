@@ -562,6 +562,7 @@ public final class AgentRun<T> {
             List<Message> earlier = segment.messages().subList(0, segment.earlier());
             conversation.startSegment(new SegmentContent(earlier, history.messages(),
                     segment.input(), segment.summary()), segment.firstMessage());
+            context.startSegment(segment.rate());
         }
         agentChanged = changed || history.changed();
         if (!changed) {
@@ -626,8 +627,10 @@ public final class AgentRun<T> {
         ModelOutput stream = new ModelOutput(run.events(), call.callId(), agent.holdText());
         ModelInfo model = agent.model().info();
         JournalEvent started = new JournalEvent.ModelCallStarted(
-                call.callId(), newSegment == null ? causes : newSegment.causes(), model.provider(), model.model(), conversation.size(),
-                conversation.earlierSize() == 0 ? null : conversation.earlierSize());
+                call.callId(), newSegment == null ? causes : newSegment.causes(),
+                model.provider(), model.model(), conversation.size(),
+                conversation.earlierSize() == 0 ? null : conversation.earlierSize(),
+                conversation.summary() == null ? null : conversation.summary().tools(), null);
         List<JournalEvent> events = new ArrayList<>();
         if (newSegment != null) {
             events.add(segmentStarted());
@@ -667,7 +670,7 @@ public final class AgentRun<T> {
             throws ModelException, InterruptedException {
         if (agentChanged) {
             startSegment(JournalEvent.SegmentReason.AGENT_CHANGED,
-                    SegmentContent.all(conversation), causes);
+                    SegmentContent.all(conversation), causes, 1);
             agentChanged = false;
         }
         boolean unsent = unsaved != null || newSegment != null;
@@ -745,14 +748,17 @@ public final class AgentRun<T> {
         }
         List<String> before = newSegment == null ? causes : newSegment.causes();
         RunCompactor.Result result = runCompactor.compact(conversation, plan, before);
-        if (result == null) {
+        // One that saves nothing isn't worth replacing a conversation that can still fit.
+        if (result == null || !mustFit && ContextAssembler.size(result.content().messages())
+                >= ContextAssembler.size(conversation.messages())) {
             unusableSummaryAt = conversation.size();
             return null;
         }
         unusableSummaryAt = -1;
         List<String> all = new ArrayList<>(before);
         all.addAll(result.calls());
-        startSegment(JournalEvent.SegmentReason.CONTEXT, result.content(), all);
+        startSegment(JournalEvent.SegmentReason.CONTEXT, result.content(), all,
+                plan.rate());
         ContextAssembler.Assembly shorter = assemble(tools, true);
         if (!shorter.fits()) {
             throw tooLarge(shorter);
@@ -776,9 +782,10 @@ public final class AgentRun<T> {
      *
      * @param content from {@link SegmentContent#all} to keep every message
      * @param causes what led to the next call
+     * @param rate tokens for each estimated token, or 1 if it isn't known for what is sent now
      */
-    private void startSegment(
-            JournalEvent.SegmentReason reason, SegmentContent content, List<String> causes) {
+    private void startSegment(JournalEvent.SegmentReason reason, SegmentContent content,
+            List<String> causes, double rate) {
         int first = newSegment != null
                 ? conversation.first()
                 : conversation.position(conversation.size() - (unsaved == null ? 0 : 1));
@@ -786,8 +793,7 @@ public final class AgentRun<T> {
                 newSegment == null ? reason : newSegment.reason(), causes);
         conversation.startSegment(content, first);
         // What was reported or decided was about other messages.
-        context.answered(null);
-        context.decided(null);
+        context.startSegment(rate);
         run.results().keepMentioned(conversation.messages());
     }
 
@@ -798,7 +804,7 @@ public final class AgentRun<T> {
                 conversation.inputPosition() - conversation.earlierSize(), conversation.first(),
                 newSegment.causes(), run.lastCallNumber(), run.control().modelCalls(),
                 run.control().usage(), run.control().runCost(), run.results().carried(),
-                List.copyOf(traces));
+                List.copyOf(traces), context.segmentRate());
     }
 
     /** Ends the run because the next call can't be made to fit. */

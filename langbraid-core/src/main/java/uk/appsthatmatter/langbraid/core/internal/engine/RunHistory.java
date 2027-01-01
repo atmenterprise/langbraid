@@ -64,6 +64,7 @@ final class RunHistory {
     /** The calls that summarise, of which the answers were not used yet. */
     private final Map<String, JournalEvent.Summarising> summarising = new LinkedHashMap<>();
     private final List<Summarised> summarised = new ArrayList<>();
+    private ModelInfo summariser;
 
     /** A summarising call that was answered. */
     record Summarised(String callId, ChatRequest request, ChatResponse response) {}
@@ -140,6 +141,7 @@ final class RunHistory {
                 count(e.callId());
                 if (e.summarising() != null) {
                     summarising.put(e.callId(), e.summarising());
+                    summariser = new ModelInfo(e.provider(), e.model(), Set.of());
                     return;
                 }
                 called = new ModelInfo(e.provider(), e.model(), Set.of());
@@ -308,9 +310,16 @@ final class RunHistory {
         return changed;
     }
 
-    /** The plan of a summary that isn't finished, or null. */
-    JournalEvent.Summarising summarising() {
-        return summarising.isEmpty() ? null : summarising.values().iterator().next();
+    /**
+     * The plan of a summary that isn't finished, or null. A plan for another model or budget is
+     * of no use, because its calls or the summary might not fit.
+     */
+    JournalEvent.Summarising summarising(ModelInfo next, Long budget) {
+        if (summarising.isEmpty() || !isSame(summariser, next)) {
+            return null;
+        }
+        JournalEvent.Summarising plan = summarising.values().iterator().next();
+        return budget != null && budget == plan.budget() ? plan : null;
     }
 
     /** The answers that such a summary has so far. */
@@ -358,8 +367,11 @@ final class RunHistory {
     }
 
     private boolean isLastCalled(ModelInfo model) {
-        return called != null && called.provider().equals(model.provider())
-                && called.model().equals(model.model());
+        return called != null && isSame(called, model);
+    }
+
+    private static boolean isSame(ModelInfo one, ModelInfo other) {
+        return one.provider().equals(other.provider()) && one.model().equals(other.model());
     }
 
     /** The run's own messages since its latest segment started. */

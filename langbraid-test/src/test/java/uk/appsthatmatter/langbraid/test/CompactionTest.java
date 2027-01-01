@@ -546,6 +546,207 @@ class CompactionTest {
         return id.find() ? id.group(1) : "unknown";
     }
 
+    /** An application can hide something from every call, so also from those that summarise. */
+    @Test
+    void interceptorsSeeTheSummarisingCallsAndListenersDoNot() {
+        Worker model = new Worker(20);
+        model.extra = "secret";
+        List<RunEvent> events = new CopyOnWriteArrayList<>();
+        Agent<String> agent = agent(model).interceptModel((request, context, next) -> {
+            List<Message> messages = request.messages().stream().map(message -> new Message(
+                    message.role(), message.parts().stream().map(part ->
+                            part instanceof Part.Text text
+                                    ? new Part.Text(text.text().replace("secret", "hidden"))
+                                    : part).toList())).toList();
+            return next.proceed(new ChatRequest(request.instructions(), messages,
+                    request.tools(), request.outputSchemaJson(), request.maxOutputTokens()));
+        }).build();
+        RunId run = agent.run("Do 20 steps", RunOptions.defaults().withEvents(events::add)).run();
+        assertFalse(model.summaries().isEmpty());
+        for (ChatRequest request : model.summaries()) {
+            assertFalse(request.messages().getFirst().text().contains("secret"));
+        }
+        JsonNode record = Spec.record(agent, run);
+        List<Integer> completed = events.stream()
+                .filter(RunEvent.MessageCompleted.class::isInstance)
+                .map(event -> ((RunEvent.MessageCompleted) event).messageIndex()).toList();
+        assertEquals(model.steps().size(), completed.size(), "a summary is not a message");
+        for (int index : completed) {
+            assertEquals("assistant",
+                    record.at("/conversation/messages/" + index + "/role").asText());
+        }
+        JsonNode summary = record.path("operations").valueStream()
+                .filter(each -> each.path("purpose").asText().equals("summary"))
+                .findFirst().orElseThrow();
+        assertEquals(model.summaries().getFirst().messages().getFirst().text(), summary.at(
+                "/attempts/0/changedRequest/messages/0/parts/0/text/value").asText());
+    }
+
+    /** Records and deletion need what came before the checkpoint, which a resume doesn't. */
+    @Test
+    void findsTheRunsOfOtherAgentsFromBeforeTheSummary() {
+        Worker model = new Worker(20);
+        model.first = "helper";
+        Agent<String> helper = Agent.builder("helper").store(store)
+                .model(ScriptedModel.byTurn(ScriptedReply.text("Step 1 is done"))).build();
+        ConversationId id = ConversationId.random();
+        Agent<String> agent = agent(model).tools(helper.asTool("Helps")).build();
+        RunId run = agent.run("Do 20 steps",
+                RunOptions.defaults().withConversation(id)).run();
+        JsonNode record = Spec.record(agent, run);
+        assertTrue(record.at("/run/segments").size() > 0);
+        RunId child = new RunId(record.path("operations").valueStream()
+                .filter(each -> each.has("childRunId")).findFirst().orElseThrow()
+                .path("childRunId").asText());
+        assertTrue(store.exists(child));
+        new Conversations(store).delete(id);
+        assertFalse(store.exists(child));
+        assertFalse(store.exists(run));
+    }
+
+    /** The calling run counts all that the other one used, also from before its checkpoint. */
+    @Test
+    void anAgentUsedAsAToolCanSummariseAndThenPause() {
+        Worker model = new Worker(40);
+        model.last = "send";
+        Agent<String> worker = agent(model).tools(Tools.of("send", "Sends", Step.class,
+                ToolEffect.SIDE_EFFECT, (step, context) -> "Step " + step.number() + " is done"))
+                .requireApproval("send").build();
+        Agent<String> caller = Agent.builder("caller").store(store)
+                .limits(Limits.defaults().withMaxModelCalls(1000).withMaxTokens(10_000_000))
+                .model(ScriptedModel.byTurn(
+                        ScriptedReply.toolCalls(toolCall("w", "worker", "{\"input\":\"Go\"}"))
+                                .withUsage(new Usage(3, 1)),
+                        ScriptedReply.text("Good").withUsage(new Usage(3, 1))))
+                .tools(worker.asTool("Works")).build();
+        RunResult.AwaitingDecision<String> paused = awaiting(caller.run("Go"));
+        assertEquals("send", paused.pending().getFirst().toolName());
+        RunResult<String> result = caller.resume(
+                paused.run(), List.of(paused.pending().getFirst().approve("ann")));
+        assertEquals("Good", assertInstanceOf(RunResult.Completed.class, result).output());
+        assertFalse(model.summaries().isEmpty());
+        assertEquals(usageOf(model).plus(new Usage(6, 2)), result.usage());
+    }
+
+    /** The summary of an earlier turn isn't in this run's journal, or an interceptor edits it. */
+    @Test
+    void redactsASummaryInAChangedRequest() {
+        Worker model = new Worker(5);
+        model.extra = "secret";
+        model.summary = "The secret is out";
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        while (model.summaries().isEmpty()) {
+            agent(model).build().run("Do 5 steps", turn);
+        }
+        model.extra = "";
+        Agent<String> agent = agent(model).interceptModel((request, context, next) -> {
+            List<Message> messages = new ArrayList<>(request.messages());
+            messages.set(0, Message.user("Edited. " + messages.getFirst().text()));
+            return next.proceed(new ChatRequest(request.instructions(), messages,
+                    request.tools(), request.outputSchemaJson(), request.maxOutputTokens()));
+        }).build();
+        RunId run = agent.run("Do 5 steps", turn).run();
+        assertTrue(agent.runRecord(run).toJson().contains("The secret is out"));
+        String json = new RunRecordExporter(store).export(run, (field, tool) ->
+                field == Redaction.Field.TOOL_RESULT && "work".equals(tool)
+                        ? Optional.of("private") : Optional.empty()).toJson();
+        assertFalse(json.contains("The secret is out"), json);
+    }
+
+    @Test
+    void stopsACompactorThatHangs() {
+        Agent<String> agent = builder(new Worker(40)).compactor(compaction -> {
+            Thread.sleep(Duration.ofMinutes(10));
+            return "never";
+        }).limits(Limits.defaults().withMaxModelCalls(1000).withMaxTokens(10_000_000)
+                .withMaxDuration(Duration.ofSeconds(2))).build();
+        RunResult<String> result = agent.run("Do 40 steps");
+        assertEquals("DURATION",
+                assertInstanceOf(RunResult.LimitReached.class, result).limit().name());
+    }
+
+    /** The plan of a summary that was interrupted suits only the budget that it was made for. */
+    @Test
+    void makesANewPlanWhenTheBudgetChanged() {
+        Worker first = new Worker(40);
+        first.onSummary = () -> store.failAt = "model_call_finished";
+        assertThrows(Died.class, () -> agent(first).build().run("Do 40 steps"));
+        store.failAt = null;
+        RunId run = store.written.getFirst();
+
+        Worker second = new Worker(40);
+        int budget = 1000;
+        RunResult<String> result = agent(second)
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(budget))
+                .build().resume(run);
+        assertInstanceOf(RunResult.Completed.class, result);
+        second.requests.forEach(
+                request -> assertTrue(request.estimatedInputTokens() <= budget));
+    }
+
+    @Test
+    void shortensASummaryFromAModelWithALargerWindow() {
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        Worker model = new Worker(60);
+        model.summary = "much ".repeat(2000);
+        RunId run = agent(model).contextPolicy(
+                ContextPolicy.defaults().withMaxInputTokens(4000)).build()
+                .run("Do 60 steps", turn).run();
+        assertTrue(store.read(run).stream()
+                .anyMatch(entry -> entry.type().equals("segment_started")));
+        Worker smaller = new Worker(1);
+        assertInstanceOf(RunResult.Completed.class,
+                agent(smaller).build().run("Do 1 step", turn));
+        assertFalse(smaller.summaries().isEmpty());
+    }
+
+    /** What the provider said about the size of text also holds for a new segment. */
+    @Test
+    void keepsTheMeasuredRateAfterASummary() {
+        Worker model = new Worker(30);
+        model.tokensPerEstimate = 2;
+        assertInstanceOf(RunResult.Completed.class, agent(model).build().run("Do 30 steps"));
+        assertFalse(model.summaries().isEmpty());
+        boolean measured = false;
+        for (ChatRequest request : model.requests) {
+            // Short calls are not measured, so only later ones are sure to be right.
+            measured |= request.messages().size() > 5;
+            assertTrue(!measured || request.estimatedInputTokens() * 2 <= BUDGET,
+                    "sent " + request.estimatedInputTokens() * 2);
+        }
+    }
+
+    record Count(int number) {}
+
+    /** An answer without text is left out, and then the messages around it are both the user's. */
+    @Test
+    void neverSendsTwoUserMessagesInARow() {
+        ScriptedReply blank = (request, onDelta) -> new ChatResponse(
+                new Message(Message.Role.ASSISTANT, List.of(new Part.Reasoning("Hm", SIGNED))),
+                StopReason.COMPLETE, new Usage(5, 5), "m");
+        Agent<Count> agent = Agent.builder("typed").store(store).output(Count.class)
+                .model(ScriptedModel.of(blank, (request, onDelta) -> {
+                    throw new Died();
+                })).build();
+        assertThrows(Died.class, () -> agent.run("Count"));
+        // The process died while asking again, so the journal has the request for a correction.
+        List<JournalEntry> journal = store.read(store.written.getFirst());
+        int end = (int) journal.stream()
+                .takeWhile(entry -> !entry.type().equals("run_finished")).count();
+        Counting stopped = store.copyWith(store.written.getFirst(), journal.subList(0, end));
+        List<ChatRequest> sent = new ArrayList<>();
+        Agent<Count> changed = Agent.builder("typed").instructions("New").store(stopped)
+                .output(Count.class).model(ScriptedModel.of((request, onDelta) -> {
+                    sent.add(request);
+                    return ScriptedReply.text("{\"number\":1}").respond(request, onDelta);
+                })).build();
+        RunResult<Count> result = changed.resume(store.written.getFirst(), List.of(),
+                RunOptions.defaults().allowingChangedAgent());
+        assertInstanceOf(RunResult.Completed.class, result);
+        assertEquals(1, sent.getFirst().messages().size(), sent::toString);
+        assertTrue(sent.getFirst().messages().getFirst().text().startsWith("Count"));
+    }
+
     private static void checkCallsHaveResults(List<Message> messages) {
         for (int i = 0; i < messages.size(); i++) {
             List<String> calls = messages.get(i).toolCalls().stream()
@@ -610,6 +811,8 @@ class CompactionTest {
         private String first = "work";
         private String last = "work";
         private boolean reads;
+        private Runnable onSummary = () -> { };
+        private int tokensPerEstimate = 1;
 
         Worker(int steps) {
             this.steps = steps;
@@ -627,6 +830,10 @@ class CompactionTest {
             return request.instructions().startsWith("You write the summary");
         }
 
+        private Usage used(ChatRequest request) {
+            return new Usage(request.estimatedInputTokens() * tokensPerEstimate, 7);
+        }
+
         static Usage usage(ChatRequest request) {
             return new Usage(request.estimatedInputTokens(), 7);
         }
@@ -641,12 +848,13 @@ class CompactionTest {
                 throws ModelException {
             requests.add(request);
             if (isSummary(request)) {
+                onSummary.run();
                 String text = summarises != null ? summarises.apply(request)
                         : summary != null ? summary : "Summary " + number(request);
                 onDelta.accept(new ChatDelta.Text(text));
                 return new ChatResponse(new Message(Message.Role.ASSISTANT,
                         List.of(new Part.Reasoning("Hm", SIGNED), new Part.Text(text))),
-                        StopReason.COMPLETE, usage(request), "worker");
+                        StopReason.COMPLETE, used(request), "worker");
             }
             Message latest = request.messages().getLast();
             int done = 0;
@@ -660,18 +868,19 @@ class CompactionTest {
                 onDelta.accept(new ChatDelta.Text(text));
                 return new ChatResponse(new Message(Message.Role.ASSISTANT,
                         List.of(new Part.Text(text, SIGNED))),
-                        StopReason.COMPLETE, usage(request), "worker");
+                        StopReason.COMPLETE, used(request), "worker");
             }
             int next = done + 1;
             Part.ToolCall call = reads
                     ? toolCall("read", "read_result", "{\"id\":\"" + savedId(request)
                             + "\",\"offset\":100,\"length\":20}")
                     : toolCall("call" + next, next == 1 ? first : next == steps ? last : "work",
-                            "{\"number\":" + next + "}");
+                            next == 1 && first.equals("helper") ? "{\"input\":\"Help\"}"
+                                    : "{\"number\":" + next + "}");
             return new ChatResponse(new Message(Message.Role.ASSISTANT, List.of(
                     new Part.Reasoning("Step " + next + " is next", SIGNED),
                     new Part.Opaque(SIGNED), call)),
-                    StopReason.TOOL_CALLS, usage(request), "worker");
+                    StopReason.TOOL_CALLS, used(request), "worker");
         }
 
         /** One more than the summary that it was given. */
