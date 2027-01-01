@@ -43,6 +43,11 @@ class RunRecordCausesTest(unittest.TestCase):
             self.causes("reached-limit"),
         )
 
+    def test_a_reached_context_limit(self) -> None:
+        causes = self.causes("context-limit")
+        self.assertEqual(1, len(causes), causes)
+        self.assertRegex(causes[0], r"The run reached its context limit: used \d+ of 250\.")
+
     def test_a_failed_tool(self) -> None:
         self.assertEqual(
             ["Tool send failed: 'send failed: mail server refused the connection'."],

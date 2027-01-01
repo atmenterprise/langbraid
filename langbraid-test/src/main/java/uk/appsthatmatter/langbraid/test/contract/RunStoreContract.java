@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assumptions.abort;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -19,12 +20,16 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,6 +43,10 @@ import uk.appsthatmatter.langbraid.core.agent.GraphBuilder;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.content.ContentRef;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
+import uk.appsthatmatter.langbraid.core.content.InMemoryContentStore;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.conversation.Conversation;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationBusyException;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationTurn;
@@ -48,10 +57,13 @@ import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.message.ProviderData;
+import uk.appsthatmatter.langbraid.core.model.ChatDelta;
 import uk.appsthatmatter.langbraid.core.model.ChatModel;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.FallbackModel;
 import uk.appsthatmatter.langbraid.core.model.ModelException;
+import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.model.StopReason;
 import uk.appsthatmatter.langbraid.core.observe.RunObservation;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
@@ -93,6 +105,14 @@ public abstract class RunStoreContract {
 
     /** Returns the store to test. It may be shared between tests: each uses its own runs. */
     protected abstract RunStore store();
+
+    /**
+     * Returns where to save large results in the crash tests. Override it to test a run store
+     * together with the content store that it is used with.
+     */
+    protected ContentStore contentStore() {
+        return new InMemoryContentStore();
+    }
 
     @Test
     void readsBackWhatWasAppended() {
@@ -538,6 +558,189 @@ public abstract class RunStoreContract {
                 .build();
     }
 
+    /**
+     * Crashes at every append in turn while an agent gets large results, including after a result
+     * was saved but before the journal refers to it. The model must be sent the same as without a
+     * crash, and the journal never holds a large result.
+     */
+    @ParameterizedTest(name = "crash {0}")
+    @EnumSource(CrashingStore.When.class)
+    @Timeout(180)
+    void keepsLargeResultsOutOfTheJournal(CrashingStore.When when) throws Exception {
+        ContentStore contents = contentStore();
+        Map<Integer, ChatRequest> uncrashed = null;
+        int savedBeforeTheJournal = 0;
+        for (int crashAt = -1; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            Map<Integer, ChatRequest> requests = new ConcurrentHashMap<>();
+            String at = "crash at append " + crashAt + " " + when;
+            RunResult.Completed<String> result =
+                    driveLargeResults(store, contents, effects, requests, at);
+            assertEquals(ANSWER, result.output(), at);
+            assertEquals(CACHED.plus(CACHED).plus(CACHED), result.usage(), at);
+            assertTrue(effects.count("send") <= 1, at);
+            if (crashAt == -1) {
+                uncrashed = Map.copyOf(requests);
+                assertEquals(3, uncrashed.size());
+                assertEquals(1, effects.counted.get(), "one call is near the budget");
+                assertTrue(text(uncrashed.get(5)).contains("Bytes 1000 to 1500 of " + LARGE));
+            } else if (effects.unknownOutcomes.get() == 0) {
+                // Otherwise the model is told that nobody knows whether it was sent.
+                assertEquals(messages(uncrashed), messages(requests), at);
+            }
+            if (store.crashed() && when == CrashingStore.When.BEFORE_SAVING
+                    && store.crashedEntry().type().equals("tool_finished")) {
+                savedBeforeTheJournal++;
+            }
+            checkLargeResults(store, contents, result.run(), at);
+            if (crashAt >= 0 && !store.crashed()) {
+                assertTrue(crashAt > 15, "Too few crash points: " + crashAt);
+                break;
+            }
+        }
+        if (when == CrashingStore.When.BEFORE_SAVING) {
+            assertTrue(savedBeforeTheJournal >= 3, "never crashed after saving the content");
+        }
+    }
+
+    private static final int LARGE = 200_000;
+
+    /** Every large result is in the content store, and every call has the sections it sent. */
+    private static void checkLargeResults(
+            RunStore store, ContentStore contents, RunId run, String at) {
+        int references = 0;
+        int messageCount = 0;
+        Map<Integer, String> assembled = new HashMap<>();
+        for (JournalEntry entry : store.read(run)) {
+            assertTrue(entry.dataJson().length() < 10_000,
+                    at + ": " + entry.type() + " has " + entry.dataJson().length());
+            JsonNode data = Effects.data(entry);
+            switch (entry.type()) {
+                case "tool_finished" -> {
+                    JsonNode content = data.path("content");
+                    if (!content.isMissingNode()) {
+                        references++;
+                        assertEquals(LARGE, contents.read(run, new ContentRef(
+                                content.path("id").asText(), content.path("size").asLong(),
+                                content.path("sha256").asText())).length(), at);
+                    }
+                }
+                case "model_call_started" -> {
+                    assertEquals(messageCount, assembled.size(), at + ": a call has no context");
+                    messageCount = data.path("messageCount").asInt() / 2 + 1;
+                }
+                case "context_assembled" -> {
+                    ((ObjectNode) data).remove("callId");
+                    String before = assembled.put(messageCount, data.toString());
+                    assertTrue(before == null || before.equals(data.toString()),
+                            at + ": decided again: " + before + " and " + data);
+                }
+                default -> { }
+            }
+        }
+        assertTrue(references >= 2, at);
+        assertEquals(3, assembled.size(), at);
+    }
+
+    private static RunResult.Completed<String> driveLargeResults(CrashingStore store,
+            ContentStore contents, Effects effects, Map<Integer, ChatRequest> requests, String at)
+            throws InterruptedException {
+        RunId run = null;
+        for (int restarts = 0; restarts < 3; restarts++) {
+            Agent<String> agent = largeResultsAgent(store.process(), contents, effects, requests);
+            try {
+                RunResult<String> result = run == null
+                        ? agent.run("Go", OWNER)
+                        : agent.resume(run, List.of(), APPROVER);
+                while (result instanceof RunResult.AwaitingDecision<String> waiting) {
+                    result = agent.resume(waiting.run(), waiting.pending().stream()
+                            .map(pending -> {
+                                if (pending.reason() == PendingDecision.Reason.OUTCOME_UNKNOWN) {
+                                    effects.unknownOutcomes.incrementAndGet();
+                                    return pending.reject("tester", "it may have been sent");
+                                }
+                                return pending.approve("tester");
+                            }).toList(), APPROVER);
+                }
+                return (RunResult.Completed<String>) result;
+            } catch (CrashingStore.Crash crash) {
+                effects.awaitTools(store);
+                store.restart();
+                run = store.firstRun();
+            }
+        }
+        throw new AssertionError(at + ": the run did not complete after a crash");
+    }
+
+    /** Gets three large results, one after an approval, then reads on in one, then answers. */
+    private static Agent<String> largeResultsAgent(RunStore store, ContentStore contents,
+            Effects effects, Map<Integer, ChatRequest> requests) {
+        ScriptedReply read = (request, onDelta) -> {
+            Matcher id = Pattern.compile("with id ([0-9a-f]{32})").matcher(text(request));
+            assertTrue(id.find());
+            return ScriptedReply.toolCalls(ScriptedReply.toolCall("r", "read_result",
+                    "{\"id\":\"" + id.group(1) + "\",\"offset\":1000,\"length\":500}"))
+                    .withUsage(CACHED).respond(request, onDelta);
+        };
+        ScriptedModel script = ScriptedModel.byTurn(
+                ScriptedReply.toolCalls(
+                        ScriptedReply.toolCall("a", "lookup", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("b", "upsert", "{\"id\":\"1\"}"),
+                        ScriptedReply.toolCall("c", "send", "{\"id\":\"1\"}"))
+                        .withUsage(CACHED),
+                read, ScriptedReply.text(ANSWER).withUsage(CACHED));
+        ChatModel model = new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return script.info();
+            }
+
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+                    throws ModelException {
+                ChatRequest before = requests.put(request.messages().size(), request);
+                assertTrue(before == null || before.equals(request), "sent something else the second time");
+                return script.chat(request, onDelta);
+            }
+
+            /** A different answer each time, so a decision that isn't remembered shows. */
+            @Override
+            public OptionalLong countTokens(ChatRequest request) {
+                return OptionalLong.of(700 + effects.counted.incrementAndGet());
+            }
+        };
+        return Agent.builder("crash-test")
+                .model(model)
+                .tools(effects.large("lookup", ToolEffect.READ_ONLY),
+                        effects.large("upsert", ToolEffect.IDEMPOTENT),
+                        effects.large("send", ToolEffect.SIDE_EFFECT))
+                .requireApproval("send")
+                .contextPolicy(ContextPolicy.defaults()
+                        .withMaxInputTokens(780).withResultSize(2048, 512))
+                .contentStore(contents)
+                .store(store)
+                .build();
+    }
+
+    private static String text(ChatRequest request) {
+        StringBuilder text = new StringBuilder();
+        for (Message message : request.messages()) {
+            for (Part part : message.parts()) {
+                if (part instanceof Part.ToolResult result) {
+                    text.append(result.content()).append('\n');
+                }
+            }
+        }
+        return text.toString();
+    }
+
+    private static Map<Integer, List<Message>> messages(Map<Integer, ChatRequest> requests) {
+        Map<Integer, List<Message>> messages = new HashMap<>();
+        requests.forEach((count, request) -> messages.put(count, request.messages()));
+        return messages;
+    }
+
     /** Turns started together, first in a new conversation and then in one with a turn. */
     @Test
     void letsOneOfTheTurnsStartedTogetherWin() throws Exception {
@@ -797,6 +1000,8 @@ public abstract class RunStoreContract {
 
     /** The name of the agent that the nested scenario uses as a tool. */
     private static final String WORKER = "worker";
+    /** The tools that don't count their calls. */
+    private static final Set<String> QUIET_TOOLS = Set.of(WORKER, ContextPolicy.READ_RESULT);
 
     private static Agent<String> nestedAgent(RunStore store, Effects effects) {
         Agent<String> worker = Agent.builder(WORKER)
@@ -944,11 +1149,21 @@ public abstract class RunStoreContract {
 
         private final Map<String, List<String>> calls = new ConcurrentHashMap<>();
         private final Set<String> workedFor = ConcurrentHashMap.newKeySet();
+        private final AtomicInteger counted = new AtomicInteger();
+        private final AtomicInteger unknownOutcomes = new AtomicInteger();
 
         Tool tool(String name, ToolEffect effect) {
             return Tools.of(name, "Does " + name, Item.class, effect, (item, context) -> {
                 record(name, context);
                 return name + " ok";
+            });
+        }
+
+        /** As above, but its result is too large to send. */
+        Tool large(String name, ToolEffect effect) {
+            return Tools.of(name, "Does " + name, Item.class, effect, (item, context) -> {
+                record(name, context);
+                return (name + " ok ").repeat(LARGE).substring(0, LARGE);
             });
         }
 
@@ -1045,7 +1260,7 @@ public abstract class RunStoreContract {
             RunId run = store.firstRun();
             long starts = run == null ? 0 : toolStarts(store, run);
             boolean savedButNotRun = store.crashedBeforeToolRan()
-                    && !WORKER.equals(toolName(store, store.crashedEntry()))
+                    && !QUIET_TOOLS.contains(toolName(store, store.crashedEntry()))
                     // A step of a graph used as a tool.
                     || store.crashedAfterSaving()
                     && store.crashedEntry().type().equals("step_started");
@@ -1059,7 +1274,7 @@ public abstract class RunStoreContract {
 
     /**
      * Counts the starts of tools that count their calls, in a run and the runs its calls
-     * started. An agent used as a tool counts nothing itself.
+     * started. Those of {@link #QUIET_TOOLS} count nothing themselves.
      */
     private static long toolStarts(RunStore store, RunId run) {
         Map<String, String> names = new HashMap<>();
@@ -1069,7 +1284,7 @@ public abstract class RunStoreContract {
             String callId = data.path("callId").asText();
             switch (entry.type()) {
                 case "tool_requested" -> names.put(callId, data.path("call").path("name").asText());
-                case "tool_started" -> count += WORKER.equals(names.get(callId)) ? 0 : 1;
+                case "tool_started" -> count += QUIET_TOOLS.contains(names.get(callId)) ? 0 : 1;
                 // Every step of the graph used as a tool counts its calls.
                 case "step_started" -> count++;
                 case "agent_called" ->
