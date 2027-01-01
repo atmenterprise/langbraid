@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import java.util.List;
 import java.util.Set;
+import uk.appsthatmatter.langbraid.core.compaction.Compactor;
 import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.interceptor.ModelInterceptor;
@@ -24,6 +25,7 @@ import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
  *
  * @param contextPolicy null if the application didn't set one
  * @param contentStore where to save large tool results, or null
+ * @param compactor summarises a conversation that gets too long, or null to stop the run instead
  */
 public record AgentDefinition<T>(
         String name,
@@ -47,7 +49,8 @@ public record AgentDefinition<T>(
         RunObserver observer,
         RunStore store,
         ContextPolicy contextPolicy,
-        ContentStore contentStore) {
+        ContentStore contentStore,
+        Compactor compactor) {
 
     public AgentDefinition {
         tools = List.copyOf(tools);
@@ -55,6 +58,11 @@ public record AgentDefinition<T>(
         modelInterceptors = List.copyOf(modelInterceptors);
         toolInterceptors = List.copyOf(toolInterceptors);
         approvalRequired = Set.copyOf(approvalRequired);
+    }
+
+    /** Whether there is a limit to what one model call may send. */
+    public boolean hasContextBudget() {
+        return ContextBudget.of(this).tokens() != null;
     }
 
     boolean requiresApproval(String toolName) {

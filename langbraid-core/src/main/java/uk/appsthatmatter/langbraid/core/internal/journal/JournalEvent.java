@@ -14,6 +14,7 @@ import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
+import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.Limit;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
@@ -55,6 +56,8 @@ public sealed interface JournalEvent {
      * @param messageCount how many of the run's own messages were sent
      * @param earlierMessageCount how many messages of earlier turns were sent before them, or
      *     null if there were none. Not stored when null.
+     * @param summarising set if the call summarises the conversation instead of continuing it.
+     *     Its response then doesn't join the conversation. Not stored when null.
      */
     record ModelCallStarted(
             String callId,
@@ -62,8 +65,106 @@ public sealed interface JournalEvent {
             String provider,
             String model,
             int messageCount,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Integer earlierMessageCount)
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer earlierMessageCount,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Summarising summarising)
+            implements JournalEvent {
+
+        /** A call that continues the conversation. */
+        public ModelCallStarted(String callId, List<String> causedBy, String provider,
+                String model, int messageCount, Integer earlierMessageCount) {
+            this(callId, causedBy, provider, model, messageCount, earlierMessageCount, null);
+        }
+    }
+
+    /**
+     * What a summarising call sends, and the plan it belongs to, so that a resumed run goes on
+     * with the same plan and uses the answers it already has.
+     *
+     * @param tools the tools whose arguments and results the request can repeat
+     * @param keptFrom the position, among all messages that would have been sent, of the first
+     *     one that is kept
+     * @param maxInputTokens the most that one summarising call may send
+     * @param maxSummaryTokens the longest summary
+     * @param rate tokens for each token that is estimated from the length of a text
+     */
+    record Summarising(ChatRequest request, List<String> tools, int keptFrom,
+            long maxInputTokens, long maxSummaryTokens, double rate) {}
+
+    /** Why a new segment of the conversation started. New reasons may be added. */
+    enum SegmentReason {
+        /** The conversation came close to its context budget. */
+        CONTEXT,
+        /** The run resumed with an agent that has other instructions, tools or output. */
+        AGENT_CHANGED
+    }
+
+    /**
+     * The model is sent a new conversation from here on. This is a checkpoint: together with what
+     * follows, it says everything that is needed to resume the run or to continue its
+     * conversation, so nothing before it has to be read. It is written between model calls, when
+     * every tool call has its result, in one append with the start of the next model call.
+     *
+     * @param run what {@link RunStarted} said about the run
+     * @param fingerprint the agent's fingerprint at this point
+     * @param summary what the first message starts with, or null if nothing was ever summarised.
+     *     Not stored when null.
+     * @param messages everything that is sent from here on, oldest first, without any earlier
+     *     reasoning
+     * @param earlier how many of them, from the start, are of earlier turns and were not touched
+     *     by a summary of this run
+     * @param input the position of the run's latest input, after the {@code earlier} ones
+     * @param firstMessage how many of its own messages the run had added before, which is the
+     *     position of the first one here that is not {@code earlier}
+     * @param causedBy what led to the next model call
+     * @param lastCallNumber the highest call number used so far
+     * @param modelCalls how many requests were sent, by the run and the runs it called. The same
+     *     applies to {@code usage} and {@code cost}.
+     * @param savedResults the large results that the model can still know of, and so may read
+     * @param traces those of the run's segments so far
+     */
+    record SegmentStarted(
+            SegmentReason reason,
+            RunOrigin run,
+            String fingerprint,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Summary summary,
+            List<Message> messages,
+            int earlier,
+            int input,
+            int firstMessage,
+            List<String> causedBy,
+            int lastCallNumber,
+            int modelCalls,
+            Usage usage,
+            RunCost cost,
+            List<SavedResult> savedResults,
+            List<TraceRef> traces)
             implements JournalEvent {}
+
+    /** The parts of {@link RunStarted} that matter for as long as the run exists. */
+    record RunOrigin(
+            String agentName,
+            String parentRunId,
+            String parentCallId,
+            String user,
+            String tenant,
+            String conversationId,
+            String previousRunId) {
+
+        public static RunOrigin of(RunStarted started) {
+            return new RunOrigin(started.agentName(), started.parentRunId(),
+                    started.parentCallId(), started.user(), started.tenant(),
+                    started.conversationId(), started.previousRunId());
+        }
+    }
+
+    /**
+     * @param text the summary itself, without what introduces it to the model
+     * @param tools the tools whose arguments and results it can repeat
+     */
+    record Summary(String text, List<String> tools) {}
+
+    /** @param runId the run that saved it, which can be an earlier turn */
+    record SavedResult(String runId, String tool, ContentRef content) {}
 
     /**
      * What a model call sends, in tokens. Written together with {@link ModelCallStarted}, or with

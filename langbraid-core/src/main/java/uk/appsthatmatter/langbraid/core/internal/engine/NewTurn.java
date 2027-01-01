@@ -77,7 +77,7 @@ final class NewTurn {
         if (last.deleting()) {
             throw new MissingTurnException(conversation, last.run());
         }
-        List<JournalEntry> journal = store.read(last.run());
+        List<JournalEntry> journal = JournalCodec.readLatestSegment(store, last.run());
         if (ConversationLog.isTurnOf(conversation, journal)) {
             RunId previous = switch (JournalCodec.decode(journal.getLast())) {
                 case JournalEvent.RunFinished finished ->

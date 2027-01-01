@@ -52,6 +52,11 @@ public final class RunTimeline {
         if (run.has("input")) {
             detail("input", value(run.path("input")));
         }
+        for (JsonNode segment : run.path("segments")) {
+            detail("segment", "at +" + seconds(start, text(segment, "startedAt")) + " because of "
+                    + text(segment, "reason").replace('_', ' ')
+                    + (segment.has("summary") ? ": " + value(segment.path("summary")) : ""));
+        }
     }
 
     private void writeOperation(JsonNode operation) {
@@ -59,7 +64,8 @@ public final class RunTimeline {
         numbers.put(text(operation, "id"), number);
         String title = switch (text(operation, "type")) {
             case "model_call" -> "model " + text(operation, "provider")
-                    + "/" + text(operation, "model");
+                    + "/" + text(operation, "model")
+                    + (operation.has("purpose") ? " for a " + text(operation, "purpose") : "");
             case "tool_call" -> "tool " + text(operation, "tool");
             case "step" -> "step " + text(operation, "node");
             default -> text(operation, "type");
@@ -108,7 +114,12 @@ public final class RunTimeline {
 
     private void writeModelCall(JsonNode call) {
         JsonNode request = call.path("request");
-        detail("sent", request.path("messageCount").asInt() + " messages"
+        boolean summary = text(call, "purpose").equals("summary");
+        int first = request.path("firstMessage").asInt();
+        detail("sent", summary
+                ? "the older part of the conversation"
+                : request.path("messageCount").asInt() - first + " messages"
+                + (first > 0 ? " of a new segment" : "")
                 + (request.has("earlierMessageCount")
                         ? ", after " + request.path("earlierMessageCount").asInt()
                                 + " from earlier turns"
@@ -121,7 +132,7 @@ public final class RunTimeline {
                 detail("attempt " + number, "sent to fallback "
                         + text(attempt, "provider") + "/" + text(attempt, "model"));
             }
-            if (attempt.has("changedRequest")) {
+            if (attempt.has("changedRequest") && !summary) {
                 detail("attempt " + number, "an interceptor changed the request");
             }
             if (attempt.has("error")) {

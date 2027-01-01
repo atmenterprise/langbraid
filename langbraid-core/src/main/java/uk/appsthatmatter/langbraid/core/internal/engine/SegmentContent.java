@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
+package uk.appsthatmatter.langbraid.core.internal.engine;
+
+import java.util.ArrayList;
+import java.util.List;
+import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.prompt.Prompts;
+
+/**
+ * The messages that a new segment starts with. They have no reasoning and nothing else that only
+ * one provider understands, because providers reject what they wrote for another conversation.
+ *
+ * @param earlier messages of earlier turns, which the run didn't summarise
+ * @param own the other messages
+ * @param input where in {@code own} the run's latest input is
+ * @param summary what the first message of all starts with, or null
+ */
+record SegmentContent(List<Message> earlier, List<Message> own, int input,
+        JournalEvent.Summary summary) {
+
+    /** Everything that was sent so far, without a summary. */
+    static SegmentContent all(Conversation conversation) {
+        List<Message> messages = conversation.messages();
+        List<Message> earlier = new ArrayList<>();
+        addNeutral(earlier, messages.subList(0, conversation.earlierSize()));
+        List<Message> own = new ArrayList<>();
+        addNeutral(own, messages.subList(
+                conversation.earlierSize(), conversation.inputPosition()));
+        int input = own.size();
+        addNeutral(own, messages.subList(conversation.inputPosition(), messages.size()));
+        return new SegmentContent(earlier, own, input, conversation.summary());
+    }
+
+    /**
+     * A summary, then the latest input if it is before {@code keptFrom}, and then every message
+     * from there on. The summary shares the first user message, because some models refuse two
+     * in a row.
+     *
+     * @param keptFrom the position of the first message to keep
+     */
+    static SegmentContent summarised(
+            Conversation conversation, int keptFrom, JournalEvent.Summary summary, Prompts prompts) {
+        List<Message> messages = conversation.messages();
+        int input = conversation.inputPosition();
+        boolean moved = input < keptFrom;
+        Message first = messages.get(moved ? input : keptFrom);
+        List<Part> parts = new ArrayList<>();
+        parts.add(new Part.Text(prompts.conversationSummary(summary.text())));
+        parts.addAll(partsWithoutSummary(conversation, moved ? input : keptFrom, first));
+        List<Message> own = new ArrayList<>();
+        own.add(new Message(Message.Role.USER, parts));
+        if (moved || input == keptFrom) {
+            addNeutral(own, messages.subList(moved ? keptFrom : keptFrom + 1, messages.size()));
+            return new SegmentContent(List.of(), own, 0, summary);
+        }
+        addNeutral(own, messages.subList(keptFrom + 1, input));
+        int position = own.size();
+        addNeutral(own, messages.subList(input, messages.size()));
+        return new SegmentContent(List.of(), own, position, summary);
+    }
+
+    /** The parts of the message at a position, without the summary that the first starts with. */
+    static List<Part> partsWithoutSummary(
+            Conversation conversation, int position, Message message) {
+        return position == 0 && conversation.summary() != null
+                ? message.parts().subList(1, message.parts().size())
+                : message.parts();
+    }
+
+    private static void addNeutral(List<Message> to, List<Message> messages) {
+        for (Message message : messages) {
+            Message neutral = NeutralMessages.withoutReasoning(message);
+            if (!NeutralMessages.saysNothing(neutral)) {
+                to.add(neutral);
+            }
+        }
+    }
+}

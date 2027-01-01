@@ -29,6 +29,10 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  * The completed turns that a run in a conversation continues from. This is the only place that
  * loads them. What is stored is never changed: what can't be sent again is left out here, the
  * same way each time.
+ *
+ * <p>A turn's latest segment already starts with everything that came before it, so the turns
+ * before such a turn are not read. Without compaction there are no segments, unless an agent
+ * changed during a run, and each new turn reads all turns before it.
  */
 final class EarlierTurns {
 
@@ -57,11 +61,16 @@ final class EarlierTurns {
     /**
      * @param origin what every response of the turn depended on, or null if they differ or
      *     something else changed what was sent, so that its reasoning can't be sent again
-     * @param savedResults the large tool results that the turn saved
+     * @param summary what the first message starts with, or null
+     * @param isSegment whether the messages are those of a segment, which starts with those of
+     *     the turns before it
+     * @param savedResults the large tool results that the turn saved, or that its segment started
+     *     with
      * @param lastCall what the turn's last call was asked with
      * @param reported what the provider said about that call, or null
      */
-    private record Completed(RunId previous, List<Message> messages, Origin origin,
+    private record Completed(RunId previous, List<Message> messages,
+            JournalEvent.Summary summary, boolean isSegment, Origin origin,
             List<SavedResults.Saved> savedResults, Origin lastCall,
             ContextAssembler.Reported reported) {}
 
@@ -74,7 +83,7 @@ final class EarlierTurns {
     static EarlierTurns load(RunStore store, ConversationId conversation, RunId last) {
         Deque<Completed> turns = new ArrayDeque<>();
         for (RunId run = last; run != null; run = turns.getFirst().previous()) {
-            List<JournalEntry> journal = store.read(run);
+            List<JournalEntry> journal = JournalCodec.readLatestSegment(store, run);
             if (!ConversationLog.isTurnOf(conversation, journal)) {
                 throw new MissingTurnException(conversation, run);
             }
@@ -97,8 +106,19 @@ final class EarlierTurns {
         ModelName called = null;
         ModelName fallback = null;
         ModelName answering = null;
+        JournalEvent.Summary summary = null;
+        boolean isSegment = false;
+        boolean summarising = false;
         for (JournalEntry entry : journal) {
-            switch (JournalCodec.decode(entry)) {
+            JournalEvent event = JournalCodec.decode(entry);
+            if (event instanceof JournalEvent.ModelCallStarted call) {
+                summarising = call.summarising() != null;
+            }
+            if (summarising && isOfModelCall(event)) {
+                // What it said is in the segment that it was made for.
+                continue;
+            }
+            switch (event) {
                 case JournalEvent.RunStarted e -> {
                     previous = e.previousRunId() == null ? null : new RunId(e.previousRunId());
                     fingerprint = e.fingerprint();
@@ -106,6 +126,19 @@ final class EarlierTurns {
                 }
                 case JournalEvent.RunResumed e -> fingerprint = e.fingerprint();
                 case JournalEvent.MessageAdded e -> messages.add(e.message());
+                case JournalEvent.SegmentStarted e -> {
+                    previous = null;
+                    fingerprint = e.fingerprint();
+                    messages.clear();
+                    messages.addAll(e.messages());
+                    summary = e.summary();
+                    isSegment = true;
+                    saved.clear();
+                    e.savedResults().forEach(each -> saved.add(SavedResults.Saved.of(each)));
+                    // None of the reasoning before it is left.
+                    origins.clear();
+                    reusable = true;
+                }
                 case JournalEvent.ModelCallStarted e -> {
                     called = new ModelName(e.provider(), e.model());
                     answering = called;
@@ -140,9 +173,21 @@ final class EarlierTurns {
                 default -> { }
             }
         }
-        return new Completed(previous, messages,
+        return new Completed(previous, messages, summary, isSegment,
                 reusable && origins.size() == 1 ? origins.iterator().next() : null, saved,
                 new Origin(fingerprint, called.provider(), called.model()), reported);
+    }
+
+    private static boolean isOfModelCall(JournalEvent event) {
+        return event instanceof JournalEvent.ModelCallStarted
+                || event instanceof JournalEvent.ModelAttemptStarted
+                || event instanceof JournalEvent.ModelFallback
+                || event instanceof JournalEvent.ModelCallFinished;
+    }
+
+    /** What the first of the messages starts with, or null if nothing was summarised. */
+    JournalEvent.Summary summary() {
+        return turns.isEmpty() ? null : turns.getFirst().summary();
     }
 
     /** The large tool results that the turns saved, oldest first. */
@@ -186,7 +231,7 @@ final class EarlierTurns {
             if (hasTools) {
                 add(messages, turn, current.equals(turn.origin()), prompts);
             } else {
-                addText(messages, turn, current.equals(turn.origin()));
+                addText(messages, turn, current.equals(turn.origin()), prompts);
             }
         }
         return messages;
@@ -196,9 +241,9 @@ final class EarlierTurns {
             List<Message> messages, Completed turn, boolean keepReasoning, Prompts prompts) {
         Message last = turn.messages().getLast();
         for (Message message : turn.messages()) {
-            Message sent = keepReasoning ? message : withoutReasoning(message);
+            Message sent = keepReasoning ? message : NeutralMessages.withoutReasoning(message);
             // Providers reject an earlier answer that says nothing.
-            if ((!keepReasoning || message == last) && saysNothing(sent)) {
+            if ((!keepReasoning || message == last) && NeutralMessages.saysNothing(sent)) {
                 continue;
             }
             messages.add(sent);
@@ -218,64 +263,53 @@ final class EarlierTurns {
      * Adds a turn for an agent without tools. If the turn was another agent's, that is only its
      * input and its answer, because what came between belongs to the tool calls.
      */
-    private static void addText(List<Message> messages, Completed turn, boolean keepReasoning) {
+    private static void addText(
+            List<Message> messages, Completed turn, boolean keepReasoning, Prompts prompts) {
         if (keepReasoning) {
             // The turn had no tools either, so only its last answer could need leaving out.
             add(messages, turn, true, Prompts.DEFAULTS);
             return;
         }
-        messages.add(turn.messages().getFirst());
-        Message answer = turn.messages().getLast();
+        if (turn.isSegment()) {
+            addTexts(messages, turn.messages(), prompts);
+        } else {
+            messages.add(turn.messages().getFirst());
+        }
+        addAnswer(messages, turn.messages().getLast());
+    }
+
+    /** Adds the inputs and answers that a segment has before its last answer. */
+    private static void addTexts(
+            List<Message> messages, List<Message> segment, Prompts prompts) {
+        for (int i = 0; i < segment.size() - 1; i++) {
+            Message message = segment.get(i);
+            if (message.role() == Message.Role.USER) {
+                messages.add(message);
+            } else if (message.role() == Message.Role.ASSISTANT
+                    && (message.toolCalls().isEmpty()
+                            || isAccepted(segment.get(i + 1), prompts))) {
+                addAnswer(messages, message);
+            }
+        }
+    }
+
+    /** Whether these results only say that an answer was submitted. */
+    private static boolean isAccepted(Message results, Prompts prompts) {
+        return results.role() == Message.Role.TOOL && results.parts().stream().allMatch(
+                part -> part instanceof Part.ToolResult result
+                        && result.content().equals(prompts.outputAccepted()));
+    }
+
+    private static void addAnswer(List<Message> messages, Message answer) {
         List<Part> parts = new ArrayList<>();
-        for (Part part : withoutReasoning(answer).parts()) {
+        for (Part part : NeutralMessages.withoutReasoning(answer).parts()) {
             parts.add(part instanceof Part.ToolCall call
                     ? new Part.Text(call.argumentsJson())
                     : part);
         }
         Message sent = new Message(answer.role(), parts);
-        if (!saysNothing(sent)) {
+        if (!NeutralMessages.saysNothing(sent)) {
             messages.add(sent);
         }
-    }
-
-    private static boolean saysNothing(Message message) {
-        return message.role() == Message.Role.ASSISTANT
-                && message.toolCalls().isEmpty() && message.text().isBlank();
-    }
-
-    /**
-     * Leaves out what only the provider understands. That includes the provider's own form of
-     * text and tool calls, which can refer to the reasoning or carry its signature. Text on its
-     * own is left out if it is blank, because another provider can reject it.
-     */
-    private static Message withoutReasoning(Message message) {
-        if (message.role() == Message.Role.USER) {
-            return message;
-        }
-        List<Part> parts = new ArrayList<>();
-        // Joined, so that a blank part between two others still separates them.
-        StringBuilder text = new StringBuilder();
-        for (Part part : message.parts()) {
-            switch (part) {
-                case Part.Text more -> text.append(more.text());
-                case Part.ToolCall call -> {
-                    addText(parts, text);
-                    parts.add(new Part.ToolCall(
-                            call.id(), call.name(), call.argumentsJson(), null));
-                }
-                case Part.ToolResult result -> parts.add(result);
-                case Part.Reasoning reasoning -> { }
-                case Part.Opaque opaque -> { }
-            }
-        }
-        addText(parts, text);
-        return new Message(message.role(), parts);
-    }
-
-    private static void addText(List<Part> parts, StringBuilder text) {
-        if (!text.toString().isBlank()) {
-            parts.add(new Part.Text(text.toString()));
-        }
-        text.setLength(0);
     }
 }

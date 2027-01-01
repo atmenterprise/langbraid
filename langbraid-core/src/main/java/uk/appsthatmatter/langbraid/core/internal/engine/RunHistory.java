@@ -22,7 +22,11 @@ import uk.appsthatmatter.langbraid.core.observe.TraceRef;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.run.Usage;
 
-/** What a run's journal says has happened so far, as needed to resume it. */
+/**
+ * What a run's journal says has happened so far, as needed to resume it. It can be read from the
+ * run's latest segment on, and is then the same as if the whole journal was read: whatever is
+ * added here must also be in {@link JournalEvent.SegmentStarted}, or not matter after one.
+ */
 final class RunHistory {
 
     private final RunId id;
@@ -31,7 +35,7 @@ final class RunHistory {
     /** The tool calls of the latest model response, by the model's ID for each call. */
     private final Map<String, ToolCallState> turn = new LinkedHashMap<>();
     private final Map<String, ToolCallState> byCallId = new HashMap<>();
-    private JournalEvent.RunStarted started;
+    private JournalEvent.RunOrigin started;
     private String fingerprint;
     /** The model of the latest call, and of the first answered since the agent last changed. */
     private ModelInfo called;
@@ -52,6 +56,17 @@ final class RunHistory {
     private ChatRequest changedRequest;
     private ContextAssembler.Reported reported;
     private JournalEvent.ContextAssembled unanswered;
+    /** What the latest segment started with, or null if the whole conversation is one. */
+    private JournalEvent.SegmentStarted segment;
+    private final List<SavedResults.Saved> carriedResults = new ArrayList<>();
+    /** Whether the agent changed, and nothing was sent to the model since. */
+    private boolean changed;
+    /** The calls that summarise, of which the answers were not used yet. */
+    private final Map<String, JournalEvent.Summarising> summarising = new LinkedHashMap<>();
+    private final List<Summarised> summarised = new ArrayList<>();
+
+    /** A summarising call that was answered. */
+    record Summarised(String callId, ChatRequest request, ChatResponse response) {}
 
     private RunHistory(RunId id) {
         this.id = id;
@@ -61,7 +76,7 @@ final class RunHistory {
      * @throws IllegalArgumentException if the store doesn't have the run, or it is not an agent's
      */
     static RunHistory read(RunStore store, RunId id) {
-        List<JournalEntry> journal = store.read(id);
+        List<JournalEntry> journal = JournalCodec.readLatestSegment(store, id);
         if (journal.isEmpty()) {
             throw new IllegalArgumentException("Unknown run " + id);
         }
@@ -69,7 +84,7 @@ final class RunHistory {
     }
 
     /**
-     * Reads a journal that is already loaded and not empty.
+     * Reads a journal that is already loaded and not empty, in full or from its latest segment.
      *
      * @throws IllegalArgumentException if it is not an agent's
      */
@@ -78,22 +93,27 @@ final class RunHistory {
             throw new IllegalArgumentException("Run " + id + " never started. Its conversation"
                     + " has gone on without it.");
         }
-        if (!(JournalCodec.decode(journal.getFirst()) instanceof JournalEvent.RunStarted)) {
+        if (!isAgents(JournalCodec.decode(journal.getFirst()))) {
             throw new IllegalArgumentException("Run " + id + " is not an agent's run");
         }
         RunHistory history = new RunHistory(id);
         for (JournalEntry entry : journal) {
             history.add(store, JournalCodec.decode(entry));
         }
-        history.size = journal.size();
+        history.size = journal.getLast().sequence() + 1;
         return history;
+    }
+
+    private static boolean isAgents(JournalEvent first) {
+        return first instanceof JournalEvent.RunStarted
+                || first instanceof JournalEvent.SegmentStarted;
     }
 
     private void add(RunStore store, JournalEvent event) {
         last = event;
         switch (event) {
             case JournalEvent.RunStarted e -> {
-                started = e;
+                started = JournalEvent.RunOrigin.of(e);
                 fingerprint = e.fingerprint();
                 messages.add(e.input());
             }
@@ -103,8 +123,11 @@ final class RunHistory {
                     firstAnswered = null;
                     reported = null;
                     unanswered = null;
+                    changed = true;
+                    forgetSummaries();
                 }
             }
+            case JournalEvent.SegmentStarted e -> startSegment(e);
             case JournalEvent.MessageAdded e -> {
                 messages.add(e.message());
                 List<String> requested = turn.values().stream().map(ToolCallState::callId).toList();
@@ -115,25 +138,45 @@ final class RunHistory {
             }
             case JournalEvent.ModelCallStarted e -> {
                 count(e.callId());
+                if (e.summarising() != null) {
+                    summarising.put(e.callId(), e.summarising());
+                    return;
+                }
                 called = new ModelInfo(e.provider(), e.model(), Set.of());
                 sentMessages = e.messageCount();
                 attempted = false;
                 changedRequest = null;
                 unanswered = null;
             }
-            case JournalEvent.ContextAssembled e -> unanswered = e;
+            case JournalEvent.ContextAssembled e -> {
+                if (!summarising.containsKey(e.callId())) {
+                    unanswered = e;
+                }
+            }
             case JournalEvent.ModelAttemptStarted e -> {
                 modelCalls++;
+                if (summarising.containsKey(e.callId())) {
+                    return;
+                }
                 attempted = true;
                 changedRequest = e.changedRequest();
             }
             case JournalEvent.ModelCallFinished e -> {
-                firstAnswered = firstAnswered == null ? called : firstAnswered;
-                messages.add(e.response().message());
                 usage = usage.plus(e.response().usage());
                 if (e.cost() != null) {
                     cost += RunControl.micros(e.cost().amount());
                 }
+                JournalEvent.Summarising summary = summarising.get(e.callId());
+                if (summary != null) {
+                    summarised.add(new Summarised(
+                            e.callId(), summary.request(), e.response()));
+                    return;
+                }
+                firstAnswered = firstAnswered == null ? called : firstAnswered;
+                messages.add(e.response().message());
+                // In a journal of 0.1.1 the model was sent the conversation as it was.
+                changed = false;
+                forgetSummaries();
                 turn.clear();
                 responseCallId = e.callId();
                 response = e.response();
@@ -179,9 +222,44 @@ final class RunHistory {
         }
     }
 
+    /** Nothing that was read before this matters any more. */
+    private void startSegment(JournalEvent.SegmentStarted e) {
+        segment = e;
+        started = e.run();
+        fingerprint = e.fingerprint();
+        changed = false;
+        messages.clear();
+        messages.addAll(e.messages().subList(e.earlier(), e.messages().size()));
+        causes = e.causedBy();
+        turn.clear();
+        byCallId.clear();
+        response = null;
+        responseCallId = null;
+        // The reports and the model only say how to go on with what was sent before.
+        called = null;
+        firstAnswered = null;
+        reported = null;
+        unanswered = null;
+        forgetSummaries();
+        lastCallNumber = e.lastCallNumber();
+        modelCalls = e.modelCalls();
+        usage = e.usage();
+        cost = e.cost() == null ? 0 : RunControl.micros(e.cost().amount());
+        savedResults.clear();
+        carriedResults.clear();
+        e.savedResults().forEach(saved -> carriedResults.add(SavedResults.Saved.of(saved)));
+        traces.clear();
+        traces.addAll(e.traces());
+    }
+
+    private void forgetSummaries() {
+        summarising.clear();
+        summarised.clear();
+    }
+
     /** Includes what the runs it called used, so that they share its limits. */
     private void addChild(RunStore store, RunId child) {
-        List<JournalEntry> journal = store.read(child);
+        List<JournalEntry> journal = JournalCodec.readLatestSegment(store, child);
         if (journal.isEmpty()) {
             return;
         }
@@ -213,8 +291,36 @@ final class RunHistory {
         return id;
     }
 
-    JournalEvent.RunStarted started() {
+    JournalEvent.RunOrigin started() {
         return started;
+    }
+
+    /** What the run's latest segment started with, or null if it never started a new one. */
+    JournalEvent.SegmentStarted segment() {
+        return segment;
+    }
+
+    /**
+     * Whether the agent changed and the model wasn't sent anything since, so that the next call
+     * has to start a new segment.
+     */
+    boolean changed() {
+        return changed;
+    }
+
+    /** The plan of a summary that isn't finished, or null. */
+    JournalEvent.Summarising summarising() {
+        return summarising.isEmpty() ? null : summarising.values().iterator().next();
+    }
+
+    /** The answers that such a summary has so far. */
+    List<Summarised> summarised() {
+        return List.copyOf(summarised);
+    }
+
+    /** The large results that the latest segment started with, which can be of earlier turns. */
+    List<SavedResults.Saved> carriedResults() {
+        return List.copyOf(carriedResults);
     }
 
     /** The agent's fingerprint when the run last started or resumed. */
@@ -230,7 +336,7 @@ final class RunHistory {
         return firstAnswered;
     }
 
-    /** The large results that the run saved, by call ID. */
+    /** The large results that the run saved since its latest segment started, by call ID. */
     Map<String, SavedResults.Saved> savedResults() {
         return savedResults;
     }
@@ -256,6 +362,7 @@ final class RunHistory {
                 && called.model().equals(model.model());
     }
 
+    /** The run's own messages since its latest segment started. */
     List<Message> messages() {
         return List.copyOf(messages);
     }
@@ -340,7 +447,7 @@ final class RunHistory {
 
     /** The calls a run is waiting for, including those of the runs it called. */
     static List<PendingDecision> pendingIn(RunStore store, RunId id) {
-        List<JournalEntry> journal = store.read(id);
+        List<JournalEntry> journal = JournalCodec.readLatestSegment(store, id);
         if (journal.isEmpty()) {
             return List.of();
         }
@@ -348,7 +455,7 @@ final class RunHistory {
         if (first instanceof JournalEvent.GraphStarted) {
             return GraphRun.pendingIn(store, GraphHistory.of(store, id, journal));
         }
-        if (!(first instanceof JournalEvent.RunStarted)) {
+        if (!isAgents(first)) {
             return List.of();
         }
         RunHistory history = of(store, id, journal);

@@ -29,6 +29,10 @@ final class ContextAssembler {
     static final String OUTPUT_SCHEMA = "output_schema";
     /** The latest thing that the user said. */
     static final String INPUT = "input";
+    /** What a model call summarises. */
+    static final String SUMMARISED = "summarised";
+    /** What replaced the older part of the conversation. */
+    private static final String SUMMARY = "summary";
     private static final String EARLIER_TURNS = "earlier_turns";
     private static final String MESSAGES = "messages";
     private static final String TOOL_RESULTS = "tool_results";
@@ -37,6 +41,8 @@ final class ContextAssembler {
     private static final int CHARACTERS_PER_TOKEN = 4;
     /** From this part of the budget on, an estimate isn't good enough. */
     private static final double NEAR = 0.8;
+    /** From this part of the budget on, the conversation is summarised if that saves enough. */
+    private static final double CROWDED = 0.85;
     /** So far over the budget, results are shortened before anything is counted. */
     private static final int FAR_OVER = 2;
     /** Shortened results aim a little below the budget, because estimates can be low. */
@@ -87,6 +93,17 @@ final class ContextAssembler {
          * in the way. Otherwise the instructions, tools and latest input alone are too much.
          */
         boolean fitsWithoutHistory() {
+            return tokensWithoutHistory() <= event.budget();
+        }
+
+        /** Whether the call takes so much of the budget that the history should get shorter. */
+        boolean isCrowded() {
+            return event != null && event.budget() != null
+                    && event.tokens() > event.budget() * CROWDED;
+        }
+
+        /** The tokens of the instructions, tools and latest input. */
+        long tokensWithoutHistory() {
             long needed = 0;
             for (JournalEvent.ContextSection section : event.sections()) {
                 needed += switch (section.name()) {
@@ -94,7 +111,7 @@ final class ContextAssembler {
                     default -> 0;
                 };
             }
-            return needed <= event.budget();
+            return needed;
         }
 
         JournalEvent.ContextAssembled eventFor(String callId) {
@@ -109,6 +126,11 @@ final class ContextAssembler {
      */
     void decided(JournalEvent.ContextAssembled unanswered) {
         decided = unanswered;
+    }
+
+    /** Whether the next call was decided before, and will be sent as it was then. */
+    boolean isDecided(boolean unsent) {
+        return decided != null && !unsent && Objects.equals(decided.budget(), budget.tokens());
     }
 
     /** Remembers how many tokens the latest call really had, to correct the next estimates. */
@@ -134,23 +156,24 @@ final class ContextAssembler {
      * Decides what to send.
      *
      * @param request the next request, with everything in full
-     * @param earlier how many of its messages are from earlier turns
+     * @param conversation where its messages come from
      * @param unsent whether the last message has never been sent, so that it can be shortened
      * @param partials the results in the last message that show part of a saved one
      */
-    Assembly assemble(ChatRequest request, int earlier, boolean unsent,
+    Assembly assemble(ChatRequest request, Conversation conversation, boolean unsent,
             List<SavedResults.Partial> partials) {
         if (!budget.recorded()) {
             return new Assembly(request, null);
         }
+        boolean isDecided = isDecided(unsent);
         JournalEvent.ContextAssembled before = decided;
         decided = null;
-        if (before != null && !unsent && Objects.equals(before.budget(), budget.tokens())) {
+        if (isDecided) {
             return new Assembly(request, before);
         }
         boolean canShorten = unsent
                 && request.messages().getLast().role() == Message.Role.TOOL;
-        Scale scale = scale(request, earlier);
+        Scale scale = scale(request, conversation.earlierSize());
         ChatRequest current = request;
         for (int tries = 1; ; tries++) {
             long size = size(current);
@@ -176,7 +199,7 @@ final class ContextAssembler {
                 }
             }
             return new Assembly(current, new JournalEvent.ContextAssembled(null, tokens, counted,
-                    budget.tokens(), sections(current, earlier, tokens),
+                    budget.tokens(), sections(current, conversation, tokens),
                     shortened(request, current, partials)));
         }
     }
@@ -356,18 +379,28 @@ final class ContextAssembler {
 
     /** Divides the tokens between the parts of the request, by their length. */
     private static List<JournalEvent.ContextSection> sections(
-            ChatRequest request, int earlier, long tokens) {
-        List<Message> own = request.messages().subList(earlier, request.messages().size());
-        List<Message> later = own.subList(1, own.size());
+            ChatRequest request, Conversation conversation, long tokens) {
+        int input = conversation.inputPosition();
+        List<Message> messages = new ArrayList<>(request.messages());
+        List<Message> summary = List.of();
+        if (conversation.summary() != null) {
+            Message first = messages.getFirst();
+            summary = List.of(new Message(first.role(), first.parts().subList(0, 1)));
+            messages.set(0, new Message(first.role(),
+                    SegmentContent.partsWithoutSummary(conversation, 0, first)));
+        }
+        List<Message> later = messages.subList(input + 1, messages.size());
         List<String> names = new ArrayList<>();
         List<Long> sizes = new ArrayList<>();
         add(names, sizes, INSTRUCTIONS, part(request.instructions(), List.of(), List.of(), null));
         add(names, sizes, TOOLS, part("", List.of(), request.tools(), null));
         add(names, sizes, OUTPUT_SCHEMA,
                 part("", List.of(), List.of(), request.outputSchemaJson()));
+        add(names, sizes, SUMMARY, part("", summary, List.of(), null));
         add(names, sizes, EARLIER_TURNS,
-                part("", request.messages().subList(0, earlier), List.of(), null));
-        add(names, sizes, INPUT, part("", own.subList(0, 1), List.of(), null));
+                part("", messages.subList(0, input), List.of(), null));
+        add(names, sizes, INPUT,
+                part("", messages.subList(input, input + 1), List.of(), null));
         add(names, sizes, MESSAGES, part("", later.stream()
                 .filter(message -> message.role() != Message.Role.TOOL).toList(),
                 List.of(), null));
@@ -418,6 +451,17 @@ final class ContextAssembler {
             }
         }
         return request.estimatedInputTokens() + more / CHARACTERS_PER_TOKEN;
+    }
+
+    /** The estimated tokens of messages, before any correction. */
+    static long size(List<Message> messages) {
+        return size(part("", messages, List.of(), null));
+    }
+
+    /** The tokens of a call for each estimated token, for estimating the parts of it. */
+    static double rate(Assembly assembly) {
+        return Math.clamp((double) assembly.event().tokens()
+                / Math.max(1, size(assembly.request())), 1, MAX_RATE);
     }
 
     /** How many Latin characters take as many tokens as this text. */

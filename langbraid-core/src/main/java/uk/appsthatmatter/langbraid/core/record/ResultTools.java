@@ -24,9 +24,33 @@ final class ResultTools {
     /** The tools that each call to {@code read_result} read from, by the model's ID for it. */
     private final Map<String, Set<String>> readFrom = new HashMap<>();
     private final Set<String> all = new TreeSet<>();
+    /** The tools whose content each summary can repeat, by the text that the model is sent. */
+    private final Map<String, Set<String>> summaries = new HashMap<>();
 
     void offered(List<ToolSpec> tools) {
         tools.forEach(tool -> all.add(tool.name()));
+    }
+
+    void offered(String tool) {
+        all.add(tool);
+    }
+
+    /** Adds the tools whose results a message has, which can be those of an earlier turn. */
+    void offeredIn(Message message) {
+        for (Part part : message.parts()) {
+            if (part instanceof Part.ToolResult result) {
+                all.add(result.toolName());
+            }
+        }
+    }
+
+    void summary(String sent, List<String> tools) {
+        summaries.put(sent, Set.copyOf(tools));
+    }
+
+    /** The tools whose content a text can repeat because it is a summary, otherwise null. */
+    Set<String> summarisedIn(String text) {
+        return summaries.get(text);
     }
 
     /** @param tool the tool whose result was read, or null if that isn't known */
@@ -60,14 +84,9 @@ final class ResultTools {
     ResultTools in(ChatRequest request) {
         ResultTools unknown = new ResultTools();
         unknown.all.addAll(all);
+        unknown.summaries.putAll(summaries);
         unknown.offered(request.tools());
-        for (Message message : request.messages()) {
-            for (Part part : message.parts()) {
-                if (part instanceof Part.ToolResult result) {
-                    unknown.all.add(result.toolName());
-                }
-            }
-        }
+        request.messages().forEach(unknown::offeredIn);
         return unknown;
     }
 

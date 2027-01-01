@@ -37,6 +37,8 @@ def explain(record: dict[str, Any]) -> list[str]:
             f"The run reached its {limit['name']} limit: used {limit['used']}"
             f" of {limit['allowed']}."
         )
+    for segment in run.get("segments", []):
+        causes.extend(_segment(segment))
     for operation in record["operations"]:
         kind = operation.get("type")
         if kind == "model_call":
@@ -46,6 +48,17 @@ def explain(record: dict[str, Any]) -> list[str]:
         elif kind == "step":
             causes.extend(_step(operation))
     return causes
+
+
+def _segment(segment: dict[str, Any]) -> list[str]:
+    if segment["reason"] == "context" and "summary" in segment:
+        return [
+            "The conversation came close to its context budget, so older messages were replaced"
+            f" by a summary: {value(segment['summary'])!r}."
+        ]
+    if segment["reason"] == "agent_changed":
+        return ["The run went on with a changed agent, without its earlier reasoning."]
+    return []
 
 
 def _model_call(call: dict[str, Any]) -> list[str]:

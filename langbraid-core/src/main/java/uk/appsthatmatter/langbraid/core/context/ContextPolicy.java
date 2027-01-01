@@ -30,7 +30,8 @@ package uk.appsthatmatter.langbraid.core.context;
  *
  * <p>What the model has already been sent is never changed. If the latest tool results don't fit,
  * they are shortened before they are sent. If the call still doesn't fit, the run ends with
- * {@link uk.appsthatmatter.langbraid.core.run.Limit#CONTEXT}.
+ * {@link uk.appsthatmatter.langbraid.core.run.Limit#CONTEXT}. An agent with a compactor replaces
+ * the older part of the conversation by a summary before it comes to that.
  *
  * <p><b>Large tool results.</b> If the agent has a content store, a result larger than
  * {@code maxResultBytes} is saved there. The model gets the first {@code previewBytes} of it, and

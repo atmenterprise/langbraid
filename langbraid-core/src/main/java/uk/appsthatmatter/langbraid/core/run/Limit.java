@@ -22,7 +22,8 @@ public enum Limit {
     COST,
     /**
      * Input tokens of one model call. The next call would have needed more than the agent's
-     * {@link uk.appsthatmatter.langbraid.core.context.ContextPolicy} allows.
+     * {@link uk.appsthatmatter.langbraid.core.context.ContextPolicy} allows,
+     * and the conversation could not be made shorter.
      */
     CONTEXT
 }

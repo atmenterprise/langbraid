@@ -4,11 +4,13 @@
 package uk.appsthatmatter.langbraid.core.internal.engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import uk.appsthatmatter.langbraid.core.content.ContentRef;
@@ -19,6 +21,8 @@ import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 import uk.appsthatmatter.langbraid.core.tool.ToolOutput;
 
@@ -37,7 +41,12 @@ final class SavedResults {
      * @param run the run that saved it
      * @param tool the tool that returned it
      */
-    record Saved(RunId run, String tool, ContentRef ref) {}
+    record Saved(RunId run, String tool, ContentRef ref) {
+
+        static Saved of(JournalEvent.SavedResult result) {
+            return new Saved(new RunId(result.runId()), result.tool(), result.content());
+        }
+    }
 
     private final AgentDefinition<?> agent;
     private final RunId run;
@@ -86,7 +95,10 @@ final class SavedResults {
             // The agent has changed, which the application allowed.
             return;
         }
-        for (Saved saved : new HashSet<>(history.savedResults().values())) {
+        Set<Saved> own = new HashSet<>(history.savedResults().values());
+        history.carriedResults().stream()
+                .filter(saved -> saved.run().equals(history.id())).forEach(own::add);
+        for (Saved saved : own) {
             store.read(saved.run(), saved.ref());
         }
     }
@@ -98,6 +110,52 @@ final class SavedResults {
             readable.merge(saved.ref().id(), saved,
                     (known, other) -> known.run().equals(run) ? known : other);
         }
+    }
+
+    /**
+     * Adds the results that the run's latest segment of the conversation started with.
+     *
+     * @param areChecked whether {@link #check} has been called, which checks the run's own
+     */
+    void addCarried(List<Saved> results, boolean areChecked) {
+        addEarlier(results);
+        if (areChecked) {
+            results.stream().filter(saved -> saved.run().equals(run)).forEach(checked::add);
+        }
+    }
+
+    /**
+     * Forgets every result whose ID is in none of these messages. The model doesn't know of it
+     * any more, and a new segment doesn't carry it on.
+     */
+    void keepMentioned(List<Message> messages) {
+        StringBuilder text = new StringBuilder();
+        for (Message message : messages) {
+            for (Part part : message.parts()) {
+                switch (part) {
+                    case Part.Text value -> text.append(value.text()).append('\n');
+                    case Part.ToolCall call -> text.append(call.argumentsJson()).append('\n');
+                    case Part.ToolResult result -> text.append(result.content()).append('\n');
+                    case Part.Reasoning reasoning -> { }
+                    case Part.Opaque opaque -> { }
+                }
+            }
+        }
+        readable.keySet().removeIf(id -> text.indexOf(id) < 0);
+    }
+
+    /** What the model may read, in a fixed order. */
+    List<JournalEvent.SavedResult> carried() {
+        return readable.values().stream()
+                .sorted(Comparator.comparing(saved -> saved.ref().id()))
+                .map(saved -> new JournalEvent.SavedResult(
+                        saved.run().value(), saved.tool(), saved.ref()))
+                .toList();
+    }
+
+    /** The tools whose results the model may read. */
+    Set<String> tools() {
+        return readable.values().stream().map(Saved::tool).collect(Collectors.toSet());
     }
 
     /**

@@ -25,6 +25,7 @@ import uk.appsthatmatter.langbraid.core.agent.Agent;
 import uk.appsthatmatter.langbraid.core.agent.AgentBuilder;
 import uk.appsthatmatter.langbraid.core.agent.Graph;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
+import uk.appsthatmatter.langbraid.core.compaction.Compactor;
 import uk.appsthatmatter.langbraid.core.content.InMemoryContentStore;
 import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.journal.InMemoryRunStore;
@@ -104,6 +105,23 @@ class RunRecordCasesTest {
                 .contentStore(new InMemoryContentStore())
                 .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(250)).build();
         write("context-limit", agent.runRecord(agent.run("Look up order 7").run()));
+    }
+
+    @Test
+    void summarisedConversation() {
+        Tool verbose = Tools.of("lookup", "Look up an order", Order.class, ToolEffect.READ_ONLY,
+                (order, context) -> "Order " + order.id() + " was shipped. " + "x".repeat(4200));
+        ScriptedModel model = ScriptedModel.of(
+                toolCalls(toolCall("1", "lookup", "{\"id\":\"7\"}")),
+                toolCalls(toolCall("2", "lookup", "{\"id\":\"8\"}")),
+                text("Order 7 was shipped."),
+                text("Orders 7 and 8 were shipped."));
+        Agent<String> agent = Agent.builder("orders").model(model).tools(verbose).store(store)
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(2400))
+                .compactor(Compactor.summarising()).build();
+        RunResult<String> result = agent.run("Where are orders 7 and 8?");
+        assertInstanceOf(RunResult.Completed.class, result);
+        write("summarised-conversation", agent.runRecord(result.run()));
     }
 
     @Test

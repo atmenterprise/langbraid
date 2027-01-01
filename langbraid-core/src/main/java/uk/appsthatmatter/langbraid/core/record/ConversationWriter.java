@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
@@ -52,6 +53,24 @@ final class ConversationWriter {
         return conversation;
     }
 
+    /**
+     * The request of a call that summarises the conversation.
+     *
+     * @param tools the tools whose content its text can repeat
+     */
+    ObjectNode writeDerived(ChatRequest request, Set<String> tools) {
+        ResultTools derived = resultTools.in(request);
+        for (Message message : request.messages()) {
+            for (Part part : message.parts()) {
+                if (part instanceof Part.Text text) {
+                    derived.summary(text.text(), List.copyOf(tools));
+                }
+            }
+        }
+        return new ConversationWriter(values, derived)
+                .write(request.instructions(), request.tools(), request.messages());
+    }
+
     private static ObjectNode tool(ToolSpec tool) {
         ObjectNode json = Json.object()
                 .put("name", tool.name())
@@ -71,8 +90,7 @@ final class ConversationWriter {
     private ObjectNode part(Part part) {
         ObjectNode json = Json.object();
         switch (part) {
-            case Part.Text text -> json.put("type", "text")
-                    .set("text", values.text(Redaction.Field.MESSAGE_TEXT, null, text.text()));
+            case Part.Text text -> json.put("type", "text").set("text", text(text.text()));
             case Part.Reasoning reasoning -> json.put("type", "reasoning")
                     .set("text", reasoning.text().isEmpty()
                             ? ValueCapture.notRecorded("The provider gave no readable reasoning.")
@@ -91,6 +109,13 @@ final class ConversationWriter {
                     json.put("type", "opaque").put("provider", opaque.providerData().provider());
         }
         return json;
+    }
+
+    private ObjectNode text(String text) {
+        Set<String> tools = resultTools.summarisedIn(text);
+        return tools == null
+                ? values.text(Redaction.Field.MESSAGE_TEXT, null, text)
+                : values.derived(tools, text);
     }
 
     static String lowerCase(Enum<?> value) {

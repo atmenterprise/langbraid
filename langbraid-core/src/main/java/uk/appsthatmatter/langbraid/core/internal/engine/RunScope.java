@@ -237,6 +237,11 @@ final class RunScope implements RunContext {
         return call(id + "/" + calls.incrementAndGet());
     }
 
+    /** The highest call number used so far. */
+    int lastCallNumber() {
+        return calls.get();
+    }
+
     /** A call that the journal already has. */
     CallScope call(String callId) {
         return new CallScope(this, callId);
