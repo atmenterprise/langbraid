@@ -45,7 +45,10 @@ record ContextBudget(Long tokens, int maxResultBytes, int previewBytes, boolean 
         if (window == null) {
             return null;
         }
-        long answer = Math.min(agent.maxOutputTokens(), window / 4);
+        // An answer can't take more than is left, whatever the agent allows it.
+        long answer = agent.maxOutputTokens() <= window / 2
+                ? agent.maxOutputTokens()
+                : window / 4;
         return Math.max(1, window - answer - window / 10);
     }
 }

@@ -15,6 +15,7 @@ import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ChatResponse;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.observe.TraceRef;
@@ -47,7 +48,8 @@ final class RunHistory {
     /** By the call that saved each, in order. */
     private final Map<String, SavedResults.Saved> savedResults = new LinkedHashMap<>();
     private int sentMessages;
-    private boolean requestChanged;
+    private boolean attempted;
+    private ChatRequest changedRequest;
     private ContextAssembler.Reported reported;
     private JournalEvent.ContextAssembled unanswered;
 
@@ -115,13 +117,15 @@ final class RunHistory {
                 count(e.callId());
                 called = new ModelInfo(e.provider(), e.model(), Set.of());
                 sentMessages = e.messageCount();
-                requestChanged = false;
+                attempted = false;
+                changedRequest = null;
                 unanswered = null;
             }
             case JournalEvent.ContextAssembled e -> unanswered = e;
             case JournalEvent.ModelAttemptStarted e -> {
                 modelCalls++;
-                requestChanged = e.changedRequest() != null;
+                attempted = true;
+                changedRequest = e.changedRequest();
             }
             case JournalEvent.ModelCallFinished e -> {
                 firstAnswered = firstAnswered == null ? called : firstAnswered;
@@ -133,8 +137,8 @@ final class RunHistory {
                 turn.clear();
                 responseCallId = e.callId();
                 response = e.response();
-                reported = ContextAssembler.reported(
-                        sentMessages, e.response().usage().inputTokens(), requestChanged);
+                reported = ContextAssembler.reported(sentMessages,
+                        e.response().usage().inputTokens(), attempted, changedRequest);
                 unanswered = null;
             }
             case JournalEvent.ToolRequested e -> {

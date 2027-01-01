@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Optional;
 import java.util.Set;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 
@@ -28,6 +29,13 @@ final class ValueCapture {
         return redactedTool(tools)
                 .map(tool -> text(Redaction.Field.TOOL_RESULT, tool, value))
                 .orElseGet(() -> Json.object().put("state", "recorded").put("value", value));
+    }
+
+    /** Captures a tool's arguments, which for {@code read_result} say what was read. */
+    ObjectNode arguments(String tool, Set<String> tools, String value) {
+        return tool.equals(ContextPolicy.READ_RESULT) && isResultRedacted(tools)
+                ? toolResult(tools, value)
+                : json(Redaction.Field.TOOL_ARGUMENTS, tool, value);
     }
 
     /** Whether the results of one of these tools are redacted. */

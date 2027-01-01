@@ -41,7 +41,7 @@ final class ContextAssembler {
     private static final int FAR_OVER = 2;
     /** Shortened results aim a little below the budget, because estimates can be low. */
     private static final double TARGET = 0.9;
-    private static final int MAX_TRIES = 3;
+    private static final int MAX_TRIES = 4;
     /** Shorter results stay whole. */
     private static final int MIN_RESULT_CHARACTERS = 512;
     private static final int MIN_SHOWN_CHARACTERS = 128;
@@ -64,9 +64,11 @@ final class ContextAssembler {
     /**
      * What the provider said about an earlier call of the run.
      *
-     * @param messageCount how many of the run's own messages the call sent
+     * @param messageCount how many of the run's own messages the call sent, or less than 0 if it
+     *     didn't send the last messages of earlier turns either
+     * @param sentSize the estimated size of what an interceptor sent instead, or null
      */
-    record Reported(int messageCount, long inputTokens) {}
+    record Reported(int messageCount, long inputTokens, Long sentSize) {}
 
     /**
      * What one model call sends.
@@ -102,28 +104,30 @@ final class ContextAssembler {
     }
 
     /**
-     * Continues from what the journal says, so that a resumed run decides as it did before.
-     *
-     * @param lastReport what the provider said about the latest answered call, or null
-     * @param unanswered what was decided for a call that was started but not answered, which is
-     *     made again, or null
+     * Uses what the journal says was decided for a call that was started but not answered, so
+     * that a resumed run decides the same when it makes the call again. Null if there is none.
      */
-    void continueFrom(Reported lastReport, JournalEvent.ContextAssembled unanswered) {
-        reported = lastReport;
+    void decided(JournalEvent.ContextAssembled unanswered) {
         decided = unanswered;
     }
 
-    /** Remembers how many tokens a call really had, to correct the next estimates. */
-    void answered(int messageCount, long inputTokens, boolean changedByInterceptor) {
-        reported = reported(messageCount, inputTokens, changedByInterceptor);
+    /** Remembers how many tokens the latest call really had, to correct the next estimates. */
+    void answered(Reported value) {
+        reported = value;
     }
 
-    /** Returns null if the count says nothing about the messages that the run has. */
-    static Reported reported(
-            int messageCount, long inputTokens, boolean changedByInterceptor) {
-        return changedByInterceptor || inputTokens <= 0
+    /**
+     * Describes an answered call, or returns null if its usage says nothing.
+     *
+     * @param attempted whether the model was asked, and not only an interceptor
+     * @param changedRequest what was sent if an interceptor changed it, otherwise null
+     */
+    static Reported reported(int messageCount, long inputTokens, boolean attempted,
+            ChatRequest changedRequest) {
+        return !attempted || inputTokens <= 0
                 ? null
-                : new Reported(messageCount, inputTokens);
+                : new Reported(messageCount, inputTokens,
+                        changedRequest == null ? null : size(changedRequest));
     }
 
     /**
@@ -132,10 +136,10 @@ final class ContextAssembler {
      * @param request the next request, with everything in full
      * @param earlier how many of its messages are from earlier turns
      * @param unsent whether the last message has never been sent, so that it can be shortened
-     * @param saved the results in the last message that were already replaced by a preview
+     * @param partials the results in the last message that show part of a saved one
      */
     Assembly assemble(ChatRequest request, int earlier, boolean unsent,
-            List<JournalEvent.ShortenedResult> saved) {
+            List<SavedResults.Partial> partials) {
         if (!budget.recorded()) {
             return new Assembly(request, null);
         }
@@ -149,7 +153,7 @@ final class ContextAssembler {
         Scale scale = scale(request, earlier);
         ChatRequest current = request;
         for (int tries = 1; ; tries++) {
-            long size = current.estimatedInputTokens();
+            long size = size(current);
             long tokens = scale.tokens(size);
             boolean counted = false;
             if (isNear(tokens) && !(canShorten && tries == 1 && isFarOver(tokens))) {
@@ -157,12 +161,15 @@ final class ContextAssembler {
                 if (count.isPresent()) {
                     tokens = count.getAsLong();
                     counted = true;
-                    scale = new Scale(size, tokens, 1, Math.min(1, (double) tokens / size));
+                    double rate = (double) tokens / size;
+                    // The results may have fewer tokens than the rest. The last try allows for it.
+                    scale = new Scale(
+                            size, tokens, rate, tries < MAX_TRIES - 1 ? rate : Math.min(1, rate));
                 }
             }
             if (budget.tokens() != null && tokens > budget.tokens()
                     && canShorten && tries < MAX_TRIES) {
-                ChatRequest shorter = shorten(request, current, scale);
+                ChatRequest shorter = shorten(request, current, scale, partials);
                 if (shorter != null) {
                     current = shorter;
                     continue;
@@ -170,7 +177,7 @@ final class ContextAssembler {
             }
             return new Assembly(current, new JournalEvent.ContextAssembled(null, tokens, counted,
                     budget.tokens(), sections(current, earlier, tokens),
-                    shortened(request, current, saved)));
+                    shortened(request, current, partials)));
         }
     }
 
@@ -206,13 +213,14 @@ final class ContextAssembler {
         if (reported == null) {
             return new Scale(0, 0, 1, 1);
         }
-        long size = with(request, request.messages().subList(
-                0, earlier + reported.messageCount())).estimatedInputTokens();
+        long size = size(with(request, request.messages().subList(
+                0, Math.max(0, earlier + reported.messageCount()))));
+        long sent = reported.sentSize() == null ? size : reported.sentSize();
         // Less than half of the estimate is not believable, so the budget would be no protection.
-        long known = Math.max(reported.inputTokens(), size / 2);
-        double rate = size < MIN_MEASURED_TOKENS
+        long known = reported.inputTokens() < sent / 2 ? sent : reported.inputTokens();
+        double rate = sent < MIN_MEASURED_TOKENS
                 ? 1
-                : Math.clamp((double) known / size, 1, MAX_RATE);
+                : Math.clamp((double) known / sent, 1, MAX_RATE);
         return new Scale(size, known, rate, 1);
     }
 
@@ -237,53 +245,82 @@ final class ContextAssembler {
     }
 
     /** Returns the request with shorter results, or null if they can't be shorter than now. */
-    private ChatRequest shorten(ChatRequest full, ChatRequest current, Scale scale) {
+    private ChatRequest shorten(ChatRequest full, ChatRequest current, Scale scale,
+            List<SavedResults.Partial> partials) {
         Message results = full.messages().getLast();
         List<Message> others = full.messages().subList(0, full.messages().size() - 1);
         long room = scale.sizeFor((long) (budget.tokens() * TARGET))
-                - with(full, others).estimatedInputTokens();
-        int longest = longestResult(results, Math.max(0, room) * CHARACTERS_PER_TOKEN);
+                - size(with(full, others));
+        long longest = longestResult(results, Math.max(0, room) * CHARACTERS_PER_TOKEN);
         List<Part> parts = new ArrayList<>();
         for (Part part : results.parts()) {
             parts.add(part instanceof Part.ToolResult result
-                            && result.content().length() > longest
-                    ? shorten(result, longest)
+                            && weight(result.content()) > longest
+                    ? shorten(result, longest, partial(partials, result))
                     : part);
         }
         List<Message> messages = new ArrayList<>(others);
         messages.add(new Message(results.role(), parts));
         ChatRequest shorter = with(full, messages);
-        return shorter.estimatedInputTokens() < current.estimatedInputTokens() ? shorter : null;
+        return size(shorter) < size(current) ? shorter : null;
     }
 
-    /** How long each result may be, so that short ones stay whole and long ones share the rest. */
-    private static int longestResult(Message results, long characters) {
-        List<Integer> lengths = results.parts().stream()
+    /** What each result may weigh, so that short ones stay whole and long ones share the rest. */
+    private static long longestResult(Message results, long weight) {
+        List<Long> weights = results.parts().stream()
                 .filter(Part.ToolResult.class::isInstance)
-                .map(part -> ((Part.ToolResult) part).content().length())
+                .map(part -> weight(((Part.ToolResult) part).content()))
                 .sorted()
                 .toList();
-        long left = characters;
-        for (int i = 0; i < lengths.size(); i++) {
-            long share = left / (lengths.size() - i);
-            if (lengths.get(i) > share) {
-                return (int) Math.max(MIN_RESULT_CHARACTERS, share);
+        long left = weight;
+        for (int i = 0; i < weights.size(); i++) {
+            long share = left / (weights.size() - i);
+            if (weights.get(i) > share) {
+                return Math.max(MIN_RESULT_CHARACTERS, share);
             }
-            left -= lengths.get(i);
+            left -= weights.get(i);
         }
-        return Integer.MAX_VALUE;
+        return Long.MAX_VALUE;
     }
 
-    private Part.ToolResult shorten(Part.ToolResult result, int longest) {
+    private static SavedResults.Partial partial(
+            List<SavedResults.Partial> partials, Part.ToolResult result) {
+        return partials.stream()
+                .filter(each -> each.toolCallId().equals(result.callId()))
+                .findFirst().orElse(null);
+    }
+
+    /** @param partial what the result shows, if it is part of a saved one, otherwise null */
+    private Part.ToolResult shorten(
+            Part.ToolResult result, long longest, SavedResults.Partial partial) {
         String content = result.content();
+        if (partial != null) {
+            String note = partial.shorter().showing(content, 1);
+            if (note != null) {
+                // No character weighs more than four, or less than one for each byte.
+                int bytes = (int) Math.max(MIN_SHOWN_CHARACTERS, longest - weight(note));
+                String shorter = partial.shorter().showing(content, bytes);
+                return shorter == null || weight(shorter) >= weight(content)
+                        ? result
+                        : new Part.ToolResult(
+                                result.callId(), result.toolName(), shorter, result.error());
+            }
+        }
         long size = Excerpt.size(content);
         int note = agent.prompts().resultShortened(result.toolName(), size, size, "").length();
-        int shown = Math.max(MIN_SHOWN_CHARACTERS, longest - note);
-        if (shown < content.length() && Character.isSurrogatePair(
+        long room = Math.max(MIN_SHOWN_CHARACTERS, longest - note);
+        int shown = 0;
+        for (long used = 0; shown < content.length(); shown++) {
+            used += weight(content.charAt(shown));
+            if (used > room) {
+                break;
+            }
+        }
+        if (shown > 0 && shown < content.length() && Character.isSurrogatePair(
                 content.charAt(shown - 1), content.charAt(shown))) {
             shown--;
         }
-        String start = content.substring(0, Math.min(shown, content.length()));
+        String start = content.substring(0, shown);
         return new Part.ToolResult(result.callId(), result.toolName(),
                 agent.prompts().resultShortened(
                         result.toolName(), Excerpt.size(start), size, start),
@@ -292,8 +329,8 @@ final class ContextAssembler {
 
     /** What the model gets only in part: results that were saved, and those shortened here. */
     private static List<JournalEvent.ShortenedResult> shortened(ChatRequest full,
-            ChatRequest sent, List<JournalEvent.ShortenedResult> saved) {
-        if (saved.isEmpty() && full == sent) {
+            ChatRequest sent, List<SavedResults.Partial> partials) {
+        if (partials.isEmpty() && full == sent) {
             return List.of();
         }
         List<JournalEvent.ShortenedResult> shortened = new ArrayList<>();
@@ -304,12 +341,11 @@ final class ContextAssembler {
                 continue;
             }
             String content = ((Part.ToolResult) after.get(i)).content();
-            JournalEvent.ShortenedResult preview = saved.stream()
-                    .filter(each -> each.toolCallId().equals(whole.callId()))
-                    .findFirst().orElse(null);
-            if (preview != null) {
+            SavedResults.Partial partial = partial(partials, whole);
+            if (partial != null && partial.isPreview()) {
                 shortened.add(new JournalEvent.ShortenedResult(whole.callId(), whole.toolName(),
-                        preview.size(), Excerpt.size(content), preview.contentId()));
+                        partial.saved().ref().size(), Excerpt.size(content),
+                        partial.saved().ref().id()));
             } else if (!content.equals(whole.content())) {
                 shortened.add(new JournalEvent.ShortenedResult(whole.callId(), whole.toolName(),
                         Excerpt.size(whole.content()), Excerpt.size(content), null));
@@ -356,11 +392,53 @@ final class ContextAssembler {
 
     private static void add(
             List<String> names, List<Long> sizes, String name, ChatRequest part) {
-        long size = part.estimatedInputTokens();
+        long size = size(part);
         if (size > 0) {
             names.add(name);
             sizes.add(size);
         }
+    }
+
+    /**
+     * The estimated tokens of a request. Most scripts other than Latin need more tokens for each
+     * character than {@link ChatRequest#estimatedInputTokens} counts, which matters for a model
+     * that can't count and hasn't reported anything yet.
+     */
+    private static long size(ChatRequest request) {
+        long more = extraWeight(request.instructions());
+        for (Message message : request.messages()) {
+            for (Part part : message.parts()) {
+                more += switch (part) {
+                    case Part.Text text -> extraWeight(text.text());
+                    case Part.Reasoning reasoning -> extraWeight(reasoning.text());
+                    case Part.ToolCall call -> extraWeight(call.argumentsJson());
+                    case Part.ToolResult result -> extraWeight(result.content());
+                    case Part.Opaque opaque -> 0;
+                };
+            }
+        }
+        return request.estimatedInputTokens() + more / CHARACTERS_PER_TOKEN;
+    }
+
+    /** How many Latin characters take as many tokens as this text. */
+    private static long weight(String text) {
+        return text.length() + extraWeight(text);
+    }
+
+    private static long extraWeight(String text) {
+        long extra = 0;
+        for (int i = 0; i < text.length(); i++) {
+            extra += weight(text.charAt(i)) - 1;
+        }
+        return extra;
+    }
+
+    private static int weight(char character) {
+        if (character < 0x80) {
+            return 1;
+        }
+        // From here on are Chinese, Japanese and Korean, and the halves of emoji.
+        return character < 0x2E80 ? 2 : 4;
     }
 
     private static ChatRequest part(String instructions, List<Message> messages,

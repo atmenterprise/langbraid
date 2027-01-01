@@ -309,6 +309,8 @@ class ContextTest {
             assertFalse(json.contains("secret"), json);
             assertFalse(json.contains("sha256\":"), json);
             assertFalse(json.contains("contentId"), json);
+            // The ID is part of the hash, so it could confirm a guess.
+            assertFalse(json.contains(savedId(model.requests().get(1))), json);
             assertTrue(json.contains("\"reason\":\"private\""), json);
         }
     }
@@ -552,6 +554,119 @@ class ContextTest {
         // Nothing is lost: the call's own entry has all of it, once.
         assertEquals(FIVE_MB, operations(record, "tool_call").getFirst()
                 .at("/result/value").asText().length());
+    }
+
+    @Test
+    void keepsAsMuchAsFitsOfAResultWithManyTokens() {
+        // Two tokens for each one that is estimated.
+        ScriptedModel script = ScriptedModel.byTurn(LOOK_UP, text("Done"));
+        ChatModel dense = new ChatModel() {
+            @Override
+            public ModelInfo info() {
+                return script.info();
+            }
+
+            @Override
+            public ChatResponse chat(ChatRequest request, Consumer<ChatDelta> onDelta)
+                    throws ModelException {
+                return script.chat(request, onDelta);
+            }
+
+            @Override
+            public OptionalLong countTokens(ChatRequest request) {
+                return OptionalLong.of(request.estimatedInputTokens() * 2);
+            }
+        };
+        completed(agent(dense, lookup(digits(36_000)))
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(10_000))
+                .build().run("Go"));
+        long sent = script.requests().get(1).estimatedInputTokens() * 2;
+        assertTrue(sent > 8_000 && sent <= 10_000, "sent " + sent);
+    }
+
+    @Test
+    void saysWhereToReadOnWhenAPartIsShortened() {
+        String large = digits(50_000);
+        ScriptedModel model = ScriptedModel.byTurn(LOOK_UP.withUsage(new Usage(0, 5)),
+                readResult("2", ",\"length\":16384"), text("Done"));
+        completed(saving(model, lookup(large)).contextPolicy(ContextPolicy.defaults()
+                .withMaxInputTokens(5_000).withResultSize(16_384, 1024))
+                .build().run("x".repeat(13_600)));
+        String part = lastResult(model.requests().get(2));
+        Matcher header = Pattern.compile(
+                "Bytes 0 to (\\d+) of 50000\\. Continue from offset (\\d+)\\.\n\n").matcher(part);
+        assertTrue(header.lookingAt(), part);
+        int end = Integer.parseInt(header.group(1));
+        assertEquals(header.group(1), header.group(2));
+        // The budget alone would allow 5,000, but the rest of the conversation takes most of it.
+        assertTrue(end > 500 && end < 5_000, "shows " + end);
+        assertEquals(large.substring(0, end), part.substring(header.end()));
+    }
+
+    @Test
+    void goesByWhatAnInterceptorReallySent() {
+        // The conversation outgrows the budget, but only its last messages are ever sent.
+        ScriptedReply again = LOOK_UP.withUsage(new Usage(600, 5));
+        ScriptedModel model = ScriptedModel.of(again, again, again, again, again, text("Done"));
+        completed(agent(model, lookup("x".repeat(2000)))
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1500))
+                .interceptModel((request, context, next) -> {
+                    List<Message> all = request.messages();
+                    return next.proceed(new ChatRequest(request.instructions(),
+                            all.subList(Math.max(0, all.size() - 2), all.size()),
+                            request.tools(), request.outputSchemaJson(),
+                            request.maxOutputTokens()));
+                }).build().run("Go"));
+        assertEquals(6, model.requests().size());
+    }
+
+    @Test
+    void ignoresTheUsageOfACallThatOnlyAnInterceptorAnswered() {
+        AtomicInteger calls = new AtomicInteger();
+        ScriptedModel model = ScriptedModel.of(text("Done"));
+        ScriptedReply cached = LOOK_UP.withUsage(new Usage(10, 5));
+        completed(agent(model, lookup("x".repeat(1200)))
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1000))
+                .interceptModel((request, context, next) -> calls.getAndIncrement() == 0
+                        ? cached.respond(request, delta -> { }) : next.proceed(request))
+                .build().run("x".repeat(3000)));
+        // In full it would be more than the budget. Believing the 10 would have hidden that.
+        ChatRequest sent = model.requests().getFirst();
+        assertTrue(sent.estimatedInputTokens() <= 1000, "sent " + sent.estimatedInputTokens());
+        assertTrue(lastResult(sent).startsWith("This result of lookup is too large"));
+    }
+
+    @Test
+    void estimatesOtherScriptsWithMoreTokens() {
+        ScriptedModel model = ScriptedModel.of(text("never"));
+        assertInstanceOf(RunResult.LimitReached.class,
+                budget(model, 1000).run("\u4E2D".repeat(1100)));
+        assertEquals(List.of(), model.requests());
+    }
+
+    @Test
+    void startsATurnFromWhatTheLastOneReported() {
+        ScriptedModel model = ScriptedModel.of(text("One").withUsage(new Usage(980, 5)));
+        Agent<String> agent = Agent.builder("agent").model(model).store(store)
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1000)).build();
+        RunOptions turn = RunOptions.defaults().withConversation(ConversationId.random());
+        completed(agent.run("x".repeat(2400), turn));
+        RunResult.LimitReached<?> stopped = assertInstanceOf(
+                RunResult.LimitReached.class, agent.run("x".repeat(200), turn));
+        assertEquals(Limit.CONTEXT, stopped.limit());
+    }
+
+    @Test
+    void leavesRoomForTheWholeAnswerIfTheWindowHasIt() {
+        for (long[] windowAndBudget : new long[][] {{32_768, 13_492}, {8_192, 5_325}}) {
+            ScriptedModel model = ScriptedModel.of(text("Done"))
+                    .withContextWindow((int) windowAndBudget[0]);
+            Agent<String> agent = agent(model).build();
+            RunId run = completed(agent.run("Go")).run();
+            assertEquals(windowAndBudget[1],
+                    operations(Spec.record(agent, run), "model_call").getFirst()
+                            .at("/request/context/budget").asLong());
+        }
     }
 
     // Helpers

@@ -15,16 +15,18 @@ package uk.appsthatmatter.langbraid.core.context;
  *
  * <p><b>The budget.</b> Without a policy, or with {@link #defaults()}, the budget comes from the
  * context window that the model reports: the window, less room for the answer and a tenth of the
- * window for safety. The room for the answer is the agent's {@code maxOutputTokens}, but at most
- * a quarter of the window, because the default of 16,000 is more than some local models hold in
- * total. If the model reports no window, there is no budget. Models from Ollama always report
- * one, so they always have a budget, as Ollama otherwise drops the start of a long conversation
- * without saying so.
+ * window for safety. The room for the answer is the agent's {@code maxOutputTokens}. If that is
+ * more than half of the window, it is a quarter of the window instead, because the default of
+ * 16,000 is more than some local models hold in total. Set {@code maxOutputTokens} to what the
+ * agent needs to make better use of a small window. If the model reports no window, there is no
+ * budget. Models from Ollama always report one, so they always have a budget, as Ollama otherwise
+ * drops the start of a long conversation without saying so.
  *
  * <p>Tokens are estimated from the length of the text and corrected by what the model reported for
  * the run's earlier calls. Near the budget the provider is asked to count them, if it can. It
  * isn't asked if the agent has model interceptors, because it would be sent what they might have
- * removed.
+ * removed. What interceptors remove only counts as removed once the model has reported how many
+ * tokens it really got.
  *
  * <p>What the model has already been sent is never changed. If the latest tool results don't fit,
  * they are shortened before they are sent. If the call still doesn't fit, the run ends with

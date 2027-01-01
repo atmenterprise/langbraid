@@ -80,8 +80,8 @@ final class ConversationWriter {
             case Part.ToolCall call -> json.put("type", "tool_call")
                     .put("toolCallId", call.id())
                     .put("name", call.name())
-                    .set("arguments", values.json(
-                            Redaction.Field.TOOL_ARGUMENTS, call.name(), call.argumentsJson()));
+                    .set("arguments", values.arguments(
+                            call.name(), resultTools.of(call), call.argumentsJson()));
             case Part.ToolResult result -> json.put("type", "tool_result")
                     .put("toolCallId", result.callId())
                     .put("isError", result.error())

@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -60,8 +61,8 @@ public final class AgentRun<T> {
     private final Conversation conversation = new Conversation();
     /** A message that is saved with the entry that follows it, or null. */
     private JournalEvent.MessageAdded unsaved;
-    /** The results in that message that are only previews of what was saved. */
-    private List<JournalEvent.ShortenedResult> unsavedPreviews = List.of();
+    /** The results in that message that show only part of what was saved. */
+    private List<SavedResults.Partial> unsavedPartials = List.of();
     private final ContextAssembler context;
     /** What a call that didn't fit would have sent, which is saved with the end of the run. */
     private JournalEvent.ContextAssembled tooLarge;
@@ -332,6 +333,8 @@ public final class AgentRun<T> {
         conversation.startAfter(earlier.messages(EarlierTurns.Origin.of(fingerprint, model),
                 !tools.specs().isEmpty(), agent.prompts()));
         run.results().addEarlier(earlier.savedResults());
+        context.answered(earlier.reported(
+                EarlierTurns.Origin.of(fingerprint, agent.model().info())));
     }
 
     private static String fingerprint(AgentDefinition<?> agent, Toolbox tools) {
@@ -520,7 +523,10 @@ public final class AgentRun<T> {
         history.messages().forEach(conversation::add);
         if (!changed) {
             ModelInfo next = agent.model().info();
-            context.continueFrom(history.reported(next), history.unanswered(next));
+            if (history.reported(next) != null) {
+                context.answered(history.reported(next));
+            }
+            context.decided(history.unanswered(next));
         }
         ChatResponse response = history.response();
         if (response == null) {
@@ -594,8 +600,8 @@ public final class AgentRun<T> {
             stream.discard();
         }
         checkStopReason(response);
-        context.answered(
-                conversation.size(), response.usage().inputTokens(), answer.changed());
+        context.answered(ContextAssembler.reported(conversation.size(),
+                response.usage().inputTokens(), answer.attempted(), answer.changedRequest()));
         int position = conversation.add(response.message());
         return new Turn(call.callId(), response.message(), position, stream, Map.of());
     }
@@ -609,7 +615,7 @@ public final class AgentRun<T> {
                         tools.specs(),
                         output.requestSchemaJson(),
                         agent.maxOutputTokens()),
-                conversation.earlierSize(), unsaved != null, unsavedPreviews);
+                conversation.earlierSize(), unsaved != null, unsavedPartials);
         if (unsaved != null) {
             Message sent = assembly.request().messages().getLast();
             conversation.replaceUnsent(sent);
@@ -625,7 +631,7 @@ public final class AgentRun<T> {
      * {@link ContextAssembler.Assembly#fitsWithoutHistory}, only the conversation so far is too
      * long, so a new segment could start here from a summary: save {@code unsaved}, write the
      * segment's first event, replace the messages in {@code conversation}, tell {@code context}
-     * to forget what was reported ({@code continueFrom(null, null)}), and return
+     * to forget what was reported ({@code answered(null)}), and return
      * {@code assemble(tools)}. Otherwise nothing can be left out, and the run must end.
      *
      * <p>Nothing has been written for the call yet, and it has no ID. {@code unsaved} is the
@@ -732,23 +738,11 @@ public final class AgentRun<T> {
             parts.add(toolResult(call, results.get(call.id())));
         }
         addMessage(new Message(Message.Role.TOOL, parts));
-        unsavedPreviews = previews(states);
+        unsavedPartials = states.stream().map(run.results()::partial)
+                .filter(Objects::nonNull).toList();
         List<String> callIds = states.stream().map(ToolCallState::callId).toList();
         return new ToolRound(callIds.isEmpty() ? List.of(turn.callId()) : callIds,
                 List.of(), List.of());
-    }
-
-    /** The results of these calls that are only previews. How much is sent isn't known yet. */
-    private List<JournalEvent.ShortenedResult> previews(List<ToolCallState> states) {
-        List<JournalEvent.ShortenedResult> previews = new ArrayList<>();
-        for (ToolCallState state : states) {
-            SavedResults.Saved saved = run.results().savedBy(state.callId());
-            if (saved != null) {
-                previews.add(new JournalEvent.ShortenedResult(state.call().id(), saved.tool(),
-                        saved.ref().size(), 0, saved.ref().id()));
-            }
-        }
-        return previews;
     }
 
     /**
@@ -879,7 +873,7 @@ public final class AgentRun<T> {
      */
     private void addMessage(Message message) {
         unsaved = new JournalEvent.MessageAdded(message);
-        unsavedPreviews = List.of();
+        unsavedPartials = List.of();
         conversation.add(message);
     }
 
@@ -892,7 +886,7 @@ public final class AgentRun<T> {
         all.addAll(events);
         run.journal().append(all);
         unsaved = null;
-        unsavedPreviews = List.of();
+        unsavedPartials = List.of();
     }
 
     private RunResult<T> stopped() {

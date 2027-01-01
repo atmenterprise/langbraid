@@ -15,6 +15,7 @@ import uk.appsthatmatter.langbraid.core.content.ContentRef;
 import uk.appsthatmatter.langbraid.core.content.ContentSlice;
 import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.content.ContentStoreException;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
@@ -47,8 +48,26 @@ final class SavedResults {
     private final Map<String, Saved> byCall = new ConcurrentHashMap<>();
     /** What was saved or completely read in this segment, so its hash is known to be right. */
     private final Set<Saved> checked = ConcurrentHashMap.newKeySet();
-    /** The tools whose results {@code read_result} returned part of, by its call. */
-    private final Map<String, String> readFrom = new ConcurrentHashMap<>();
+    /** What {@code read_result} was asked for when it succeeded, by its call. */
+    private final Map<String, Reading> readings = new ConcurrentHashMap<>();
+
+    /** Part of a saved result that the model asked for. */
+    private record Reading(Saved saved, long offset, int length) {}
+
+    /**
+     * A tool result that shows only part of a saved one, and can show less of it.
+     *
+     * @param isPreview whether it replaced the result itself, and was not asked for
+     */
+    record Partial(String toolCallId, Saved saved, boolean isPreview, Shorter shorter) {}
+
+    /** Writes the result again, so that it still says correctly where to read on. */
+    @FunctionalInterface
+    interface Shorter {
+
+        /** Returns text that shows at most this many bytes, or null if that isn't possible. */
+        String showing(String current, int bytes);
+    }
 
     SavedResults(AgentDefinition<?> agent, RunId run, ContextBudget budget) {
         this.agent = agent;
@@ -98,9 +117,58 @@ final class SavedResults {
         readable.put(saved.ref().id(), saved);
     }
 
-    /** The result that a call of this run saved, or null. */
-    Saved savedBy(String callId) {
-        return byCall.get(callId);
+    /** Describes a finished call's result if it shows part of a saved one, otherwise null. */
+    Partial partial(ToolCallState state) {
+        String toolCallId = state.call().id();
+        Saved saved = byCall.get(state.callId());
+        if (saved != null) {
+            return new Partial(toolCallId, saved, true, (current, bytes) -> preview(saved, bytes));
+        }
+        Reading reading = readings.get(state.callId());
+        if (reading == null && state.startedArgumentsJson() != null
+                && state.call().name().equals(ContextPolicy.READ_RESULT)
+                && agent.contentStore() != null) {
+            try {
+                // It was read before the run stopped.
+                reading = reading(state.startedArgumentsJson());
+            } catch (InvalidJsonException e) {
+                return null;
+            }
+        }
+        if (reading == null) {
+            return null;
+        }
+        Reading read = reading;
+        return new Partial(toolCallId, read.saved(), false,
+                (current, bytes) -> shorterPart(read, current, bytes));
+    }
+
+    private String preview(Saved saved, int bytes) {
+        try {
+            ContentSlice start = agent.contentStore().read(saved.run(), saved.ref(), 0, bytes);
+            return agent.prompts().resultSaved(saved.tool(), saved.ref().id(), start.end(),
+                    start.size(), start.text());
+        } catch (ContentStoreException e) {
+            return null;
+        }
+    }
+
+    private String shorterPart(Reading reading, String current, int bytes) {
+        try {
+            // An interceptor may have removed something, which must not come back.
+            return text(reading).equals(current)
+                    ? text(new Reading(reading.saved(), reading.offset(),
+                            Math.min(bytes, reading.length())))
+                    : null;
+        } catch (ContentStoreException e) {
+            return null;
+        }
+    }
+
+    private String text(Reading reading) {
+        ContentSlice part = agent.contentStore().read(reading.saved().run(),
+                reading.saved().ref(), reading.offset(), reading.length());
+        return agent.prompts().resultPart(part.start(), part.end(), part.size(), part.text());
     }
 
     /**
@@ -110,7 +178,9 @@ final class SavedResults {
     JournalEvent.ToolFinished finished(ToolRequest request, ToolOutput output) {
         String callId = request.scope().callId();
         if (request.tool() instanceof ReadResultTool) {
-            return new JournalEvent.ToolFinished(callId, output, null, readFrom.get(callId));
+            Reading reading = readings.get(callId);
+            return new JournalEvent.ToolFinished(
+                    callId, output, null, reading == null ? null : reading.saved().tool());
         }
         String content = output.content();
         // No character has more than three bytes for each char.
@@ -151,6 +221,18 @@ final class SavedResults {
      * @throws ContentStoreException if the content is missing or has changed
      */
     ToolOutput read(String callId, String argumentsJson) {
+        Reading reading = reading(argumentsJson);
+        Saved saved = reading.saved();
+        if (!checked.contains(saved)) {
+            agent.contentStore().read(saved.run(), saved.ref());
+            checked.add(saved);
+        }
+        ToolOutput output = ToolOutput.of(text(reading));
+        readings.put(callId, reading);
+        return output;
+    }
+
+    private Reading reading(String argumentsJson) {
         JsonNode arguments = Json.parse(argumentsJson);
         Saved saved = readable.get(arguments.path(ReadResultTool.ID).asText());
         if (saved == null) {
@@ -168,16 +250,7 @@ final class SavedResults {
         if (length < 1) {
             throw InvalidJsonException.at(ReadResultTool.LENGTH, "must be at least 1");
         }
-        ContentStore store = agent.contentStore();
-        if (!checked.contains(saved)) {
-            store.read(saved.run(), saved.ref());
-            checked.add(saved);
-        }
-        readFrom.put(callId, saved.tool());
-        ContentSlice part = store.read(saved.run(), saved.ref(), offset,
-                (int) Math.min(length, budget.maxResultBytes()));
-        return ToolOutput.of(agent.prompts().resultPart(
-                part.start(), part.end(), part.size(), part.text()));
+        return new Reading(saved, offset, (int) Math.min(length, budget.maxResultBytes()));
     }
 
     private static long number(JsonNode arguments, String name, long otherwise) {

@@ -40,6 +40,14 @@ final class ResultTools {
         return of(result.toolName(), readFrom.getOrDefault(result.callId(), all));
     }
 
+    /**
+     * The tools whose content the ID in a call's arguments belongs to. The ID is part of a hash
+     * of the content, which could confirm a guess.
+     */
+    Set<String> of(Part.ToolCall call) {
+        return of(call.name(), readFrom.getOrDefault(call.id(), all));
+    }
+
     /** The same for one call to {@code read_result}. */
     Set<String> of(String tool, String toolReadFrom) {
         return of(tool, toolReadFrom == null ? all : Set.of(toolReadFrom));

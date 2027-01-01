@@ -19,6 +19,7 @@ import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
 import uk.appsthatmatter.langbraid.core.model.ModelInfo;
 import uk.appsthatmatter.langbraid.core.prompt.Prompts;
 import uk.appsthatmatter.langbraid.core.run.ConversationId;
@@ -57,9 +58,12 @@ final class EarlierTurns {
      * @param origin what every response of the turn depended on, or null if they differ or
      *     something else changed what was sent, so that its reasoning can't be sent again
      * @param savedResults the large tool results that the turn saved
+     * @param lastCall what the turn's last call was asked with
+     * @param reported what the provider said about that call, or null
      */
     private record Completed(RunId previous, List<Message> messages, Origin origin,
-            List<SavedResults.Saved> savedResults) {}
+            List<SavedResults.Saved> savedResults, Origin lastCall,
+            ContextAssembler.Reported reported) {}
 
     /**
      * Follows the turns back from the last completed one.
@@ -82,6 +86,9 @@ final class EarlierTurns {
     private static Completed read(RunId run, List<JournalEntry> journal) {
         Map<String, String> tools = new HashMap<>();
         List<SavedResults.Saved> saved = new ArrayList<>();
+        boolean attempted = false;
+        ChatRequest changedRequest = null;
+        ContextAssembler.Reported reported = null;
         List<Message> messages = new ArrayList<>();
         Set<Origin> origins = new HashSet<>();
         boolean reusable = true;
@@ -103,6 +110,8 @@ final class EarlierTurns {
                     called = new ModelName(e.provider(), e.model());
                     answering = called;
                     fallback = null;
+                    attempted = false;
+                    changedRequest = null;
                 }
                 case JournalEvent.ModelFallback e ->
                         fallback = new ModelName(e.toProvider(), e.toModel());
@@ -112,8 +121,13 @@ final class EarlierTurns {
                     fallback = null;
                     // An interceptor sent something other than the messages stored here.
                     reusable &= e.changedRequest() == null;
+                    attempted = true;
+                    changedRequest = e.changedRequest();
                 }
                 case JournalEvent.ModelCallFinished e -> {
+                    // It was sent everything except the turn's answer.
+                    reported = ContextAssembler.reported(-1,
+                            e.response().usage().inputTokens(), attempted, changedRequest);
                     messages.add(e.response().message());
                     // A fallback model was sent what suited the first model.
                     reusable &= answering.equals(called);
@@ -127,12 +141,29 @@ final class EarlierTurns {
             }
         }
         return new Completed(previous, messages,
-                reusable && origins.size() == 1 ? origins.iterator().next() : null, saved);
+                reusable && origins.size() == 1 ? origins.iterator().next() : null, saved,
+                new Origin(fingerprint, called.provider(), called.model()), reported);
     }
 
     /** The large tool results that the turns saved, oldest first. */
     List<SavedResults.Saved> savedResults() {
         return turns.stream().flatMap(turn -> turn.savedResults().stream()).toList();
+    }
+
+    /**
+     * What the provider said about the last turn's last call, or null if the next call is not
+     * like it.
+     */
+    ContextAssembler.Reported reported(Origin current) {
+        if (turns.isEmpty()) {
+            return null;
+        }
+        Completed last = turns.getLast();
+        // Without an origin the reasoning is left out, which the report would still count. What
+        // an interceptor changed is the best there is to go by.
+        boolean comparable = last.reported() != null && current.equals(last.lastCall())
+                && (current.equals(last.origin()) || last.reported().sentSize() != null);
+        return comparable ? last.reported() : null;
     }
 
     private record ModelName(String provider, String model) {}

@@ -583,7 +583,9 @@ public abstract class RunStoreContract {
             if (crashAt == -1) {
                 uncrashed = Map.copyOf(requests);
                 assertEquals(3, uncrashed.size());
-                assertEquals(1, effects.counted.get(), "one call is near the budget");
+                // The usage of the second call is too low to be believed, so the third is
+                // estimated in full and is near the budget as well.
+                assertEquals(2, effects.counted.get(), "two calls are near the budget");
                 assertTrue(text(uncrashed.get(5)).contains("Bytes 1000 to 1500 of " + LARGE));
             } else if (effects.unknownOutcomes.get() == 0) {
                 // Otherwise the model is told that nobody knows whether it was sent.

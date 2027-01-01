@@ -43,6 +43,8 @@ final class RunRecordWriter {
     private final ValueCapture values;
     private final ConversationWriter conversations;
     private final ResultTools resultTools = new ResultTools();
+    /** The latest arguments of each call to {@code read_result}, by call ID. */
+    private final Map<String, String> readArguments = new HashMap<>();
     private final ObjectNode run = Json.object();
     private final Map<String, ObjectNode> operations = new LinkedHashMap<>();
     private final List<Message> messages = new ArrayList<>();
@@ -311,6 +313,7 @@ final class RunRecordWriter {
     }
 
     private void requestTool(Instant at, JournalEvent.ToolRequested e) {
+        rememberArguments(e.callId(), e.call().name(), e.call().argumentsJson());
         startOperation(at, e.callId(), "tool_call", List.of(e.modelCallId()))
                 .put("toolCallId", e.call().id())
                 .put("tool", e.call().name())
@@ -318,10 +321,17 @@ final class RunRecordWriter {
                 .set(ARGUMENTS, arguments(e.call().name(), e.call().argumentsJson()));
     }
 
+    private void rememberArguments(String callId, String tool, String argumentsJson) {
+        if (tool.equals(ContextPolicy.READ_RESULT)) {
+            readArguments.put(callId, argumentsJson);
+        }
+    }
+
     private void startTool(JournalEvent.ToolStarted e) {
         ObjectNode call = operation(e.callId())
                 .put(STATUS, RUNNING)
                 .put("idempotencyKey", e.idempotencyKey());
+        rememberArguments(e.callId(), toolName(call), e.argumentsJson());
         call.set(ARGUMENTS, arguments(toolName(call), e.argumentsJson()));
     }
 
@@ -407,6 +417,8 @@ final class RunRecordWriter {
         String tool = toolName(call);
         if (tool.equals(ContextPolicy.READ_RESULT)) {
             resultTools.read(call.get("toolCallId").asText(), e.readFrom());
+            call.set(ARGUMENTS, values.arguments(tool, resultTools.of(tool, e.readFrom()),
+                    readArguments.get(e.callId())));
         }
         Set<String> tools = resultTools.of(tool, e.readFrom());
         call.set("result", values.toolResult(tools, e.output().content()));
@@ -496,7 +508,8 @@ final class RunRecordWriter {
     }
 
     private ObjectNode arguments(String tool, String argumentsJson) {
-        return values.json(Redaction.Field.TOOL_ARGUMENTS, tool, argumentsJson);
+        // Which tool's result is read is only known when the call ends.
+        return values.arguments(tool, resultTools.of(tool, null), argumentsJson);
     }
 
     private static String toolName(ObjectNode call) {
