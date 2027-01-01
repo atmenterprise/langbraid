@@ -19,7 +19,8 @@ import uk.appsthatmatter.langbraid.core.run.ConversationId;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
 /**
- * Reads and deletes the conversations in a store.
+ * Reads and deletes the conversations in a store. {@code Retention} deletes their stored content
+ * too, and can find those that are old.
  *
  * <pre>{@code
  * Conversation conversation = new Conversations(store).read(id).orElseThrow();
@@ -69,7 +70,7 @@ public final class Conversations {
      *
      * <p>No new turn can start from then on. The latest turn is deleted first, and each run after
      * the runs that it started. The list of turns goes last, so if something fails halfway, call
-     * this again to delete the rest. Don't delete the same conversation twice at once.
+     * this again to delete the rest. Two processes can delete the same conversation at once.
      *
      * <p>If the process of the latest turn ended before its run started, an entry without any
      * content is kept in that run's journal, so that it can't start any more.
@@ -82,35 +83,59 @@ public final class Conversations {
      *     ended. Nothing is deleted, unless the run started while the deletion did.
      */
     public void delete(ConversationId id, Consumer<RunId> beforeRun) {
+        delete(id, null, beforeRun);
+    }
+
+    /**
+     * Like {@link #delete(ConversationId, Consumer)}, but does nothing if the conversation has gone
+     * on since the caller looked at it, or was deleted.
+     *
+     * @param latest the run of the turn that must still be the latest
+     * @return whether the conversation was deleted
+     */
+    public boolean deleteIfLatest(ConversationId id, RunId latest, Consumer<RunId> beforeRun) {
+        return delete(id, Objects.requireNonNull(latest, "latest"), beforeRun);
+    }
+
+    private boolean delete(ConversationId id, RunId latest, Consumer<RunId> beforeRun) {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(beforeRun, "beforeRun");
         RunDeletion.checkSupported(store);
-        List<ConversationLog.Turn> turns = startDeleting(id);
-        if (turns.isEmpty()) {
-            return;
+        Deletion deletion = startDeleting(id, latest);
+        if (deletion == null) {
+            return false;
         }
-        for (ConversationLog.Turn turn : turns.reversed()) {
-            deleteTurn(id, turn, turn == turns.getLast(), beforeRun);
+        for (ConversationLog.Turn turn : deletion.turns().reversed()) {
+            deleteTurn(id, turn, turn == deletion.turns().getLast(), beforeRun);
         }
-        // Empty or without the mark if another deletion was faster, and the ID is in use again.
-        List<ConversationLog.Turn> left = ConversationLog.turns(store, id);
-        if (!left.isEmpty() && left.getLast().deleting()) {
-            store.delete(ConversationLog.journal(id));
-        }
+        // Does nothing if another deletion was faster, even if the ID is in use again.
+        store.deleteIfLast(ConversationLog.journal(id), deletion.marker());
+        return true;
     }
 
-    /** Makes sure that no turn can be added any more, and returns those there are. */
-    private List<ConversationLog.Turn> startDeleting(ConversationId id) {
+    /** @param marker the last entry of the list of turns, which no turn can follow */
+    private record Deletion(List<ConversationLog.Turn> turns, JournalEntry marker) {}
+
+    /**
+     * Makes sure that no turn can be added any more.
+     *
+     * @param latest the turn that must be the latest, or null for any
+     * @return null if there is no such conversation, or another turn is the latest
+     */
+    private Deletion startDeleting(ConversationId id, RunId latest) {
         while (true) {
-            List<ConversationLog.Turn> turns = ConversationLog.turns(store, id);
-            if (turns.isEmpty() || turns.getLast().deleting()) {
-                return turns;
+            List<JournalEntry> log = store.read(ConversationLog.journal(id));
+            List<ConversationLog.Turn> turns = ConversationLog.turns(log);
+            if (turns.isEmpty() || latest != null && !turns.getLast().run().equals(latest)) {
+                return null;
             }
-            RunId latest = turns.getLast().run();
-            checkFinished(id, latest, store.read(latest));
+            if (turns.getLast().deleting()) {
+                return new Deletion(turns, log.getLast());
+            }
+            RunId run = turns.getLast().run();
+            checkFinished(id, run, store.read(run));
             try {
-                ConversationLog.deleting(store, id, turns.getLast());
-                return turns;
+                return new Deletion(turns, ConversationLog.deleting(store, id, turns.getLast()));
             } catch (ConflictException e) {
                 // A turn started meanwhile, or was marked as started. Look again.
             }
@@ -130,7 +155,11 @@ public final class Conversations {
             try {
                 ConversationLog.giveUp(store, run);
             } catch (ConflictException e) {
-                throw new ConversationBusyException(id, run, false);
+                List<JournalEntry> now = store.read(run);
+                if (!now.isEmpty() && !now.getFirst().endsRun()) {
+                    throw new ConversationBusyException(id, run, false);
+                }
+                // Another deletion did the same.
             }
         } else if (!journal.isEmpty() && !journal.getFirst().endsRun()) {
             // The turn never started, and the application used its ID for something else.

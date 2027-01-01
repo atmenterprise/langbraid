@@ -27,6 +27,7 @@ import uk.appsthatmatter.langbraid.server.internal.http.HttpApi;
 import uk.appsthatmatter.langbraid.server.internal.run.Runs;
 import uk.appsthatmatter.langbraid.server.internal.run.ServerLog;
 import uk.appsthatmatter.langbraid.server.internal.run.Target;
+import uk.appsthatmatter.langbraid.server.retention.ServerRetention;
 
 /**
  * Serves an application's agents and graphs over HTTP, as {@code spec/server.openapi.json}
@@ -51,10 +52,12 @@ public final class LangbraidServer implements AutoCloseable {
 
     private final HttpServer server;
     private final ExecutorService executor;
+    private final Runs runs;
 
-    private LangbraidServer(HttpServer server, ExecutorService executor) {
+    private LangbraidServer(HttpServer server, ExecutorService executor, Runs runs) {
         this.server = server;
         this.executor = executor;
+        this.runs = runs;
     }
 
     public static Builder builder() {
@@ -67,6 +70,14 @@ public final class LangbraidServer implements AutoCloseable {
         String host = address.getAddress().getHostAddress();
         return URI.create("http://" + (host.contains(":") ? "[" + host + "]" : host) + ":"
                 + address.getPort());
+    }
+
+    /**
+     * Deletes old runs and conversations, with what the server keeps about them. The application
+     * decides when: nothing is deleted by itself.
+     */
+    public ServerRetention retention() {
+        return runs.retention();
     }
 
     /**
@@ -180,14 +191,15 @@ public final class LangbraidServer implements AutoCloseable {
                 users = Builder::localUser;
             }
             ServerLog log = new ServerLog(store == null ? new InMemoryRunStore() : store);
-            HttpApi api = new HttpApi(new Runs(targets, access, context, log, maxRunning), users);
+            Runs runs = new Runs(targets, access, context, log, maxRunning);
+            HttpApi api = new HttpApi(runs, users);
             ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
             try {
                 HttpServer server = HttpServer.create(address, 0);
                 server.setExecutor(executor);
                 server.createContext("/", api::handle);
                 server.start();
-                return new LangbraidServer(server, executor);
+                return new LangbraidServer(server, executor, runs);
             } catch (IOException e) {
                 executor.shutdownNow();
                 throw new UncheckedIOException(e);

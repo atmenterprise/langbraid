@@ -3,6 +3,8 @@
 
 package uk.appsthatmatter.langbraid.core.internal.journal;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
@@ -16,6 +18,16 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
 public final class RunDeletion {
 
     private static final String AGENT_CALLED = "agent_called";
+
+    private static final String TOOL_FINISHED = "tool_finished";
+
+    /**
+     * A run in the store.
+     *
+     * @param lastEntry when its last entry was written
+     * @param savedContent whether its journal refers to content in a content store
+     */
+    public record Stored(RunId run, boolean ended, Instant lastEntry, boolean savedContent) {}
 
     private RunDeletion() {}
 
@@ -42,11 +54,27 @@ public final class RunDeletion {
         if (journal.isEmpty() || !journal.getLast().endsRun()) {
             throw new IllegalStateException("Run " + run + " has not finished");
         }
-        deleteTree(store, run, journal, beforeRun);
+        for (Stored each : tree(store, run, journal)) {
+            beforeRun.accept(each.run());
+            store.delete(each.run());
+        }
     }
 
-    private static void deleteTree(
-            RunStore store, RunId run, List<JournalEntry> journal, Consumer<RunId> beforeRun) {
+    /**
+     * Lists a run and every run below it that the store still has, the deepest first. It always
+     * reads whole journals: a child can be listed before the last checkpoint.
+     *
+     * @throws IllegalArgumentException if an entry can't be read
+     */
+    public static List<Stored> tree(RunStore store, RunId run, List<JournalEntry> journal) {
+        List<Stored> runs = new ArrayList<>();
+        addTree(store, run, journal, runs);
+        return runs;
+    }
+
+    private static void addTree(
+            RunStore store, RunId run, List<JournalEntry> journal, List<Stored> runs) {
+        boolean savedContent = false;
         for (JournalEntry entry : journal) {
             if (entry.type().equals(AGENT_CALLED)
                     && JournalCodec.decode(entry) instanceof JournalEvent.AgentCalled called) {
@@ -54,11 +82,18 @@ public final class RunDeletion {
                 List<JournalEntry> childJournal = store.read(child);
                 // Without a journal, it never started or was deleted by an earlier attempt.
                 if (!childJournal.isEmpty()) {
-                    deleteTree(store, child, childJournal, beforeRun);
+                    addTree(store, child, childJournal, runs);
                 }
             }
+            savedContent |= savedContent(entry);
         }
-        beforeRun.accept(run);
-        store.delete(run);
+        runs.add(new Stored(run, journal.getLast().endsRun(), journal.getLast().at(), savedContent));
+    }
+
+    /** Looks for the field's name first, because few results are saved and decoding takes time. */
+    private static boolean savedContent(JournalEntry entry) {
+        return entry.type().equals(TOOL_FINISHED) && entry.dataJson().contains("\"content\":{")
+                && JournalCodec.decode(entry) instanceof JournalEvent.ToolFinished finished
+                && finished.content() != null;
     }
 }

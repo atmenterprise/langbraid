@@ -3,11 +3,14 @@
 
 package uk.appsthatmatter.langbraid.core.journal;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.run.RunId;
 
@@ -25,6 +28,10 @@ public final class InMemoryRunStore implements RunStore {
 
     /** What {@code ConversationLog} writes when a turn is added. More follows once it started. */
     private static final String TURN = "conversation_turn";
+
+    /** The oldest first. Run IDs only keep the order the same from page to page. */
+    private static final Comparator<JournalEnd> OLDEST_FIRST = Comparator
+            .comparing(JournalEnd::at).thenComparing(end -> end.run().value());
 
     private final int maxRuns;
     private final Map<RunId, List<JournalEntry>> runs = new LinkedHashMap<>();
@@ -103,6 +110,35 @@ public final class InMemoryRunStore implements RunStore {
             // Its runs are now like any other.
             turnsIn(deleted).forEach(turns::remove);
         }
+    }
+
+    @Override
+    public synchronized boolean deleteIfLast(RunId run, JournalEntry last) {
+        return RunStore.super.deleteIfLast(run, last);
+    }
+
+    @Override
+    public synchronized List<JournalEnd> listByLastEntry(
+            String type, Instant before, JournalEnd after, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("limit must be positive");
+        }
+        // The newest of those found so far is at the head, so that an older one can replace it.
+        PriorityQueue<JournalEnd> oldest = new PriorityQueue<>(OLDEST_FIRST.reversed());
+        runs.forEach((run, journal) -> {
+            JournalEntry last = journal.getLast();
+            if (!last.type().equals(type) || !last.at().isBefore(before)) {
+                return;
+            }
+            JournalEnd end = new JournalEnd(run, last.at());
+            if (after == null || OLDEST_FIRST.compare(end, after) > 0) {
+                oldest.add(end);
+                if (oldest.size() > limit) {
+                    oldest.remove();
+                }
+            }
+        });
+        return oldest.stream().sorted(OLDEST_FIRST).toList();
     }
 
     private void forgetOldRuns() {

@@ -18,6 +18,7 @@ import uk.appsthatmatter.langbraid.server.internal.run.LiveRun;
 import uk.appsthatmatter.langbraid.server.internal.run.Runs;
 import uk.appsthatmatter.langbraid.server.internal.run.ServerLog;
 import uk.appsthatmatter.langbraid.server.internal.run.Target;
+import uk.appsthatmatter.langbraid.server.retention.ServerRetention;
 
 /**
  * Runs what is offered with the run handling of {@code langbraid-server}, so that ownership,
@@ -40,6 +41,10 @@ public final class ServedRuns {
         this.runs = new Runs(targets, access, context, new ServerLog(store), maxRunning);
         this.access = access;
         this.waitMillis = wait.toMillis();
+    }
+
+    public ServerRetention retention() {
+        return runs.retention();
     }
 
     boolean canStart(Caller caller, String target) {

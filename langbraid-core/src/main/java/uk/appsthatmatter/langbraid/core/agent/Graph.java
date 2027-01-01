@@ -8,7 +8,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.event.RunEvent;
+import uk.appsthatmatter.langbraid.core.internal.engine.ContentStores;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphDefinition;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphDrawing;
 import uk.appsthatmatter.langbraid.core.internal.engine.GraphRun;
@@ -17,6 +19,7 @@ import uk.appsthatmatter.langbraid.core.internal.engine.Identity;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.record.RunRecord;
 import uk.appsthatmatter.langbraid.core.record.RunRecordExporter;
 import uk.appsthatmatter.langbraid.core.run.AgentException;
@@ -73,6 +76,19 @@ public final class Graph<S extends Record> {
 
     public String name() {
         return definition.name();
+    }
+
+    /** Where the graph's runs are kept, for example to delete them. */
+    public RunStore store() {
+        return definition.store();
+    }
+
+    /**
+     * The content stores of this graph and of the agents it can call, for example to delete what
+     * their runs saved. Agents that the application wrapped in a tool of its own are not found.
+     */
+    public List<ContentStore> contentStores() {
+        return ContentStores.of(definition);
     }
 
     /**

@@ -6,7 +6,9 @@ package uk.appsthatmatter.langbraid.server.internal.run;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -18,11 +20,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import uk.appsthatmatter.langbraid.core.agent.RunOptions;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.content.ContentStore;
 import uk.appsthatmatter.langbraid.core.conversation.Conversation;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationAccessException;
 import uk.appsthatmatter.langbraid.core.conversation.ConversationBusyException;
@@ -43,6 +47,7 @@ import uk.appsthatmatter.langbraid.server.access.RunContext;
 import uk.appsthatmatter.langbraid.server.access.RunInfo;
 import uk.appsthatmatter.langbraid.server.internal.ApiException;
 import uk.appsthatmatter.langbraid.server.internal.ServerJson;
+import uk.appsthatmatter.langbraid.server.retention.ServerRetention;
 
 /**
  * Starts, describes and continues the server's runs, and checks who may.
@@ -66,6 +71,9 @@ public final class Runs {
     private final RunAccess access;
     private final RunContext context;
     private final ServerLog log;
+    /** The stores of the agents and graphs, each once. */
+    private final List<RunStore> stores;
+    private final List<ContentStore> contents;
     private final Map<String, LiveRun> live = new ConcurrentHashMap<>();
     /** Recently used runs, so that reading one doesn't read its journal each time. */
     private final Map<String, ServerLog.Accepted> accepted = java.util.Collections.synchronizedMap(
@@ -94,6 +102,14 @@ public final class Runs {
         this.access = access;
         this.context = context;
         this.log = log;
+        this.stores = distinct(this.targets.values().stream().map(Target::store));
+        this.contents = distinct(
+                this.targets.values().stream().flatMap(target -> target.contentStores().stream()));
+    }
+
+    private static <T> List<T> distinct(Stream<T> items) {
+        Set<T> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        return items.filter(seen::add).toList();
     }
 
     public ArrayNode targets(Caller caller) {
@@ -175,7 +191,7 @@ public final class Runs {
                 // Read after the state: a deletion marks the key before it deletes anything, so a
                 // run that is missing because it was deleted can't be taken for a new one.
                 if (state.status().equals(DELETED)
-                        || run.keyLog() != null && log.claimed(run.keyLog()).deleted()) {
+                        || run.keyLog() != null && log.isDeleted(run.keyLog())) {
                     throw deleted();
                 }
                 log.accept(run);
@@ -345,7 +361,10 @@ public final class Runs {
         for (Found found : conversations) {
             try {
                 new Conversations(found.store()).delete(
-                        found.conversation().id(), this::forget);
+                        found.conversation().id(), run -> {
+                            forget(run, false);
+                            contents.forEach(content -> content.delete(run));
+                        });
             } catch (ConversationBusyException e) {
                 throw busy(id, e.run(), e.isPaused());
             }
@@ -355,12 +374,61 @@ public final class Runs {
     /**
      * Deletes what the server keeps about a run that is about to be deleted. Otherwise the run
      * would look as if it had never started, and a resume or a retry would repeat its effects.
+     *
+     * @param findKey whether to look for the key of a run from before 0.1.2
      */
-    private void forget(RunId run) {
+    void forget(RunId run, boolean findKey) {
         synchronized (lock(run.value())) {
-            log.delete(run.value());
+            log.delete(run.value(), findKey);
             accepted.remove(run.value());
         }
+    }
+
+    /** Deletes finished runs for the application, which may delete any. */
+    public ServerRetention retention() {
+        return new RunsRetention(
+                this, false, decision -> { }, ServerRetention.DEFAULT_KEY_TIME);
+    }
+
+    List<RunStore> stores() {
+        return stores;
+    }
+
+    List<ContentStore> contents() {
+        return contents;
+    }
+
+    /** @throws UnsupportedOperationException if a store can't delete */
+    void checkCanDelete() {
+        log.checkCanDelete();
+        stores.forEach(store -> store.delete(RunId.random()));
+    }
+
+    /** @throws UnsupportedOperationException if a store can't list runs */
+    void checkCanList() {
+        log.checkCanList();
+        stores.forEach(store -> store.listByLastEntry("run_finished", Instant.EPOCH, null, 1));
+    }
+
+    /**
+     * Whether the server knows a run that had started and is no longer in its store. The store of
+     * an agent that isn't served any more is unknown, so its runs may still be there.
+     */
+    boolean hasLostJournal(RunId run) {
+        ServerLog.Accepted known = log.accepted(run.value());
+        Target target = known == null ? null : targets.get(known.info().target());
+        return target != null && state(known, target).status().equals(DELETED);
+    }
+
+    /**
+     * Cleans the entries of idempotency keys once their runs are deleted.
+     *
+     * @param usedBefore removes the input of keys first used before this whose run is gone
+     * @param deletedBefore forgets keys whose run was deleted before this
+     */
+    void cleanKeys(Instant usedBefore, Instant deletedBefore) {
+        log.markKeysOfMissingRuns(usedBefore, this::lock);
+        log.forgetDeletedKeys(deletedBefore);
     }
 
     /** @throws ApiException 409 if the conversation's latest turn hasn't finished */

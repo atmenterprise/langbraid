@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import uk.appsthatmatter.langbraid.core.journal.ConflictException;
+import uk.appsthatmatter.langbraid.core.journal.JournalEnd;
 import uk.appsthatmatter.langbraid.core.journal.JournalEntry;
 import uk.appsthatmatter.langbraid.core.journal.RunStore;
 import uk.appsthatmatter.langbraid.core.journal.RunStoreException;
@@ -34,6 +36,10 @@ import uk.appsthatmatter.langbraid.core.run.RunId;
  * <p>Each append runs in its own transaction. If two processes append to the same run at the
  * same position, the table's primary key lets only one succeed, and the other gets a
  * {@link ConflictException}.
+ *
+ * <p>Finding old runs, as {@code Retention} does, needs an index. {@link #createTableIfMissing}
+ * creates it with a new table, but never adds it to a table that exists, because that stops all
+ * writes until it is done. For a table from before 0.1.2, run {@link #createIndexSql} once.
  */
 public final class PostgresRunStore implements RunStore {
 
@@ -42,6 +48,15 @@ public final class PostgresRunStore implements RunStore {
 
     private static final Pattern TABLE_NAME =
             Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
+    /**
+     * The last entries that {@code Retention} looks for. The index holds only these, so it has about
+     * one row for each run, and other entries cost nothing extra to write.
+     */
+    private static final List<String> INDEXED_TYPES = List.of("run_finished",
+            "conversation_deleting", "server_idempotency_key", "server_run_deleted");
+    private static final String INDEX_SUFFIX = "_ends";
+    /** PostgreSQL cuts off the rest of a name. */
+    private static final int MAX_NAME_LENGTH = 63;
     /** PostgreSQL's code for a duplicate key. */
     private static final String UNIQUE_VIOLATION = "23505";
 
@@ -84,19 +99,60 @@ public final class PostgresRunStore implements RunStore {
                 + " primary key (run_id, sequence))";
     }
 
-    /** Creates the table if it doesn't exist yet. */
+    /**
+     * The SQL that creates the index for {@link #listByLastEntry}. Without it, each page reads the
+     * whole table, and everything else works as before. Earlier versions of LangBraid can use a
+     * table that has it.
+     *
+     * <p>This stops writes to the table while the index is built. For a large table in use, write
+     * {@code create index concurrently} instead of {@code create index}, and run it outside a
+     * transaction.
+     */
+    public String createIndexSql() {
+        String name = table.substring(table.indexOf('.') + 1);
+        name = name.substring(0, Math.min(name.length(), MAX_NAME_LENGTH - INDEX_SUFFIX.length()));
+        return "create index if not exists " + name + INDEX_SUFFIX + " on " + table
+                + " (type, at, run_id) where type in ('" + String.join("', '", INDEXED_TYPES)
+                + "')";
+    }
+
+    /**
+     * Creates the table and its index if the table doesn't exist yet. A table that exists is not
+     * changed: see {@link #createIndexSql}.
+     */
     public void createTableIfMissing() {
         try (Connection connection = dataSource.getConnection()) {
             // Pools can hand out connections that don't commit by themselves.
             boolean autoCommit = connection.getAutoCommit();
-            connection.setAutoCommit(true);
+            connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
-                statement.execute(createTableSql());
+                // Together, so that no table is left without its index.
+                if (!tableExists(connection)) {
+                    statement.execute(createTableSql());
+                    statement.execute(createIndexSql());
+                }
+                connection.commit();
+            } catch (SQLException e) {
+                connection.rollback();
+                // Two processes that start together can both try, and then one fails.
+                if (!tableExists(connection)) {
+                    throw e;
+                }
             } finally {
                 connection.setAutoCommit(autoCommit);
             }
         } catch (SQLException e) {
             throw new RunStoreException("Cannot create table " + table, e);
+        }
+    }
+
+    private boolean tableExists(Connection connection) throws SQLException {
+        try (PreparedStatement find = connection.prepareStatement(
+                "select to_regclass(?) is not null")) {
+            find.setString(1, table);
+            try (ResultSet rows = find.executeQuery()) {
+                return rows.next() && rows.getBoolean(1);
+            }
         }
     }
 
@@ -188,6 +244,87 @@ public final class PostgresRunStore implements RunStore {
         } catch (SQLException e) {
             throw new RunStoreException("Cannot delete run " + run, e);
         }
+    }
+
+    /** One statement, which doesn't see a journal that is started again while it runs. */
+    @Override
+    public boolean deleteIfLast(RunId run, JournalEntry last) {
+        String sql = "delete from " + table + " where run_id = ? and exists (select 1 from " + table
+                + " ended where ended.run_id = ? and ended.sequence = ? and ended.at = ?"
+                + " and ended.type = ?) and not exists (select 1 from " + table
+                + " later where later.run_id = ? and later.sequence > ?)";
+        try (Connection connection = dataSource.getConnection()) {
+            boolean autoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(true);
+            try (PreparedStatement delete = connection.prepareStatement(sql)) {
+                delete.setString(1, run.value());
+                delete.setString(2, run.value());
+                delete.setLong(3, last.sequence());
+                delete.setObject(4, OffsetDateTime.ofInstant(last.at(), ZoneOffset.UTC));
+                delete.setString(5, last.type());
+                delete.setString(6, run.value());
+                delete.setLong(7, last.sequence());
+                return delete.executeUpdate() > 0;
+            } finally {
+                connection.setAutoCommit(autoCommit);
+            }
+        } catch (SQLException e) {
+            throw new RunStoreException("Cannot delete run " + run, e);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Uses the index of {@link #createIndexSql} for the entries that LangBraid looks for. Each
+     * page reads the whole table if that index is missing, or for any other type.
+     */
+    @Override
+    public List<JournalEnd> listByLastEntry(
+            String type, Instant before, JournalEnd after, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("limit must be positive");
+        }
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement select = connection.prepareStatement(
+                        listSql(type, after != null))) {
+            int next = 1;
+            if (!INDEXED_TYPES.contains(type)) {
+                select.setString(next++, type);
+            }
+            select.setObject(next++, OffsetDateTime.ofInstant(before, ZoneOffset.UTC));
+            if (after != null) {
+                select.setObject(next++, OffsetDateTime.ofInstant(after.at(), ZoneOffset.UTC));
+                select.setString(next++, after.run().value());
+            }
+            select.setInt(next, limit);
+            List<JournalEnd> ends = new ArrayList<>();
+            try (ResultSet rows = select.executeQuery()) {
+                while (rows.next()) {
+                    ends.add(new JournalEnd(new RunId(rows.getString(1)),
+                            rows.getObject(2, OffsetDateTime.class).toInstant()));
+                }
+            }
+            return ends;
+        } catch (SQLException e) {
+            throw new RunStoreException("Cannot list runs in " + table, e);
+        }
+    }
+
+    /**
+     * An indexed type is part of the SQL, because a partial index can't be used for a parameter. The
+     * last entry of each journal is looked up through the primary key, one journal at a time. The
+     * case expression only helps the planner, which otherwise expects few matches and reads the
+     * whole table to find them.
+     */
+    String listSql(String type, boolean after) {
+        return "select run_id, at from " + table + " ended where type = "
+                + (INDEXED_TYPES.contains(type) ? "'" + type + "'" : "?")
+                + " and at < ?" + (after ? " and (at, run_id) > (?, ?)" : "")
+                + " and case when sequence = (select later.sequence from " + table
+                + " later where later.run_id = ended.run_id"
+                + " order by later.sequence desc limit 1) then true else false end"
+                + " order by at, run_id limit ?";
     }
 
     /** @param condition limits a run's entries further, or is empty */
