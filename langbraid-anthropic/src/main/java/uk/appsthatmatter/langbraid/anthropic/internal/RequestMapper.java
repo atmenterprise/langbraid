@@ -77,6 +77,10 @@ final class RequestMapper {
             params.putAdditionalBodyProperty("fallbacks", JsonValue.from("default"));
         }
         if (addsTools) {
+            if (betas.isEmpty()) {
+                // Earlier requests had no beta header of their own, so the client's applied.
+                betas.addAll(settings.clientBetas());
+            }
             betas.add(TOOL_ADDITIONS_BETA);
         }
         if (!betas.isEmpty()) {

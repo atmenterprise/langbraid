@@ -140,9 +140,9 @@ public final class ClaudeModel implements ChatModel {
         /**
          * Whether the model accepts tools added during a conversation. Off by default: this is a
          * beta feature of Anthropic's, and LangBraid follows its documentation but has not been
-         * confirmed against the live API. While it is off, an agent that gains tools starts a new
+         * confirmed against the live API. While it is off, a run that gains tools starts a new
          * segment: a new conversation with the new tools, without the earlier reasoning and
-         * prompt cache.
+         * prompt cache. A run resumed with a changed agent always does.
          *
          * <p>When it is on, added tools are sent in a system message at their place in the
          * conversation, so the reasoning and cache before them stay valid. If the agent had no
@@ -180,7 +180,8 @@ public final class ClaudeModel implements ChatModel {
                     configured.withOptions(options -> options.maxRetries(0)),
                     new RequestSettings(model, effort.name(), reasoning == Reasoning.SUMMARIZED,
                             promptCaching, refusalFallback && RequestSettings.hasFallback(model),
-                            toolAdditions),
+                            toolAdditions,
+                            configured.options().headers().values("anthropic-beta")),
                     contextWindow);
         }
     }

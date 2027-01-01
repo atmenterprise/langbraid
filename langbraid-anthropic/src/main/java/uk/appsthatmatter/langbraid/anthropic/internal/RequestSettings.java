@@ -3,6 +3,7 @@
 
 package uk.appsthatmatter.langbraid.anthropic.internal;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -10,6 +11,8 @@ import java.util.Set;
  *
  * @param effort the name of an {@code OutputConfig.Effort}
  * @param toolAdditions whether tools added during a conversation are sent, or refused
+ * @param clientBetas the beta features that the client itself asks for. A request that has its
+ *     own beta header replaces them.
  */
 public record RequestSettings(
         String model,
@@ -17,7 +20,8 @@ public record RequestSettings(
         boolean summarizeReasoning,
         boolean promptCaching,
         boolean refusalFallback,
-        boolean toolAdditions) {
+        boolean toolAdditions,
+        List<String> clientBetas) {
 
     public static final String PROVIDER = "anthropic";
 

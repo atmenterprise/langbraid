@@ -196,6 +196,24 @@ class ClaudeToolAdditionsTest {
     }
 
     @Test
+    void keepsTheBetasOfTheClient() throws Exception {
+        try (LocalServer server = LocalServer.streams(DONE)) {
+            ClaudeModel model = ClaudeModel.builder("claude-opus-5-5").toolAdditions(true)
+                    .refusalFallback(false)
+                    .client(AnthropicOkHttpClient.builder().apiKey("test").baseUrl(server.uri())
+                            .putHeader("anthropic-beta", "mine-2026-01-01").build())
+                    .build();
+            model.chat(request(List.of(HI)), delta -> { });
+            model.chat(request(List.of(HI), new ToolAddition(1, List.of(SEARCH))), d -> { });
+
+            assertEquals(List.of("mine-2026-01-01"),
+                    server.received().get(0).headers().get("anthropic-beta"));
+            assertEquals(List.of("mine-2026-01-01," + TOOLS_BETA),
+                    server.received().get(1).headers().get("anthropic-beta"));
+        }
+    }
+
+    @Test
     void asksForNoFallbackThatRejectsAddedTools() throws Exception {
         try (LocalServer server = LocalServer.streams(DONE)) {
             ClaudeModel model =

@@ -128,8 +128,9 @@ public final class OpenAiModel implements ChatModel {
         /**
          * Whether the model accepts tools added during a conversation. Off by default: LangBraid
          * follows OpenAI's documentation but has not been confirmed against the live API. While
-         * it is off, an agent that gains tools starts a new segment: a new conversation with the
-         * new tools, without the earlier reasoning and prompt cache.
+         * it is off, a run that gains tools starts a new segment: a new conversation with the new
+         * tools, without the earlier reasoning and prompt cache. A run resumed with a changed
+         * agent always does.
          *
          * <p>When it is on, added tools are sent as an {@code additional_tools} item at their
          * place in the conversation, so that everything before them stays the same. Requests
