@@ -5,6 +5,8 @@ package uk.appsthatmatter.langbraid.core.record;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Optional;
+import java.util.Set;
 import uk.appsthatmatter.langbraid.core.internal.json.InvalidJsonException;
 import uk.appsthatmatter.langbraid.core.internal.json.Json;
 
@@ -19,6 +21,24 @@ final class ValueCapture {
 
     ObjectNode text(Redaction.Field field, String toolName, String value) {
         return capture(field, toolName, Json.toNode(value));
+    }
+
+    /** Captures a tool's result, unless the results of one of these tools are redacted. */
+    ObjectNode toolResult(Set<String> tools, String value) {
+        return redactedTool(tools)
+                .map(tool -> text(Redaction.Field.TOOL_RESULT, tool, value))
+                .orElseGet(() -> Json.object().put("state", "recorded").put("value", value));
+    }
+
+    /** Whether the results of one of these tools are redacted. */
+    boolean isResultRedacted(Set<String> tools) {
+        return redactedTool(tools).isPresent();
+    }
+
+    private Optional<String> redactedTool(Set<String> tools) {
+        return tools.stream()
+                .filter(tool -> isRedacted(Redaction.Field.TOOL_RESULT, tool))
+                .findFirst();
     }
 
     /** Captures text that should be JSON, but keeps it as text if it isn't. */

@@ -5,6 +5,7 @@ package uk.appsthatmatter.langbraid.core.prompt;
 
 import java.time.Duration;
 import java.util.Collection;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 
 /**
  * Every piece of text the framework itself can send to a model. Override a method to change its
@@ -65,6 +66,42 @@ public interface Prompts {
     default String toolTimedOut(String toolName, Duration timeout) {
         return toolName + " did not finish within " + timeout.toMillis() + " ms and was stopped,"
                 + " so it may or may not have taken effect";
+    }
+
+    /** Describes the tool that reads more of a result that was too large to send in full. */
+    default String readResultDescription() {
+        return "Reads part of a tool result that was too large to show in full. Give the id that"
+                + " came with the result. offset is the first byte to read, and 0 if left out."
+                + " length is how many bytes to read at most. The answer says where to continue.";
+    }
+
+    /**
+     * Sent instead of a tool result that was saved because it is large. It must give the ID, or
+     * the model can't read the rest.
+     *
+     * @param shownBytes the size of {@code preview}, which is where to continue reading
+     */
+    default String resultSaved(
+            String toolName, String id, long shownBytes, long totalBytes, String preview) {
+        return "This result of " + toolName + " is too large to show in full. It was saved with"
+                + " id " + id + " and has " + totalBytes + " bytes. The first " + shownBytes
+                + " follow. To read more, call " + ContextPolicy.READ_RESULT + " with this id and"
+                + " offset " + shownBytes + ".\n\n" + preview;
+    }
+
+    /** Sent as part of a saved result, from byte {@code start} up to but not including {@code end}. */
+    default String resultPart(long start, long end, long totalBytes, String text) {
+        return "Bytes " + start + " to " + end + " of " + totalBytes + "."
+                + (end < totalBytes ? " Continue from offset " + end + "." : " This is the end.")
+                + "\n\n" + text;
+    }
+
+    /** Sent instead of a tool result that doesn't fit, when the rest of it can't be read. */
+    default String resultShortened(
+            String toolName, long shownBytes, long totalBytes, String preview) {
+        return "This result of " + toolName + " is too large to show in full. Only the first "
+                + shownBytes + " of " + totalBytes + " bytes follow, and the rest was left out."
+                + "\n\n" + preview;
     }
 
     /** Sent instead of calling a tool that has failed too many times in a row. */

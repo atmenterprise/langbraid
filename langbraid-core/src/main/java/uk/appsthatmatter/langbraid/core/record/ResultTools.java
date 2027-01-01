@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Apps That Matter
+
+package uk.appsthatmatter.langbraid.core.record;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
+import uk.appsthatmatter.langbraid.core.message.Message;
+import uk.appsthatmatter.langbraid.core.message.Part;
+import uk.appsthatmatter.langbraid.core.model.ChatRequest;
+import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
+
+/**
+ * Knows whose content a tool result shows. What {@code read_result} returned is part of another
+ * tool's result, so it must be redacted if that tool's results are.
+ */
+final class ResultTools {
+
+    /** The tools that each call to {@code read_result} read from, by the model's ID for it. */
+    private final Map<String, Set<String>> readFrom = new HashMap<>();
+    private final Set<String> all = new TreeSet<>();
+
+    void offered(List<ToolSpec> tools) {
+        tools.forEach(tool -> all.add(tool.name()));
+    }
+
+    /** @param tool the tool whose result was read, or null if that isn't known */
+    void read(String toolCallId, String tool) {
+        readFrom.computeIfAbsent(toolCallId, id -> new HashSet<>())
+                .addAll(tool == null ? all : Set.of(tool));
+    }
+
+    /** The tools whose content a result in the run's own messages may show. */
+    Set<String> of(Part.ToolResult result) {
+        return of(result.toolName(), readFrom.getOrDefault(result.callId(), all));
+    }
+
+    /** The same for one call to {@code read_result}. */
+    Set<String> of(String tool, String toolReadFrom) {
+        return of(tool, toolReadFrom == null ? all : Set.of(toolReadFrom));
+    }
+
+    /**
+     * The same for a request that an interceptor changed. It can include results of earlier
+     * turns, whose tools this run doesn't know, so they could be any that the request mentions.
+     */
+    ResultTools in(ChatRequest request) {
+        ResultTools unknown = new ResultTools();
+        unknown.all.addAll(all);
+        unknown.offered(request.tools());
+        for (Message message : request.messages()) {
+            for (Part part : message.parts()) {
+                if (part instanceof Part.ToolResult result) {
+                    unknown.all.add(result.toolName());
+                }
+            }
+        }
+        return unknown;
+    }
+
+    private static Set<String> of(String tool, Set<String> others) {
+        if (!tool.equals(ContextPolicy.READ_RESULT)) {
+            return Set.of(tool);
+        }
+        Set<String> tools = new TreeSet<>(others);
+        tools.add(tool);
+        return tools;
+    }
+}

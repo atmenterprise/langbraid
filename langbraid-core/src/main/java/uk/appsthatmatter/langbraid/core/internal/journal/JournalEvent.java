@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import uk.appsthatmatter.langbraid.core.approval.Decision;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
+import uk.appsthatmatter.langbraid.core.content.ContentRef;
 import uk.appsthatmatter.langbraid.core.event.RunEvent.RunStatus;
 import uk.appsthatmatter.langbraid.core.message.Message;
 import uk.appsthatmatter.langbraid.core.message.Part;
@@ -64,6 +65,37 @@ public sealed interface JournalEvent {
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer earlierMessageCount)
             implements JournalEvent {}
 
+    /**
+     * What a model call sends, in tokens. Written together with {@link ModelCallStarted}, or with
+     * {@link RunFinished} if the call didn't fit.
+     *
+     * @param callId the model call, or null if it wasn't made because it didn't fit
+     * @param tokens all input tokens, which is the sum of the sections
+     * @param counted whether the provider counted them, or false if they are an estimate
+     * @param budget the most that was allowed, or null for no limit
+     * @param shortened the tool results that joined the conversation only in part
+     */
+    record ContextAssembled(
+            String callId,
+            long tokens,
+            boolean counted,
+            Long budget,
+            List<ContextSection> sections,
+            List<ShortenedResult> shortened)
+            implements JournalEvent {}
+
+    /** @param name such as {@code instructions}. New names may be added. */
+    record ContextSection(String name, long tokens) {}
+
+    /**
+     * @param toolCallId the model's ID for the call
+     * @param size the size of the whole result, in bytes of UTF-8
+     * @param sentSize the size of what the model gets, including what says that it is not all
+     * @param contentId where the model can read the rest, or null if it can't
+     */
+    record ShortenedResult(
+            String toolCallId, String tool, long size, long sentSize, String contentId) {}
+
     /** @param changedRequest what was sent if an interceptor changed it, otherwise null */
     record ModelAttemptStarted(String callId, ChatRequest changedRequest)
             implements JournalEvent {}
@@ -119,7 +151,25 @@ public sealed interface JournalEvent {
 
     record AgentCalled(String callId, String childRunId) implements JournalEvent {}
 
-    record ToolFinished(String callId, ToolOutput output) implements JournalEvent {}
+    /**
+     * @param output what the model gets, which is only a preview if {@code content} is set
+     * @param content where the whole result was saved because it is large, or null. Not stored
+     *     when null, as in journals written before 0.1.2.
+     * @param readFrom for {@code read_result}, the tool whose saved result this is part of, or
+     *     null. Not stored when null.
+     */
+    record ToolFinished(
+            String callId,
+            ToolOutput output,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ContentRef content,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String readFrom)
+            implements JournalEvent {
+
+        /** A result that was not saved elsewhere. */
+        public ToolFinished(String callId, ToolOutput output) {
+            this(callId, output, null, null);
+        }
+    }
 
     /**
      * @param outputJson the answer, or null

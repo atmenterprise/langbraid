@@ -57,6 +57,11 @@ public record GraphTool<S extends Record>(GraphDefinition<S> graph, ToolSpec spe
         GraphRun.checkNestedDecisions(graph, store, run, decisions);
     }
 
+    @Override
+    public void checkContent(RunStore store, RunId run) {
+        GraphRun.checkNestedContent(graph, store, run);
+    }
+
     private ToolOutput stopped(String reason) {
         return ToolOutput.error(Prompts.DEFAULTS.agentStopped(graph.name(), reason));
     }

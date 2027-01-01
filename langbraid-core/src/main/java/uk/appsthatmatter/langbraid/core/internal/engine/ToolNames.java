@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.tool.ToolSpec;
 
 /** Checks tool names when an agent is built, and again when a run adds tools. */
@@ -16,6 +17,12 @@ public final class ToolNames {
     private static final Pattern VALID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
 
     private ToolNames() {}
+
+    /** An application's tool has the name of the one that reads saved results. */
+    public static IllegalArgumentException readResultTaken() {
+        return new IllegalArgumentException("An agent with a content store has its own tool named "
+                + ContextPolicy.READ_RESULT + ", so another tool can't have that name");
+    }
 
     /** @throws IllegalArgumentException if a name is unusable or appears twice */
     public static void check(List<ToolSpec> tools) {

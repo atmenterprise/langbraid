@@ -113,6 +113,7 @@ public final class RunTimeline {
                         ? ", after " + request.path("earlierMessageCount").asInt()
                                 + " from earlier turns"
                         : ""));
+        writeContext(request.path("context"));
         int number = 0;
         for (JsonNode attempt : call.path("attempts")) {
             number++;
@@ -155,6 +156,24 @@ public final class RunTimeline {
         }
     }
 
+    private void writeContext(JsonNode context) {
+        if (context.isMissingNode()) {
+            return;
+        }
+        List<String> sections = new ArrayList<>();
+        context.path("sections").forEach(section ->
+                sections.add(text(section, "name") + " " + text(section, "tokens")));
+        detail("context", text(context, "tokens")
+                + (context.has("budget") ? " of " + text(context, "budget") : "") + " tokens, "
+                + (context.path("counted").asBoolean() ? "counted" : "estimated") + ": "
+                + String.join(", ", sections));
+        for (JsonNode result : context.path("shortened")) {
+            detail("shortened", text(result, "tool") + " from " + text(result, "size") + " to "
+                    + text(result, "sentSize") + " bytes"
+                    + (result.has("contentId") ? ", saved as " + text(result, "contentId") : ""));
+        }
+    }
+
     private void writeToolCall(JsonNode call) {
         JsonNode decision = call.path("decision");
         if (decision.has("originalArguments")) {
@@ -173,6 +192,10 @@ public final class RunTimeline {
         }
         if (call.has("result")) {
             detail("result", value(call.path("result")));
+        }
+        if (call.has("resultContent")) {
+            JsonNode content = call.path("resultContent");
+            detail("saved", text(content, "size") + " bytes as " + text(content, "id"));
         }
         for (JsonNode source : call.path("sources")) {
             detail("source", text(source, "title") + " " + text(source, "uri"));
@@ -220,6 +243,7 @@ public final class RunTimeline {
         if (!limit.isMissingNode()) {
             line("Limit reached: %s, used %s of %s",
                     text(limit, "name"), text(limit, "used"), text(limit, "allowed"));
+            writeContext(run.path("context"));
         }
     }
 

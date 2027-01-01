@@ -27,6 +27,11 @@ final class Conversation {
         return messages.size() - 1;
     }
 
+    /** Changes the last message, which must not have been sent yet. */
+    void replaceUnsent(Message message) {
+        messages.set(messages.size() - 1, message);
+    }
+
     int size() {
         return messages.size();
     }

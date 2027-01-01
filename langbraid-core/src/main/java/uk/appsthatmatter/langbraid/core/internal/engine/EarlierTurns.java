@@ -6,8 +6,10 @@ package uk.appsthatmatter.langbraid.core.internal.engine;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import uk.appsthatmatter.langbraid.core.conversation.MissingTurnException;
 import uk.appsthatmatter.langbraid.core.internal.journal.ConversationLog;
@@ -54,8 +56,10 @@ final class EarlierTurns {
     /**
      * @param origin what every response of the turn depended on, or null if they differ or
      *     something else changed what was sent, so that its reasoning can't be sent again
+     * @param savedResults the large tool results that the turn saved
      */
-    private record Completed(RunId previous, List<Message> messages, Origin origin) {}
+    private record Completed(RunId previous, List<Message> messages, Origin origin,
+            List<SavedResults.Saved> savedResults) {}
 
     /**
      * Follows the turns back from the last completed one.
@@ -70,12 +74,14 @@ final class EarlierTurns {
             if (!ConversationLog.isTurnOf(conversation, journal)) {
                 throw new MissingTurnException(conversation, run);
             }
-            turns.addFirst(read(journal));
+            turns.addFirst(read(run, journal));
         }
         return new EarlierTurns(List.copyOf(turns));
     }
 
-    private static Completed read(List<JournalEntry> journal) {
+    private static Completed read(RunId run, List<JournalEntry> journal) {
+        Map<String, String> tools = new HashMap<>();
+        List<SavedResults.Saved> saved = new ArrayList<>();
         List<Message> messages = new ArrayList<>();
         Set<Origin> origins = new HashSet<>();
         boolean reusable = true;
@@ -113,11 +119,20 @@ final class EarlierTurns {
                     reusable &= answering.equals(called);
                     origins.add(new Origin(fingerprint, answering.provider(), answering.model()));
                 }
+                case JournalEvent.ToolRequested e -> tools.put(e.callId(), e.call().name());
+                case JournalEvent.ToolFinished e when e.content() != null ->
+                        saved.add(new SavedResults.Saved(
+                                run, tools.get(e.callId()), e.content()));
                 default -> { }
             }
         }
         return new Completed(previous, messages,
-                reusable && origins.size() == 1 ? origins.iterator().next() : null);
+                reusable && origins.size() == 1 ? origins.iterator().next() : null, saved);
+    }
+
+    /** The large tool results that the turns saved, oldest first. */
+    List<SavedResults.Saved> savedResults() {
+        return turns.stream().flatMap(turn -> turn.savedResults().stream()).toList();
     }
 
     private record ModelName(String provider, String model) {}

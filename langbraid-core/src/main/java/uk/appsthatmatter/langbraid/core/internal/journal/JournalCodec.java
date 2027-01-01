@@ -30,6 +30,7 @@ public final class JournalCodec {
             Map.entry("run_started", JournalEvent.RunStarted.class),
             Map.entry("message_added", JournalEvent.MessageAdded.class),
             Map.entry("model_call_started", JournalEvent.ModelCallStarted.class),
+            Map.entry("context_assembled", JournalEvent.ContextAssembled.class),
             Map.entry("model_attempt_started", JournalEvent.ModelAttemptStarted.class),
             Map.entry("model_attempt_failed", JournalEvent.ModelAttemptFailed.class),
             Map.entry("model_fallback", JournalEvent.ModelFallback.class),
