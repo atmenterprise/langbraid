@@ -150,7 +150,8 @@ class Client:
         return self.decide(run_id, [_decision(call_id, "approve", reason)])
 
     def reject(self, run_id: str, call_id: str, reason: Optional[str] = None) -> dict:
-        """Stops the call from running. The reason is sent to the model."""
+        """Stops the call from running. The reason is sent to the model: "Rejected" if you
+        give none."""
         return self.decide(run_id, [_decision(call_id, "reject", reason)])
 
     def replace_arguments(self, run_id: str, call_id: str, arguments: Any,

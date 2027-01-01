@@ -157,6 +157,11 @@ public final class ServerLog {
         store.delete(runLog(runId));
     }
 
+    /** Deletes what the server keeps about a run that never started. Its key can still start it. */
+    void discard(String runId) {
+        store.delete(runLog(runId));
+    }
+
     /** Whether the run wrote any events, which it only does once it has started. */
     boolean hasEvents(String runId) {
         return nextEventId(runId) > 1;

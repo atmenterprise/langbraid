@@ -92,7 +92,11 @@ public final class Conversations {
         for (ConversationLog.Turn turn : turns.reversed()) {
             deleteTurn(id, turn, turn == turns.getLast(), beforeRun);
         }
-        store.delete(ConversationLog.journal(id));
+        // Empty or without the mark if another deletion was faster, and the ID is in use again.
+        List<ConversationLog.Turn> left = ConversationLog.turns(store, id);
+        if (!left.isEmpty() && left.getLast().deleting()) {
+            store.delete(ConversationLog.journal(id));
+        }
     }
 
     /** Makes sure that no turn can be added any more, and returns those there are. */

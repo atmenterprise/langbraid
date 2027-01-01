@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -78,12 +79,15 @@ public final class Runs {
             });
     /** A fixed set of locks, shared by runs whose IDs hash alike, so memory doesn't grow. */
     private final Object[] locks = new Object[LOCKS];
+    /** The same for conversations that are being deleted. */
+    private final Object[] deletions = new Object[LOCKS];
     private final int maxRunning;
 
     public Runs(Map<String, Target> targets, RunAccess access, RunContext context, ServerLog log,
             int maxRunning) {
         for (int i = 0; i < LOCKS; i++) {
             locks[i] = new Object();
+            deletions[i] = new Object();
         }
         this.maxRunning = maxRunning;
         this.targets = Map.copyOf(targets);
@@ -128,8 +132,16 @@ public final class Runs {
                 ? null : log.claimed(run.keyLog());
         if (first == null && conversation != null) {
             // Refused before anything is written, unless another turn starts at the same time.
-            new Conversations(target.conversations()).read(caller.conversation(conversation))
-                    .ifPresent(found -> checkIdle(conversation, found, target));
+            try {
+                new Conversations(target.conversations()).read(caller.conversation(conversation))
+                        .ifPresent(found -> checkIdle(conversation, found, target));
+            } catch (ApiException e) {
+                // It can be busy with this very request, sent twice at once.
+                first = key == null ? null : log.claimed(run.keyLog());
+                if (first == null) {
+                    throw e;
+                }
+            }
         }
         if (key != null) {
             if (first == null) {
@@ -140,46 +152,74 @@ public final class Runs {
                         "The idempotency key was used for a different request");
             }
             if (first.run() != run) {
-                return startAgain(request, first.run().withInput(input));
+                return startOnce(request, first.run().withInput(input), false);
             }
         }
-        log.accept(run);
-        LiveRun started;
-        synchronized (lock(run.info().id().value())) {
-            started = launch(request, run,
-                    options -> target.start(input, options.withRunId(run.info().id())));
-        }
-        await(started, run);
-        return new Started(true, describe(run));
+        return startOnce(request, run, true);
     }
 
     /**
-     * Answers a retry with the run that its key started. Starts the run only if the server stopped
-     * before it could, never if it was deleted since.
+     * Starts a run that was accepted now, or answers a retry with the run that its key started.
+     * The run starts only if it hasn't before, because the server stopped or another request with
+     * the same key is slower, and never if it was deleted since.
+     *
+     * @param created whether this is the request that the run was accepted for
      */
-    private Started startAgain(Request request, ServerLog.Accepted run) {
+    private Started startOnce(Request request, ServerLog.Accepted run, boolean created) {
         String id = run.info().id().value();
-        LiveRun restarted = null;
-        synchronized (lock(id)) {
-            // Read again, because deleting the run takes the lock too.
-            if (log.claimed(run.keyLog()).deleted()) {
-                throw deleted();
+        Target target = targetOf(run);
+        LiveRun started = null;
+        try {
+            synchronized (lock(id)) {
+                State state = state(run, target);
+                // Read after the state: a deletion marks the key before it deletes anything, so a
+                // run that is missing because it was deleted can't be taken for a new one.
+                if (state.status().equals(DELETED)
+                        || run.keyLog() != null && log.claimed(run.keyLog()).deleted()) {
+                    throw deleted();
+                }
+                log.accept(run);
+                if (state.status().equals("running")) {
+                    // Another request with the same key started it. Both answer once it begins.
+                    started = live.get(id);
+                } else if (state.status().equals("interrupted") && state.record() == null) {
+                    started = launch(request, run, options -> target.start(
+                            run.inputJson(), options.withRunId(run.info().id())));
+                }
             }
-            log.accept(run);
-            Target target = targetOf(run);
-            State state = state(run, target);
-            if (state.status().equals(DELETED)) {
-                throw deleted();
+            if (started != null) {
+                await(started, run);
             }
-            if (state.status().equals("interrupted") && state.record() == null) {
-                restarted = launch(request, run, options -> target.start(
-                        run.inputJson(), options.withRunId(run.info().id())));
+        } catch (ApiException e) {
+            discard(run, target);
+            throw e;
+        }
+        return new Started(created, describe(run));
+    }
+
+    /**
+     * Forgets a turn that was refused before it started. Its conversation doesn't list it, so its
+     * input would stay when the conversation is deleted. Its key can still start it later.
+     */
+    private void discard(ServerLog.Accepted run, Target target) {
+        RunId id = run.info().id();
+        if (run.conversation() == null) {
+            return;
+        }
+        synchronized (lock(id.value())) {
+            try {
+                LiveRun running = live.get(id.value());
+                if ((running == null || !running.isRunning())
+                        && !target.conversations().exists(id)) {
+                    log.discard(id.value());
+                    accepted.remove(id.value());
+                }
+            } catch (UnsupportedOperationException e) {
+                // Then its conversation can't be deleted either.
+            } catch (RuntimeException e) {
+                LOG.warn("Could not forget run {}, which was refused", id, e);
             }
         }
-        if (restarted != null) {
-            await(restarted, run);
-        }
-        return new Started(false, describe(run));
     }
 
     private static ApiException deleted() {
@@ -246,6 +286,9 @@ public final class Runs {
             found.conversation().turns()
                     .forEach(turn -> turns.add(new Turn(found.target(), turn)));
         }
+        // Two store objects can share one database, and then both have every turn.
+        Set<RunId> seen = new HashSet<>();
+        turns.removeIf(turn -> !seen.add(turn.turn().run()));
         turns.sort(Comparator.comparing(turn -> turn.turn().at()));
         ObjectNode json = ServerJson.object().put("id", id);
         ArrayNode list = json.putArray("turns");
@@ -274,6 +317,14 @@ public final class Runs {
      * about them, and last the conversation itself. If that fails halfway, it can be repeated.
      */
     public void deleteConversation(Caller caller, String id) {
+        // Not twice at once: the slower one could delete a new conversation with the same ID.
+        // Run locks are taken inside this one, never the other way round.
+        synchronized (deletions[Math.floorMod(Objects.hash(caller, id), deletions.length)]) {
+            deleteAlone(caller, id);
+        }
+    }
+
+    private void deleteAlone(Caller caller, String id) {
         List<Found> conversations = conversations(caller, id);
         // Check everything first, so that nothing is deleted if something can't be.
         for (Found found : conversations) {
@@ -335,7 +386,7 @@ public final class Runs {
         String status = paused ? "awaiting_decision"
                 : running != null && running.isRunning() ? "running" : "interrupted";
         String what = switch (status) {
-            case "awaiting_decision" -> " is waiting for a decision. Decide on it first.";
+            case "awaiting_decision" -> " is waiting for a decision. Decide on it first, or cancel it.";
             case "running" -> " is still running. Wait for it, or cancel it.";
             default -> " was interrupted. Resume it first, or cancel it.";
         };
@@ -472,11 +523,11 @@ public final class Runs {
         Target target = targetOf(run);
         LiveRun started;
         synchronized (lock(id)) {
+            State state = state(run, target);
             if (log.accepted(id) == null) {
-                // Deleted meanwhile.
+                // Deleted meanwhile. Read after the state, as what the server keeps goes first.
                 throw ApiException.notFound();
             }
-            State state = state(run, target);
             if (!state.status().equals("interrupted")) {
                 throw ApiException.conflict("Run " + id + " is " + state.status()
                         + "; only an interrupted run can be resumed");
@@ -496,7 +547,11 @@ public final class Runs {
      * paused or interrupted also ends as cancelled, so that its conversation can go on without it.
      */
     public ObjectNode cancel(Request request, Caller caller, String id) {
-        ServerLog.Accepted run = visible(caller, id);
+        ServerLog.Accepted run = log.accepted(id);
+        if (run == null || !access.canRead(caller, run.info())) {
+            throw ApiException.notFound();
+        }
+        Target target = cancellerOf(run);
         if (!access.canCancel(caller, run.info())) {
             throw ApiException.forbidden();
         }
@@ -505,8 +560,7 @@ public final class Runs {
             LiveRun running = live.get(id);
             if (running != null && running.isRunning()) {
                 running.cancellation().cancel();
-            } else if (run.conversation() != null && isHeldUp(run)) {
-                Target target = targetOf(run);
+            } else if (run.conversation() != null && isHeldUp(run, target)) {
                 givingUp = launch(request, run, options -> {
                     options.cancellation().cancel();
                     return target.resume(run.info().id(), List.of(), options);
@@ -518,12 +572,31 @@ public final class Runs {
         if (givingUp != null) {
             await(givingUp, run);
         }
-        return describe(run);
+        return describe(run, state(run, target));
+    }
+
+    /**
+     * The run's agent or graph. If it is no longer served, any agent that uses the same store can
+     * give up its turn, which would otherwise hold its conversation up for good.
+     */
+    private Target cancellerOf(ServerLog.Accepted run) {
+        Target target = targets.get(run.info().target());
+        if (target != null) {
+            return target;
+        }
+        if (run.conversation() == null) {
+            throw ApiException.notFound();
+        }
+        Caller owner = new Caller(run.info().owner(), run.info().tenant());
+        return conversations(owner, run.conversation()).stream()
+                .filter(found -> found.conversation().turns().stream()
+                        .anyMatch(turn -> turn.run().equals(run.info().id())))
+                .findFirst().orElseThrow(ApiException::notFound).target();
     }
 
     /** Whether the run has started and waits for someone to continue it. */
-    private boolean isHeldUp(ServerLog.Accepted run) {
-        State state = state(run, targetOf(run));
+    private boolean isHeldUp(ServerLog.Accepted run, Target target) {
+        State state = state(run, target);
         return state.record() != null && (state.status().equals("awaiting_decision")
                 || state.status().equals("interrupted"));
     }
@@ -586,10 +659,12 @@ public final class Runs {
 
     private static Decision decision(String user, PendingDecision call, JsonNode request) {
         String reason = request.path("reason").asText(null);
+        // The model is told why a call was rejected, so a rejection always has a reason.
+        String rejection = reason == null || reason.isBlank() ? "Rejected" : reason;
         return switch (request.path("outcome").asText()) {
             case "approve" -> new Decision(call.callId(), Decision.Outcome.APPROVED, user,
                     reason, null);
-            case "reject" -> call.reject(user, reason);
+            case "reject" -> call.reject(user, rejection);
             case "replace_arguments" -> {
                 JsonNode arguments = request.get("arguments");
                 if (arguments == null || arguments.isNull()) {

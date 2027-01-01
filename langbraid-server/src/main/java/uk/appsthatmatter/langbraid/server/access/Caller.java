@@ -54,7 +54,8 @@ public record Caller(String user, String tenant) {
      * Where the caller's conversation is stored. Each caller has conversation IDs of their own, as
      * with idempotency keys: two callers who choose the same ID have two conversations, and can't
      * find out about each other's. An application uses this to continue a client's conversation
-     * itself, with the same user and tenant.
+     * itself, with the same user and tenant. Clients can't decide on, resume or cancel a run that
+     * the application starts that way, so the application has to finish it.
      *
      * @param id the ID that the client chose: 1 to 128 letters, digits and {@code . _ ~ : -},
      *     starting with a letter or digit

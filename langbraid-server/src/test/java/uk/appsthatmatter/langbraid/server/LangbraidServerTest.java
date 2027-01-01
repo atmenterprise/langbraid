@@ -159,6 +159,94 @@ class LangbraidServerTest {
                 .startsWith("flowchart"));
     }
 
+    /** As the description of the API allows. */
+    @Test
+    void rejectsACallWithoutAReason() {
+        for (String reason : List.of("", ",\"reason\":null", ",\"reason\":\" \"")) {
+            Orders orders = new Orders(store, 0);
+            LangbraidServer server = start(orders, store, RunAccess.OWNER_ONLY);
+            Http alice = new Http(server.uri(), "alice-token");
+            String run = alice.post("/v1/runs", ORDER).json().path("id").asText();
+            JsonNode paused = awaitStatus(alice, run, "awaiting_decision");
+
+            Http.Response rejected = alice.post("/v1/runs/" + run + "/decisions",
+                    "{\"decisions\":[{\"callId\":\"" + paused.at("/pending/0/callId").asText()
+                            + "\",\"outcome\":\"reject\"" + reason + "}]}");
+
+            assertEquals(202, rejected.status(), rejected.body());
+            alice.events(run, null);
+            assertEquals(0, orders.sent.get());
+            String record = alice.get("/v1/runs/" + run + "/record").body();
+            assertTrue(record.contains("\"value\":\"Rejected\""), record);
+        }
+    }
+
+    /** A retry can come between the first request's claim of the key and its start of the run. */
+    @Test
+    void startsARunOnceIfARetryOvertakesTheFirstRequest() {
+        ScriptedModel model = ScriptedModel.byTurn(ScriptedReply.hang());
+        Agent<String> stuck = Agent.builder("stuck").model(model).store(store).build();
+        String body = "{\"target\":\"stuck\",\"input\":\"Hello\"}";
+        AtomicBoolean overtaken = new AtomicBoolean();
+        List<Http> alice = new ArrayList<>();
+        List<Http.Response> retries = new ArrayList<>();
+        RunStore overtaking = new RunStore() {
+            @Override
+            public void append(RunId run, long expectedSequence, List<JournalEntry> entries) {
+                store.append(run, expectedSequence, entries);
+                if (run.value().startsWith("langbraid-server/key/")
+                        && overtaken.compareAndSet(false, true)) {
+                    retries.add(alice.getFirst().post("/v1/runs", body, "Idempotency-Key", "k"));
+                }
+            }
+
+            @Override
+            public List<JournalEntry> read(RunId run) {
+                return store.read(run);
+            }
+        };
+        LangbraidServer server = LangbraidServer.builder().agent(stuck).authenticator(USERS)
+                .store(overtaking).bind("127.0.0.1", 0).start();
+        servers.add(server);
+        alice.add(new Http(server.uri(), "alice-token"));
+
+        Http.Response first = alice.getFirst().post("/v1/runs", body, "Idempotency-Key", "k");
+
+        assertEquals(201, first.status(), first.body());
+        assertEquals(200, retries.getFirst().status(), retries.getFirst().body());
+        String run = first.json().path("id").asText();
+        assertEquals(run, retries.getFirst().json().path("id").asText());
+        assertEquals("running", first.json().path("status").asText());
+        assertEquals(202, alice.getFirst().post("/v1/runs/" + run + "/cancel", "").status());
+        awaitStatus(alice.getFirst(), run, "cancelled");
+        assertTrue(model.requests().size() <= 1, "launched once");
+    }
+
+    @Test
+    void startsARunOnceForRequestsSentTogether() throws Exception {
+        Orders orders = new Orders(store, 0);
+        Http alice = new Http(
+                start(orders, store, RunAccess.OWNER_ONLY).uri(), "alice-token");
+        for (int round = 1; round <= 20; round++) {
+            String key = "k" + round;
+            List<Http.Response> answers = new java.util.concurrent.CopyOnWriteArrayList<>();
+            List<Thread> threads = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                threads.add(Thread.ofVirtual().start(() -> answers.add(
+                        alice.post("/v1/runs", ORDER, "Idempotency-Key", key))));
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            Set<String> runs = new TreeSet<>();
+            answers.forEach(answer -> runs.add(answer.json().path("id").asText()));
+            assertEquals(1, runs.size(), answers::toString);
+            assertEquals(1, answers.stream().filter(answer -> answer.status() == 201).count());
+            awaitStatus(alice, runs.iterator().next(), "awaiting_decision");
+            assertEquals(round, orders.started());
+        }
+    }
+
     @Test
     void aRunWorksForItsOwnerWhoeverApprovesIt() {
         RunAccess everyone = new RunAccess() {

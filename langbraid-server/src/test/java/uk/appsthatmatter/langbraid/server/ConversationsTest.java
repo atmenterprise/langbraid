@@ -372,15 +372,19 @@ class ConversationsTest {
 
     @Test
     void saysWhenAConversationHasLostATurn() {
-        Http alice = http(start(
-                agent(store, ScriptedModel.byTurn(text("One"), text("Two"))), store), "alice");
+        Counting counting = new Counting(store, Integer.MAX_VALUE);
+        Http alice = http(start(agent(counting,
+                ScriptedModel.byTurn(text("One"), text("Two"))), counting), "alice");
         String run = finish(alice, say(alice, "a", "chat-1"));
         store.delete(new RunId(run));
 
-        Http.Response refused = say(alice, "b", "chat-1");
+        Http.Response refused = say(alice, "unsaid", "chat-1", "Idempotency-Key", "k");
 
         assertEquals(409, refused.status());
         assertEquals("conversation_incomplete", refused.json().path("error").asText());
+        assertFalse(counting.written.stream().filter(store::exists)
+                .anyMatch(id -> store.read(id).toString().contains("unsaid")),
+                "a refused message isn't kept");
         assertEquals("deleted", alice.get(CHAT).json().at("/turns/0/status").asText());
         assertEquals(204, alice.delete(CHAT).status());
     }
@@ -418,6 +422,67 @@ class ConversationsTest {
         Http alice = http(start(agent(store, ScriptedModel.of()), store, audited), "alice");
         assertEquals(403, alice.delete(CHAT).status());
         assertEquals(200, alice.get(CHAT).status());
+    }
+
+    @Test
+    void aTurnOfAnAgentThatIsNoLongerServedCanBeCancelled() {
+        Http before = http(start(saver(store), store), "alice");
+        String paused = id(say(before, "a", "chat-1"));
+        awaitStatus(before, paused, "awaiting_decision");
+        Agent<String> successor = Agent.builder("successor")
+                .model(ScriptedModel.of(text("Two"))).store(store).build();
+        LangbraidServer server = start(successor, store);
+        Http alice = http(server, "alice");
+        assertEquals(409, alice.delete(CHAT).status());
+        assertEquals("awaiting_decision",
+                alice.get(CHAT).json().at("/turns/0/status").asText());
+
+        assertEquals(404, http(server, "bob").post("/v1/runs/" + paused + "/cancel", "").status());
+        Http.Response cancelled = alice.post("/v1/runs/" + paused + "/cancel", "");
+
+        assertEquals(202, cancelled.status(), cancelled.body());
+        finish(alice, alice.post("/v1/runs",
+                "{\"target\":\"successor\",\"input\":\"b\",\"conversation\":\"chat-1\"}"));
+        assertEquals(204, alice.delete(CHAT).status());
+    }
+
+    @Test
+    void theSameRequestSentTwiceAtOnceIsOneTurn() throws Exception {
+        ScriptedReply[] replies = new ScriptedReply[20];
+        java.util.Arrays.fill(replies, text("Yes"));
+        Http alice = http(start(agent(store, ScriptedModel.byTurn(replies)), store), "alice");
+        for (int i = 0; i < replies.length; i++) {
+            String key = "k" + i;
+            List<Http.Response> answers = new java.util.concurrent.CopyOnWriteArrayList<>();
+            List<Thread> threads = new ArrayList<>();
+            for (int sender = 0; sender < 3; sender++) {
+                threads.add(Thread.ofVirtual().start(() -> answers.add(
+                        say(alice, "a", "chat-1", "Idempotency-Key", key))));
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            assertEquals(1, answers.stream().map(ConversationsTest::id).distinct().count());
+            finish(alice, answers.getFirst());
+        }
+        assertEquals(replies.length, alice.get(CHAT).json().path("turns").size());
+    }
+
+    /** As two agents do that each make their own store object for one database. */
+    @Test
+    void listsATurnOnceIfTwoStoresShareTheirData() {
+        Agent<String> one = agent(store, ScriptedModel.of(text("One")));
+        Agent<String> two = Agent.builder("two").model(ScriptedModel.of())
+                .store(new Counting(store, Integer.MAX_VALUE)).build();
+        LangbraidServer server = LangbraidServer.builder().agent(one).agent(two)
+                .authenticator(users()).store(store).bind("127.0.0.1", 0).start();
+        servers.add(server);
+        Http alice = http(server, "alice");
+        finish(alice, say(alice, "a", "chat-1"));
+
+        assertEquals(1, alice.get(CHAT).json().path("turns").size());
+        assertEquals(204, alice.delete(CHAT).status());
+        assertEquals(404, alice.get(CHAT).status());
     }
 
     /** The application's own code can take a turn in a client's conversation. */

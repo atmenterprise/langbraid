@@ -899,7 +899,7 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "Why. For a rejection, sent to the model."
+                  "description": "Why. For a rejection, sent to the model, which is told `Rejected` if it is missing or blank."
                 },
                 "arguments": {
                   "description": "For replace_arguments: what to run with instead"

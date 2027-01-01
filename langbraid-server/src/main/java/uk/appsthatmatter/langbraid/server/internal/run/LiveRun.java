@@ -42,6 +42,7 @@ public final class LiveRun {
     private final Map<String, StringBuilder> texts = new HashMap<>();
     private final Map<String, StringBuilder> reasoning = new HashMap<>();
     private final CompletableFuture<Void> begun = new CompletableFuture<>();
+    private final CompletableFuture<Void> ended = new CompletableFuture<>();
     private long nextKept;
     private int nextDelta = 1;
     private boolean running = true;
@@ -107,6 +108,7 @@ public final class LiveRun {
         this.failure = failure;
         running = false;
         begun.complete(null);
+        ended.complete(null);
         notifyAll();
     }
 
@@ -125,6 +127,19 @@ public final class LiveRun {
         }
         synchronized (this) {
             return added ? null : failure;
+        }
+    }
+
+    /**
+     * Waits up to {@code millis} until the segment has ended. It waits without holding a lock:
+     * on Java 21, a virtual thread that waits in a synchronized method blocks the others.
+     */
+    public void awaitEnd(long millis) throws InterruptedException {
+        try {
+            ended.get(millis, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.ExecutionException
+                | java.util.concurrent.TimeoutException e) {
+            // Still running.
         }
     }
 
