@@ -35,6 +35,18 @@ final class Fingerprint {
                         skills.stream().map(Skill::contentHash).toList()));
     }
 
+    /**
+     * Identifies an agent with a tool selector.
+     *
+     * @param tools the tools that are always offered
+     * @param selectable the others, because a run can use any of them
+     */
+    static String of(String instructions, List<ToolSpec> tools, String outputSchemaJson,
+            List<Skill> skills, List<ToolSpec> selectable) {
+        return of(Arrays.asList(instructions, tools, outputSchemaJson,
+                skills.stream().map(Skill::contentHash).toList(), selectable));
+    }
+
     /** Identifies anything that can be written as JSON. */
     static String of(Object definition) {
         String content = Json.write(definition);

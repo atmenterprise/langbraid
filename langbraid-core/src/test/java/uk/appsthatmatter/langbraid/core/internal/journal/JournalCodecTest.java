@@ -105,7 +105,18 @@ class JournalCodecTest {
                 new JournalEvent.StepFailed("g/1", "broken"),
                 new JournalEvent.SkillLoaded("r/2",
                         new JournalEvent.LoadedSkill("refunds", "sha256:3")),
-                new JournalEvent.ToolsAdded(3, List.of(tool)));
+                new JournalEvent.ToolsAdded(3, List.of(tool)),
+                new JournalEvent.ToolsSelected("r/2", List.of("search")));
+    }
+
+    @Test
+    void storesWhichCallChoseToolsOnlyIfOneDid() {
+        JournalEntry stored = JournalCodec.encode(
+                0, Instant.EPOCH, new JournalEvent.ToolsSelected(null, List.of("search")));
+        assertEquals("tools_selected", stored.type());
+        assertEquals("{\"tools\":[\"search\"]}", stored.dataJson());
+        assertEquals(new JournalEvent.ToolsSelected(null, List.of("search")),
+                JournalCodec.decode(stored));
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Map;
 import uk.appsthatmatter.langbraid.core.context.ContextPolicy;
 import uk.appsthatmatter.langbraid.core.skill.Skills;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 
 /**
  * Every piece of text the framework itself can send to a model. Override a method to change its
@@ -123,6 +124,54 @@ public interface Prompts {
         descriptions.forEach((name, description) -> text.append("\n- ").append(name).append(": ")
                 .append(description.replaceAll("\\s+", " ")));
         return text.toString();
+    }
+
+    /**
+     * Lists an agent's skills instead of {@link #skillCatalogue} if the model can search for
+     * them, so that many skills take little room. What a skill is for is then part of
+     * {@link #toolsFound}.
+     *
+     * @param names the skills, in alphabetical order
+     */
+    default String skillNames(Collection<String> names) {
+        return "Skills are instructions for particular tasks, and some come with tools. If the"
+                + " name of one could fit the task, call " + ToolSelector.SEARCH_TOOLS
+                + " to read what it is for, or " + Skills.LOAD_SKILL + " to load it, before you"
+                + " start. Available skills: " + String.join(", ", names);
+    }
+
+    /** Describes the tool that searches the tools that the model isn't offered yet. */
+    default String searchToolsDescription() {
+        return "Finds tools that you have but that are not listed, and skills. Search before you"
+                + " say that you can't do something. Give a few words for what the tool should do"
+                + " and with what. Tools that are found can be called from your next message on.";
+    }
+
+    /**
+     * Sent when a search found something. The tools themselves are sent with the next call, so
+     * this only names them.
+     *
+     * @param tools the names of the tools, best first
+     * @param skills the description of each skill by its name, best first
+     */
+    default String toolsFound(Collection<String> tools, Map<String, String> skills) {
+        StringBuilder text = new StringBuilder();
+        if (!tools.isEmpty()) {
+            text.append("Tools, available from your next message on: ")
+                    .append(String.join(", ", tools));
+        }
+        if (!skills.isEmpty()) {
+            text.append(tools.isEmpty() ? "" : "\n\n")
+                    .append("Skills, which you load with " + Skills.LOAD_SKILL + ":\n");
+            skills.forEach((name, description) -> text.append("\n- ").append(name).append(": ")
+                    .append(description.replaceAll("\\s+", " ")));
+        }
+        return text.toString();
+    }
+
+    /** Sent when a search found nothing. */
+    default String nothingFound() {
+        return "Nothing matches. Search again with other words, or go on without.";
     }
 
     /** Describes the tool that loads a skill, or reads one of its resources. */

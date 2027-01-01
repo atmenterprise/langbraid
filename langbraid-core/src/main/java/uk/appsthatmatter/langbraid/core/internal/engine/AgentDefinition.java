@@ -22,6 +22,7 @@ import uk.appsthatmatter.langbraid.core.skill.Skill;
 import uk.appsthatmatter.langbraid.core.skill.Skills;
 import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 
 /**
  * An agent's complete, checked configuration.
@@ -32,6 +33,8 @@ import uk.appsthatmatter.langbraid.core.tool.ToolProvider;
  * @param compactor summarises a conversation that gets too long, or null to stop the run instead
  * @param skills what the model can load, or null if there are none
  * @param skillCatalogue the part of the instructions that lists the skills, or an empty text
+ * @param toolSelector chooses which of the other tools to offer, or null to offer all of them
+ * @param alwaysOffered the names of tools that are offered without being chosen
  */
 public record AgentDefinition<T>(
         String name,
@@ -58,7 +61,9 @@ public record AgentDefinition<T>(
         ContentStore contentStore,
         Compactor compactor,
         Skills skills,
-        String skillCatalogue) {
+        String skillCatalogue,
+        ToolSelector toolSelector,
+        Set<String> alwaysOffered) {
 
     public AgentDefinition {
         tools = List.copyOf(tools);
@@ -66,6 +71,7 @@ public record AgentDefinition<T>(
         modelInterceptors = List.copyOf(modelInterceptors);
         toolInterceptors = List.copyOf(toolInterceptors);
         approvalRequired = Set.copyOf(approvalRequired);
+        alwaysOffered = Set.copyOf(alwaysOffered);
     }
 
     /** Whether there is a limit to what one model call may send. */

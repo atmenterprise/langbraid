@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import uk.appsthatmatter.langbraid.core.approval.PendingDecision;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalCodec;
 import uk.appsthatmatter.langbraid.core.internal.journal.JournalEvent;
@@ -71,6 +72,10 @@ final class RunHistory {
     private final Map<String, JournalEvent.LoadedSkill> skills = new TreeMap<>();
     private List<ToolSpec> firstTools = List.of();
     private final List<ToolAddition> laterTools = new ArrayList<>();
+    /** The tools chosen since the latest segment started, which has the others. */
+    private final List<String> chosenTools = new ArrayList<>();
+    /** Whether the selector was asked for the next model call. */
+    private boolean toolsChosen;
 
     /** A summarising call that was answered. */
     record Summarised(String callId, ChatRequest request, ChatResponse response) {}
@@ -132,6 +137,8 @@ final class RunHistory {
                     reported = null;
                     unanswered = null;
                     changed = true;
+                    // The next call starts a segment, and there can be other tools to choose.
+                    toolsChosen = false;
                     forgetSummaries();
                 }
             }
@@ -192,6 +199,7 @@ final class RunHistory {
                 reported = ContextAssembler.reported(sentMessages,
                         e.response().usage().inputTokens(), attempted, changedRequest);
                 unanswered = null;
+                toolsChosen = false;
             }
             case JournalEvent.ToolRequested e -> {
                 count(e.callId());
@@ -218,6 +226,11 @@ final class RunHistory {
             case JournalEvent.SkillLoaded e -> skills.put(e.skill().name(), e.skill());
             case JournalEvent.ToolsAdded e ->
                     laterTools.add(new ToolAddition(e.afterMessage(), e.tools()));
+            case JournalEvent.ToolsSelected e -> {
+                chosenTools.addAll(e.tools());
+                // What the model searched for says nothing about the selector.
+                toolsChosen |= e.callId() == null;
+            }
             case JournalEvent.DecisionRequested e -> state(e.callId()).awaiting(e.reason());
             case JournalEvent.DecisionMade e -> state(e.callId()).decided(e);
             case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
@@ -263,6 +276,9 @@ final class RunHistory {
         traces.clear();
         traces.addAll(e.traces());
         startWith(e.added());
+        // It is saved with a model call, for which the tools were chosen before.
+        chosenTools.clear();
+        toolsChosen = true;
     }
 
     private void startWith(JournalEvent.Added added) {
@@ -360,6 +376,31 @@ final class RunHistory {
     /** The tools added since, by their position among {@link #messages}. */
     List<ToolAddition> laterTools() {
         return List.copyOf(laterTools);
+    }
+
+    /**
+     * The tools that calls since the latest segment started, or kept by it, certainly had: those
+     * that gave a result, wait for a decision, or started.
+     */
+    Set<String> usedTools() {
+        Set<String> used = new TreeSet<>(EarlierTurns.toolsUsedIn(messages));
+        for (ToolCallState state : turn.values()) {
+            if (state.isAwaiting() || state.decision() != null
+                    || state.startedArgumentsJson() != null || state.childRunId() != null) {
+                used.add(state.call().name());
+            }
+        }
+        return used;
+    }
+
+    /** The tools chosen since the latest segment started, which may not be added yet. */
+    List<String> chosenTools() {
+        return List.copyOf(chosenTools);
+    }
+
+    /** Whether the tools for the next model call are chosen, so that nothing is asked again. */
+    boolean toolsChosen() {
+        return toolsChosen;
     }
 
     /** The large results that the latest segment started with, which can be of earlier turns. */

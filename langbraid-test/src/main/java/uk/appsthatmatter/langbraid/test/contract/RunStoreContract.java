@@ -94,6 +94,7 @@ import uk.appsthatmatter.langbraid.core.tool.Tool;
 import uk.appsthatmatter.langbraid.core.tool.ToolContext;
 import uk.appsthatmatter.langbraid.core.tool.ToolEffect;
 import uk.appsthatmatter.langbraid.core.tool.ToolPolicy;
+import uk.appsthatmatter.langbraid.core.tool.ToolSelector;
 import uk.appsthatmatter.langbraid.core.tool.Tools;
 import uk.appsthatmatter.langbraid.test.ScriptedModel;
 import uk.appsthatmatter.langbraid.test.ScriptedReply;
@@ -839,12 +840,42 @@ public abstract class RunStoreContract {
 
     private static Agent<String> skillsAgent(RunStore store, Effects effects,
             List<ChatRequest> requests, boolean additions) {
+        ChatModel model = planned(additions, SKILL_PLANS, "load_skill", "name",
+                (turn, step, offered) -> assertEquals(
+                        turn > 0 || step > 0, offered.containsAll(Set.of("refund", "ship")),
+                        "offered in step " + step + " of turn " + turn + ": " + offered));
+        return Agent.builder("crash-test")
+                .model(recording(requests, model))
+                .tools(effects.step("lookup", ToolEffect.READ_ONLY))
+                .skills(Skills.of(
+                        Skill.of("billing", "Use for refunds", "Refund once. ".repeat(20))
+                                .withTools(effects.tool("refund", ToolEffect.SIDE_EFFECT)),
+                        Skill.of("shipping", "Use for parcels", "Ship it")
+                                .withTools(effects.tool("ship", ToolEffect.IDEMPOTENT))))
+                .requireApproval("refund")
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1500))
+                .compactor(Compactor.summarising())
+                .store(store)
+                .build();
+    }
+
+    /** Looks at the names of the tools that a call was sent. */
+    private interface OfferedCheck {
+        void accept(int turn, int step, Set<String> offered);
+    }
+
+    /**
+     * A model that does what a plan says for each turn, and can summarise. A step that doesn't
+     * name a tool that it has is done by calling {@code finder} with each of the step's words.
+     */
+    private static ChatModel planned(boolean additions, List<List<String>> plans, String finder,
+            String argument, OfferedCheck check) {
         ModelInfo.Capability[] capabilities = additions
                 ? ModelInfo.Capability.values()
                 : new ModelInfo.Capability[] {
                         ModelInfo.Capability.TOOLS, ModelInfo.Capability.STRUCTURED_OUTPUT};
         ModelInfo info = ScriptedModel.of().withCapabilities(capabilities).info();
-        ChatModel model = new ChatModel() {
+        return new ChatModel() {
             @Override
             public ModelInfo info() {
                 return info;
@@ -860,7 +891,7 @@ public abstract class RunStoreContract {
             }
 
             /** Every call's ID says which turn and step it is of, so the last one is enough. */
-            private static ScriptedReply next(ChatRequest request) {
+            private ScriptedReply next(ChatRequest request) {
                 Part last = request.messages().getLast().parts().getLast();
                 int turn;
                 int step;
@@ -877,10 +908,8 @@ public abstract class RunStoreContract {
                 request.tools().forEach(tool -> offered.add(tool.name()));
                 request.toolAdditions().forEach(
                         added -> added.tools().forEach(tool -> offered.add(tool.name())));
-                boolean loaded = turn > 0 || step > 0;
-                assertEquals(loaded, offered.containsAll(Set.of("refund", "ship")),
-                        "offered in step " + step + " of turn " + turn + ": " + offered);
-                List<String> plan = SKILL_PLANS.get(turn);
+                check.accept(turn, step, offered);
+                List<String> plan = plans.get(turn);
                 if (step == plan.size()) {
                     return ScriptedReply.text(ANSWER);
                 }
@@ -891,8 +920,8 @@ public abstract class RunStoreContract {
                             id, tool, "{\"id\":\"" + step + "\"}"));
                 }
                 return thinking(Arrays.stream(tool.split(" "))
-                        .map(skill -> ScriptedReply.toolCall(
-                                id + "-" + skill, "load_skill", "{\"name\":\"" + skill + "\"}"))
+                        .map(word -> ScriptedReply.toolCall(id + "-" + word, finder,
+                                "{\"" + argument + "\":\"" + word + "\"}"))
                         .toArray(Part.ToolCall[]::new));
             }
 
@@ -905,16 +934,112 @@ public abstract class RunStoreContract {
                         StopReason.TOOL_CALLS, parts.toArray(Part[]::new));
             }
         };
+    }
+
+    /**
+     * Crashes at every append in turn while an agent gets some of its tools only when they are
+     * chosen, uses them, one with approval, summarises its conversation, and goes on in a second
+     * turn with one more tool. A choice that was saved is never made again.
+     *
+     * @param additions whether the model accepts tools that are added to a conversation
+     * @param searches whether the model searches for the tools, or the application chooses them
+     *     and never chooses the same twice
+     */
+    @ParameterizedTest(name = "crash {0}, tools can be added: {1}, the model searches: {2}")
+    @CsvSource({"BEFORE_SAVING, true, true", "BEFORE_SAVING, false, true",
+            "AFTER_SAVING, true, true", "AFTER_SAVING, false, true",
+            "BEFORE_SAVING, true, false", "BEFORE_SAVING, false, false",
+            "AFTER_SAVING, true, false", "AFTER_SAVING, false, false"})
+    @Timeout(180)
+    void keepsChosenToolsInAnotherProcess(
+            CrashingStore.When when, boolean additions, boolean searches) {
+        Set<ChatRequest> uncrashed = null;
+        for (int crashAt = -1; ; crashAt++) {
+            Effects effects = new Effects();
+            CrashingStore store = new CrashingStore(store(), crashAt, when);
+            ConversationId conversation = ConversationId.random();
+            List<ChatRequest> requests = new CopyOnWriteArrayList<>();
+            AtomicInteger asked = new AtomicInteger();
+            String at = "crash at append " + crashAt + " " + when;
+            List<JournalEntry> entries = new ArrayList<>();
+            for (int turn = 0; turn < 2; turn++) {
+                entries.addAll(store.read(converse(process -> choosingAgent(
+                        process, effects, requests, additions, searches ? null : asked),
+                        store, conversation, turn, effects, at)));
+            }
+            int unknown = effects.unknownOutcomes.get();
+            assertTrue(effects.count("refund") <= 1, at + ": refund twice");
+            assertTrue(effects.count("refund") == 1 || unknown > 0, at + ": never refunded");
+            assertEquals(1, effects.keys("ship").size(), at);
+            assertEquals(1, effects.keys("track").size(), at);
+            assertTrue(unknown > 0 || requests.stream().anyMatch(
+                    request -> request.messages().getFirst().text().contains("Summary ")), at);
+
+            long choices = entries.stream()
+                    .filter(entry -> entry.type().equals("tools_selected")).count();
+            if (searches) {
+                assertEquals(3, choices, at);
+                if (uncrashed == null) {
+                    uncrashed = Set.copyOf(requests);
+                } else if (unknown == 0) {
+                    // Otherwise the model is told that nobody knows what happened.
+                    assertEquals(uncrashed, Set.copyOf(requests), at);
+                }
+            } else {
+                // Only one that the crash kept from being saved had to be made again. The first of
+                // a turn is saved with the start of its run, just after the conversation's log.
+                int lost = asked.get() - (int) choices;
+                boolean isUnsaved = when == CrashingStore.When.BEFORE_SAVING
+                        || store.crashed() && store.crashedEntry().type().equals("conversation_turn");
+                assertTrue(lost == 0 || lost == 1 && isUnsaved,
+                        at + ": asked " + asked + " times for " + choices + " choices");
+                Map<List<Message>, ChatRequest> sent = new HashMap<>();
+                for (ChatRequest request : requests) {
+                    ChatRequest same = sent.putIfAbsent(request.messages(), request);
+                    assertTrue(same == null || same.equals(request),
+                            at + ": a call was repeated with other tools");
+                }
+            }
+            if (crashAt >= 0 && !store.crashed()) {
+                assertTrue(crashAt > 30, "Too few crash points: " + crashAt);
+                break;
+            }
+        }
+    }
+
+    /** @param asked counts how often the application had to choose, or null if the model searches */
+    private static Agent<String> choosingAgent(RunStore store, Effects effects,
+            List<ChatRequest> requests, boolean additions, AtomicInteger asked) {
+        List<List<String>> plans = asked == null
+                ? List.of(List.of("refund ship", "refund", "lookup", "lookup", "lookup", "lookup",
+                        "ship"), List.of("track", "track"))
+                : List.of(List.of("refund", "lookup", "lookup", "lookup", "lookup", "ship"),
+                        List.of("track"));
+        List<Tool> tools = new ArrayList<>(List.of(effects.step("lookup", ToolEffect.READ_ONLY),
+                effects.tool("refund", ToolEffect.SIDE_EFFECT),
+                effects.tool("ship", ToolEffect.IDEMPOTENT),
+                effects.tool("track", ToolEffect.IDEMPOTENT)));
+        for (int i = 0; i < 12; i++) {
+            tools.add(effects.tool("spare" + i, ToolEffect.READ_ONLY));
+        }
+        ToolSelector selector = asked == null ? ToolSelector.search() : selection -> {
+            int spare = asked.getAndIncrement();
+            Part last = selection.messages().getLast().parts().getLast();
+            if (last instanceof Part.Text text) {
+                return List.of(text.text().equals("Turn 0") ? "refund" : "track", "spare" + spare);
+            }
+            return ((Part.ToolResult) last).toolName().equals("refund")
+                    ? List.of("ship", "spare" + spare) : List.of();
+        };
         return Agent.builder("crash-test")
-                .model(recording(requests, model))
-                .tools(effects.step("lookup", ToolEffect.READ_ONLY))
-                .skills(Skills.of(
-                        Skill.of("billing", "Use for refunds", "Refund once. ".repeat(20))
-                                .withTools(effects.tool("refund", ToolEffect.SIDE_EFFECT)),
-                        Skill.of("shipping", "Use for parcels", "Ship it")
-                                .withTools(effects.tool("ship", ToolEffect.IDEMPOTENT))))
+                .model(recording(requests, planned(additions, plans, ToolSelector.SEARCH_TOOLS,
+                        "query", (turn, step, offered) -> assertEquals(
+                                turn > 0 && (asked != null || step > 0),
+                                offered.contains("track"), offered::toString))))
+                .tools(tools)
+                .toolSelector(selector, "lookup")
                 .requireApproval("refund")
-                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1500))
+                .contextPolicy(ContextPolicy.defaults().withMaxInputTokens(1200))
                 .compactor(Compactor.summarising())
                 .store(store)
                 .build();

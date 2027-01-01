@@ -45,6 +45,7 @@ public final class JournalCodec {
             Map.entry("tool_finished", JournalEvent.ToolFinished.class),
             Map.entry("skill_loaded", JournalEvent.SkillLoaded.class),
             Map.entry("tools_added", JournalEvent.ToolsAdded.class),
+            Map.entry("tools_selected", JournalEvent.ToolsSelected.class),
             Map.entry("run_finished", JournalEvent.RunFinished.class),
             Map.entry("decision_requested", JournalEvent.DecisionRequested.class),
             Map.entry("run_paused", JournalEvent.RunPaused.class),

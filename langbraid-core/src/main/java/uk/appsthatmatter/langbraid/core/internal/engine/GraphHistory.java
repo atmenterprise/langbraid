@@ -89,6 +89,7 @@ final class GraphHistory {
             case JournalEvent.DecisionMade e -> byCallId.get(e.callId()).decided(e);
             case JournalEvent.SkillLoaded e -> { }
             case JournalEvent.ToolsAdded e -> { }
+            case JournalEvent.ToolsSelected e -> { }
             case JournalEvent.TraceRecorded e -> traces.add(new TraceRef(e.traceId(), e.spanId()));
             default -> {
                 // Pauses, failures and the end of the run need nothing more than the last event.

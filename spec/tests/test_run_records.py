@@ -67,6 +67,10 @@ class RunRecordCausesTest(unittest.TestCase):
             self.causes("loaded-skill-in-a-new-segment"),
         )
 
+    def test_chosen_tools(self) -> None:
+        self.assertEqual([], self.causes("found-tools"))
+        self.assertEqual([], self.causes("chosen-tools"))
+
     def test_a_failed_tool(self) -> None:
         self.assertEqual(
             ["Tool send failed: 'send failed: mail server refused the connection'."],

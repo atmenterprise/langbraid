@@ -372,8 +372,12 @@ final class ToolRunner {
     private ToolOutput finish(ToolRequest request, ToolOutput output) {
         String callId = request.scope().callId();
         JournalEvent.ToolFinished finished = run.results().finished(request, output);
-        JournalEvent loaded = run.skills().finished(callId, output);
-        run.journal().append(loaded == null ? List.of(finished) : List.of(finished, loaded));
+        List<JournalEvent> events = new ArrayList<>();
+        events.add(finished);
+        events.add(run.skills().finished(callId, output));
+        events.add(run.chosenTools().finished(callId, output));
+        events.removeIf(Objects::isNull);
+        run.journal().append(events);
         run.events().toolFinished(callId, request.modelCallId(), request.call().name(),
                 output.error() ? RunEvent.ToolStatus.FAILED : RunEvent.ToolStatus.SUCCEEDED);
         return finished.output();

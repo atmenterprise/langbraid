@@ -96,6 +96,21 @@ public sealed interface JournalEvent {
      */
     record ToolsAdded(int afterMessage, List<ToolSpec> tools) implements JournalEvent {}
 
+    /**
+     * Tools were chosen, to be added just before the next model call. Written as soon as the
+     * choice is made, so that it isn't made again: with {@link RunStarted} or on its own if the
+     * agent's selector chose, and with the call's {@link ToolFinished} if the model searched.
+     *
+     * @param callId the call that found them, or null if the selector chose them. Not stored when
+     *     null.
+     * @param tools their names, without those that the model already had. A selector can choose
+     *     none.
+     */
+    record ToolsSelected(
+            @JsonInclude(JsonInclude.Include.NON_NULL) String callId,
+            List<String> tools)
+            implements JournalEvent {}
+
     /** Tool results or a repair request joined the conversation. */
     record MessageAdded(Message message) implements JournalEvent {}
 
